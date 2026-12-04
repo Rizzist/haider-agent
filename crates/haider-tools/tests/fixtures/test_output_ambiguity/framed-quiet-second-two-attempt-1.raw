@@ -1,0 +1,34 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r17-framed-collision/target/debug/deps/ownership_collision-8793d62fbdeff0eb)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+REAL_REPAIR_MARKER
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--lib`
+
+running 1 test
+actual --- FAILED
+
+failures:
+
+---- actual stdout ----
+REAL_REPAIR_MARKER
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

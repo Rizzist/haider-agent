@@ -17,6 +17,10 @@ fn o17_create(
     use haider_protocol::ids::{DeviceId, EventId, SessionId};
     let json = body.to_string();
     haider_store::SessionCreateCommand {
+        #[cfg(not(old_writer))]
+        resolved_model: None,
+        #[cfg(not(old_writer))]
+        model_catalog_key: None,
         command_id: format!("delegation-session-{id}"),
         request_digest: blake3::hash(json.as_bytes()).to_hex().to_string(),
         request_json: json,

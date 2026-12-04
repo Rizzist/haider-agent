@@ -37,6 +37,9 @@ const PROVIDER_VIEW_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 pub(crate) struct ProviderViewStore {
     cas: FileCas,
     hot_blocks: Mutex<HotBlockLru>,
+    /// CAS objects this store generation has already checked or published.
+    /// Only hashes and lengths reside here; GC removes reclaimed entries.
+    verified_blocks: Mutex<HashMap<String, crate::cas::CasObjectStamp>>,
     sweep_schedule: Mutex<ProviderViewSweepSchedule>,
 }
 
@@ -560,6 +563,7 @@ impl ProviderViewStore {
         Ok(Self {
             cas,
             hot_blocks: Mutex::new(HotBlockLru::new(PROVIDER_VIEW_HOT_BLOCK_CAP_BYTES)),
+            verified_blocks: Mutex::new(HashMap::new()),
             sweep_schedule: Mutex::new(ProviderViewSweepSchedule::after_sweep(Instant::now())),
         })
     }
@@ -613,23 +617,31 @@ impl ProviderViewStore {
         }
 
         let mut persisted = HashSet::new();
+        let mut verified = self
+            .verified_blocks
+            .lock()
+            .map_err(|_| corrupt("provider-view verified-block lock is poisoned"))?;
         for blob in blobs {
             if persisted.insert(blob.block.clone()) {
                 let expected = ArtifactRef::new(blob.block.content_hash.clone());
-                let stored =
-                    self.cas
-                        .put_batched_stream(&expected, blob.block.byte_len, |writer| {
-                            blob.write_to(writer)
-                        })?;
+                let stored = self.cas.put_batched_stream(
+                    &expected,
+                    blob.block.byte_len,
+                    verified.get(&blob.block.content_hash),
+                    |writer| blob.write_to(writer),
+                )?;
                 if stored.as_str() != blob.block.content_hash {
                     return Err(corrupt(
                         "provider-view CAS returned a different content address",
                     ));
                 }
+                verified.insert(blob.block.content_hash, self.cas.object_stamp(&expected)?);
             }
         }
-        // Every blob is plain-fsynced before this one device barrier and the
-        // index transaction.
+        drop(verified);
+        // New blobs are plain-fsynced before this barrier and index commit.
+        // Generation-local hits were fenced by an earlier request, and their
+        // address, regular-file type, and exact size were checked above.
         self.cas.finish_ordered_batched_puts()?;
 
         Ok(PreparedProviderView { ledger, expected })
@@ -926,6 +938,10 @@ impl ProviderViewStore {
             .get(&block.content_hash)
         {
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != block.byte_len {
+                self.verified_blocks
+                    .lock()
+                    .map_err(|_| corrupt("provider-view verified-block lock is poisoned"))?
+                    .remove(&block.content_hash);
                 return Err(corrupt(
                     "resident provider-view block length does not match its index",
                 ));
@@ -933,20 +949,38 @@ impl ProviderViewStore {
             return Ok(bytes);
         }
         let artifact = ArtifactRef::new(block.content_hash.clone());
-        let bytes = self.cas.get(&artifact).map_err(|error| {
-            if error.code == ErrorCode::InvalidArgument {
-                corrupt(format!(
-                    "indexed provider-view CAS block is missing or invalid: {error}"
-                ))
-            } else {
-                error
+        let bytes = match self.cas.get(&artifact) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.verified_blocks
+                    .lock()
+                    .map_err(|_| corrupt("provider-view verified-block lock is poisoned"))?
+                    .remove(&block.content_hash);
+                return Err(if error.code == ErrorCode::InvalidArgument {
+                    corrupt(format!(
+                        "indexed provider-view CAS block is missing or invalid: {error}"
+                    ))
+                } else {
+                    error
+                });
             }
-        })?;
+        };
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != block.byte_len {
+            self.verified_blocks
+                .lock()
+                .map_err(|_| corrupt("provider-view verified-block lock is poisoned"))?
+                .remove(&block.content_hash);
             return Err(corrupt(
                 "provider-view CAS block length does not match its index",
             ));
         }
+        self.verified_blocks
+            .lock()
+            .map_err(|_| corrupt("provider-view verified-block lock is poisoned"))?
+            .insert(
+                block.content_hash.clone(),
+                self.cas.object_stamp(&artifact)?,
+            );
         self.hot_blocks
             .lock()
             .map_err(|_| corrupt("provider-view hot-block cache lock is poisoned"))?
@@ -1138,6 +1172,10 @@ impl ProviderViewStore {
                     .lock()
                     .map_err(|_| corrupt("provider-view hot-block cache lock is poisoned"))?
                     .remove(hash);
+                self.verified_blocks
+                    .lock()
+                    .map_err(|_| corrupt("provider-view verified-block lock is poisoned"))?
+                    .remove(hash);
             }
         }
         if !queued.is_empty() {
@@ -1245,26 +1283,39 @@ impl ProviderViewStore {
     }
 
     fn verify_cas_block(&self, block: &ProviderViewBlockRefV1) -> StoreResult<()> {
-        let artifact = ArtifactRef::new(block.content_hash.clone());
-        let path = self.cas.path_for(&artifact)?;
-        let byte_len = fs::metadata(&path)
-            .map_err(|error| {
-                store_error(
-                    ErrorCode::StoreCorrupt,
-                    format!(
-                        "cannot stat provider-view CAS block {}: {error}",
-                        path.display()
-                    ),
-                    false,
-                )
-            })?
-            .len();
-        if byte_len != block.byte_len || !self.cas.verify_artifact(&artifact)? {
-            return Err(corrupt(
-                "provider-view CAS block is missing, truncated, or corrupt",
-            ));
+        let result = (|| {
+            let artifact = ArtifactRef::new(block.content_hash.clone());
+            let path = self.cas.path_for(&artifact)?;
+            let byte_len = fs::metadata(&path)
+                .map_err(|error| {
+                    store_error(
+                        ErrorCode::StoreCorrupt,
+                        format!(
+                            "cannot stat provider-view CAS block {}: {error}",
+                            path.display()
+                        ),
+                        false,
+                    )
+                })?
+                .len();
+            if byte_len != block.byte_len || !self.cas.verify_artifact(&artifact)? {
+                return Err(corrupt(
+                    "provider-view CAS block is missing, truncated, or corrupt",
+                ));
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            self.verified_blocks
+                .lock()
+                .map_err(|_| corrupt("provider-view verified-block lock is poisoned"))?
+                .remove(&block.content_hash);
+            self.hot_blocks
+                .lock()
+                .map_err(|_| corrupt("provider-view hot-block cache lock is poisoned"))?
+                .remove(&block.content_hash);
         }
-        Ok(())
+        result
     }
 }
 

@@ -481,6 +481,11 @@ pub enum LiveCommand {
     /// a socket loss simply leaves the screen on its honest fetching /
     /// stale state and `r` re-reads.
     UsageReport,
+    UsageResetApply {
+        command_id: CommandId,
+        session: SessionId,
+        account: haider_protocol::ids::CredentialAlias,
+    },
     /// `usage.history_range` — the bounded heatmap READ (954): daily
     /// totals through a UTC date. Receipt-free, never outboxed — a socket
     /// loss leaves the History scope on its honest fetching/stale state.
@@ -1214,7 +1219,8 @@ impl LiveCommand {
     #[must_use]
     pub const fn command_id(&self) -> Option<&CommandId> {
         match self {
-            Self::Create { command_id, .. }
+            Self::UsageResetApply { command_id, .. }
+            | Self::Create { command_id, .. }
             | Self::SessionDiagnostic { command_id, .. }
             | Self::Submit { command_id, .. }
             | Self::Cancel { command_id, .. }
@@ -1730,6 +1736,12 @@ pub enum LiveReply {
     UsageReport {
         report: Box<haider_protocol::usage::UsageReportV1>,
     },
+    UsageResetApplyResult {
+        command_id: CommandId,
+        session: SessionId,
+        result: haider_protocol::usage::UsageResetApplyResultV1,
+    },
+
     /// `usage.report` FAILED. Identity-tagged from the link's request
     /// context (the read has no durable command id — the hooks.list
     /// precedent): the typed message lands on the usage screen, never a
@@ -3324,6 +3336,7 @@ impl LiveDriver {
     pub fn apply(&mut self, model: &mut AppModel, reply: LiveReply) -> Vec<LiveCommand> {
         let before = model.input_rows();
         let commands = self.apply_reply(model, reply);
+        model.retire_hidden_spend_card_navigation();
         // A replaced neighbor or changed binding is an outside change even
         // when the selected row still has the same identity. Unchanged and
         // irrelevant bootstrap replies do not retire type-ahead.
@@ -3884,7 +3897,7 @@ impl LiveDriver {
                 model_catalog_key,
                 metadata,
             } => {
-                let cwd_display = workspace_display_path(&cwd);
+                let cwd_display = model.display_path(&cwd);
                 self.binding_worker_generation = Some(worker_generation);
                 self.retire(&command_id);
                 self.generations.insert(session.clone(), worker_generation);
@@ -4181,6 +4194,24 @@ impl LiveDriver {
                 model.dirty = true;
                 Vec::new()
             }
+            LiveReply::UsageResetApplyResult {
+                command_id,
+                session,
+                result,
+            } => {
+                let issued = self.outbox.iter().any(|pending| {
+                    matches!(&pending.command, LiveCommand::UsageResetApply {
+                        command_id: issued_id, session: issued_session, account,
+                    } if issued_id == &command_id && issued_session == &session && account == &result.account)
+                });
+                if !issued {
+                    return Vec::new();
+                }
+                self.retire(&command_id);
+                model.usage.reset_apply.record(&session, result);
+                model.dirty = true;
+                Vec::new()
+            }
             // U2: the ONLY writer of the /usage snapshot — committed
             // daemon truth, installed whole.
             LiveReply::UsageReport { report } => {
@@ -4353,9 +4384,12 @@ impl LiveDriver {
                     },
                 );
                 if model.active_session.as_ref() == Some(&session) {
-                    model.session_dir = workspace_display_path(&path);
+                    model.session_dir = model.display_path(&path);
                     model.session_workspace_cwd = Some(path.clone());
-                    model.flash = Some(format!("· workspace re-rooted → {path}"));
+                    model.flash = Some(format!(
+                        "· workspace re-rooted → {}",
+                        model.display_path(&path)
+                    ));
                     model.dirty = true;
                 }
                 if retry_after {
@@ -4462,12 +4496,14 @@ impl LiveDriver {
                     }
                 }
                 model.accounts.revision = Some(revision);
-                model.accounts.message = Some(match replacement_active_alias {
-                    Some(active) => {
-                        format!("removed `{removed_alias}` · active → `{active}`")
-                    }
-                    None => format!("removed `{removed_alias}`"),
-                });
+                model
+                    .accounts
+                    .set_message(Some(match replacement_active_alias {
+                        Some(active) => {
+                            format!("removed `{removed_alias}` · active → `{active}`")
+                        }
+                        None => format!("removed `{removed_alias}`"),
+                    }));
                 model.bootstrap_identity_from_daemon();
                 model.refresh_context_window();
                 model.dirty = true;
@@ -4966,6 +5002,7 @@ impl LiveDriver {
                     // Daemon truth landed: an unpinned identity follows the
                     // active account (W5f-2) so the first session can serve.
                     model.bootstrap_identity_from_daemon();
+                    model.refresh_context_window();
                     model.dirty = true;
                 }
                 // An active OAuth account with no catalog yet needs one
@@ -5020,12 +5057,12 @@ impl LiveDriver {
                 } else {
                     "imported"
                 };
-                model.accounts.message = Some(format!(
+                model.accounts.set_message(Some(format!(
                     "✓ {action} {} → {} · {}",
                     descriptor.provider,
                     descriptor.alias,
                     crate::format::mask_identity(&descriptor.identity)
-                ));
+                )));
                 model.dirty = true;
                 vec![
                     LiveCommand::AccountListAt {
@@ -5096,7 +5133,7 @@ impl LiveDriver {
                     model.refresh_context_window();
                     model.dirty = true;
                 }
-                Vec::new()
+                self.provider_model_refreshes(model)
             }
             LiveReply::ModelSelected {
                 connection_epoch,
@@ -5667,6 +5704,37 @@ impl LiveDriver {
                 retryable,
                 presentation,
             } => {
+                let busy_exhausted = command_id.as_ref().is_some_and(|id| {
+                    code == haider_rpc::ERROR_CODE_BUSY
+                        && self.outbox.iter().any(|pending| {
+                            &pending.command_id == id && pending.attempts >= BUSY_MAX_ATTEMPTS
+                        })
+                });
+                if !retryable || busy_exhausted || code == "feature_missing" {
+                    let reset_account = command_id.as_ref().and_then(|id| {
+                        self.outbox
+                            .iter()
+                            .find_map(|pending| match &pending.command {
+                                LiveCommand::UsageResetApply {
+                                    command_id,
+                                    account,
+                                    ..
+                                } if command_id == id => Some(account.clone()),
+                                _ => None,
+                            })
+                    });
+                    if let Some(account) = reset_account {
+                        let hint = if message == "reset account identity is incomplete" {
+                            " · refresh or re-establish this login in /accounts"
+                        } else {
+                            ""
+                        };
+                        model
+                            .usage
+                            .reset_apply
+                            .failed(account, format!("{code} · {message}{hint}"));
+                    }
+                }
                 // escretract: a retraction that did not commit becomes ONE
                 // ordinary cancel for the same run — which is exactly what
                 // plain Esc would have done — and the transcript keeps the
@@ -5805,7 +5873,9 @@ impl LiveDriver {
                     if !retryable {
                         self.retire(id);
                     }
-                    model.accounts.message = Some(format!("`{alias}` not removed — {message}"));
+                    model
+                        .accounts
+                        .set_message(Some(format!("`{alias}` not removed — {message}")));
                     model.dirty = true;
                     return Vec::new();
                 }
@@ -5821,7 +5891,9 @@ impl LiveDriver {
                     if !retryable {
                         self.retire(id);
                     }
-                    model.accounts.message = Some(format!("✗ import failed — {message}"));
+                    model
+                        .accounts
+                        .set_message(Some(format!("✗ import failed — {message}")));
                     model.dirty = true;
                     return Vec::new();
                 }
@@ -6651,7 +6723,7 @@ impl LiveDriver {
                         .as_ref()
                         .map(|metadata| metadata.cwd.as_str())
                 })
-                .map(workspace_display_path);
+                .map(|path| model.display_path(path));
             model.upsert_live_session(&summary.session_id);
             if summary.metadata.is_none()
                 && let Some(row) = model
@@ -7497,6 +7569,25 @@ impl LiveDriver {
     /// released when the refreshed snapshot lands, so TTL expiry can recur.
     fn provider_model_refreshes(&mut self, model: &AppModel) -> Vec<LiveCommand> {
         let mut commands = Vec::new();
+        if model
+            .providers
+            .providers
+            .iter()
+            .any(|summary| !model.provider_inventory_matches_accounts(summary))
+        {
+            // A refresh changes the management revision too. Fetch the older
+            // half so metadata becomes usable again whichever reply came first.
+            match (model.accounts.revision, model.providers.revision) {
+                (Some(accounts), Some(providers)) if accounts > providers => {
+                    commands.push(LiveCommand::ProviderListAt {
+                        epoch: self.connection_epoch,
+                    });
+                }
+                _ => commands.push(LiveCommand::AccountListAt {
+                    epoch: self.connection_epoch,
+                }),
+            }
+        }
         for row in &model.accounts.rows {
             // Any SELECTED account whose provider has no catalog asks for
             // one — OAuth subscriptions AND api-key accounts alike (W5g-5:
@@ -7510,6 +7601,11 @@ impl LiveDriver {
                 .providers
                 .iter()
                 .find(|summary| summary.provider == row.provider);
+            if summary.is_some_and(|summary| !model.provider_inventory_matches_accounts(summary)) {
+                // Both management snapshots are already requested together.
+                // Wait for their common revision before deciding a cache hit.
+                continue;
+            }
             let needs_refresh = summary.is_none_or(|summary| summary.inventory.needs_refresh());
             if !needs_refresh || self.models_requested.contains(&row.provider) {
                 continue;
@@ -7665,8 +7761,7 @@ impl LiveDriver {
                     {
                         Ok(next) => {
                             model.cwd = next.leaf.clone();
-                            model.pending_workspace_display =
-                                Some(workspace_display_path(&next.leaf));
+                            model.pending_workspace_display = Some(model.display_path(&next.leaf));
                             model.pending_workspace_allocation = Some(next);
                         }
                         Err(_) => {
@@ -8339,6 +8434,31 @@ impl LiveDriver {
                 self.hooks_cwd = Some(cwd.clone());
                 vec![LiveCommand::HooksList { cwd }]
             }
+            AppRequest::UsageResetApply { session, account } => {
+                if !self.connected || !model.daemon_serves(haider_rpc::FEATURE_USAGE_RESET_APPLY_V1)
+                {
+                    model.usage.reset_apply.failed(
+                        account,
+                        "daemon reset-approval capability unavailable".into(),
+                    );
+                    model.flash = Some("daemon reset-approval capability unavailable".into());
+                    model.dirty = true;
+                    return Vec::new();
+                }
+                if model.usage.reset_apply.pending(&account) {
+                    return Vec::new();
+                }
+                model
+                    .usage
+                    .reset_apply
+                    .begin(session.clone(), account.clone());
+                let command_id = self.mint();
+                vec![self.enqueue(LiveCommand::UsageResetApply {
+                    command_id,
+                    session,
+                    account,
+                })]
+            }
             // U2: a read — never outboxed (the hooks.list discipline).
             AppRequest::UsageRefresh => vec![
                 // Refresh direct/root agent snapshots through the additive
@@ -8921,14 +9041,13 @@ impl LiveDriver {
 /// initial and renewed previews — and their fallback — are identical.
 #[must_use]
 pub fn workspace_display_path(path: &str) -> String {
-    let environment = haider_client::workspace::WorkspaceEnvironment::capture();
-    haider_client::launch_origin::sanitize_origin_path(
-        Some(std::path::Path::new(path)),
-        environment.home.as_deref(),
-    )
-    .ok()
-    .and_then(|sanitized| sanitized.display)
-    .unwrap_or_else(|| "<workspace path unavailable>".to_owned())
+    haider_client::launch_origin::display_path(std::path::Path::new(path))
+}
+
+/// Same projection with an explicit session or launcher home snapshot.
+#[must_use]
+pub fn workspace_display_path_with_homes(path: &str, homes: &[std::path::PathBuf]) -> String {
+    haider_client::launch_origin::display_path_with_homes(std::path::Path::new(path), homes)
 }
 
 /// What to CALL a demo-only request when live mode has to refuse it — the
@@ -8960,7 +9079,8 @@ fn with_connection_epoch(mut command: LiveCommand, epoch: u64) -> LiveCommand {
 
 const fn command_session(command: &LiveCommand) -> Option<&SessionId> {
     match command {
-        LiveCommand::Submit { session, .. }
+        LiveCommand::UsageResetApply { session, .. }
+        | LiveCommand::Submit { session, .. }
         | LiveCommand::SessionDiagnostic { session, .. }
         | LiveCommand::Cancel { session, .. }
         | LiveCommand::Retract { session, .. }

@@ -1,0 +1,25 @@
+     Running unittests src/lib.rs (target/debug/deps/legacy_owner)
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+thread 'actual' panicked at first.rs:1:1:
+FIRST_REPAIR_MARKER
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;
+
+---- actual stdout ----
+thread 'actual' panicked at following.rs:2:1:
+FOLLOWING_REPAIR_MARKER
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;

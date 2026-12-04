@@ -1,0 +1,3 @@
+   Compiling r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.45s
+     Running unittests src/lib.rs (target/debug/deps/r12_probe-3118db42a82890f1)

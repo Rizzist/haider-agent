@@ -1,0 +1,2 @@
+# Captured Rust output retains diagnostic and rustfmt whitespace verbatim.
+*.log whitespace=-blank-at-eol,-blank-at-eof

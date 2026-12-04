@@ -1,0 +1,91 @@
+   Compiling tinyerr v0.1.0 (/work/tmp/claude-501/-Users-user-Developer-haiderharness-haider-agent/4e09edb8-f20f-45b7-aedf-418035616e7b/scratchpad/build-output-research/rs)
+error: 2 positional arguments in format string, but there is 1 argument
+  --> src/main.rs:24:23
+   |
+24 |     let _q = format!("{} {}", 1);
+   |                       ^^ ^^   -
+
+error[E0425]: cannot find value `undefined_var` in this scope
+  --> src/main.rs:22:43
+   |
+22 |     println!("{a}{b}{c}{moved}{total}{}", undefined_var);
+   |                                           ^^^^^^^^^^^^^ not found in this scope
+
+error[E0308]: mismatched types
+  --> src/main.rs:11:18
+   |
+11 |     let a: i32 = "one";
+   |            ---   ^^^^^ expected `i32`, found `&str`
+   |            |
+   |            expected due to this
+
+error[E0308]: mismatched types
+  --> src/main.rs:12:18
+   |
+12 |     let b: i32 = "two";
+   |            ---   ^^^^^ expected `i32`, found `&str`
+   |            |
+   |            expected due to this
+
+error[E0308]: mismatched types
+  --> src/main.rs:13:18
+   |
+13 |     let c: i32 = "three";
+   |            ---   ^^^^^^^ expected `i32`, found `&str`
+   |            |
+   |            expected due to this
+
+error[E0277]: `Point` doesn't implement `std::fmt::Display`
+  --> src/main.rs:18:25
+   |
+18 |     println!("{}", show(p));
+   |                    ---- ^ unsatisfied trait bound
+   |                    |
+   |                    required by a bound introduced by this call
+   |
+help: the trait `std::fmt::Display` is not implemented for `Point`
+  --> src/main.rs:4:1
+   |
+ 4 | struct Point { x: i32, y: i32 }
+   | ^^^^^^^^^^^^
+note: required by a bound in `show`
+  --> src/main.rs:8:12
+   |
+ 8 | fn show<T: Display>(t: T) -> String { format!("{t}") }
+   |            ^^^^^^^ required by this bound in `show`
+
+error[E0308]: mismatched types
+  --> src/main.rs:19:15
+   |
+19 |     takes_i32(1u64);
+   |     --------- ^^^^ expected `i32`, found `u64`
+   |     |
+   |     arguments to this function are incorrect
+   |
+note: function defined here
+  --> src/main.rs:6:4
+   |
+ 6 | fn takes_i32(v: i32) -> i32 { v }
+   |    ^^^^^^^^^ ------
+help: change the type of the numeric literal from `u64` to `i32`
+   |
+19 -     takes_i32(1u64);
+19 +     takes_i32(1i32);
+   |
+
+error[E0308]: mismatched types
+  --> src/main.rs:21:22
+   |
+21 |     let total: i32 = v.iter().map(|x| x * 2).sum::<i64>();
+   |                ---   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `i32`, found `i64`
+   |                |
+   |                expected due to this
+   |
+help: you can convert an `i64` to an `i32` and panic if the converted value doesn't fit
+   |
+21 |     let total: i32 = v.iter().map(|x| x * 2).sum::<i64>().try_into().unwrap();
+   |                                                          ++++++++++++++++++++
+
+Some errors have detailed explanations: E0277, E0308, E0425.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `tinyerr` (bin "tinyerr") due to 8 previous errors

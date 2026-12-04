@@ -1,0 +1,734 @@
+   Compiling doc_runtime v0.1.0 (<redacted-path>)
+    Finished `test` profile [unoptimized] target(s) in 1.17s
+     Running unittests src/lib.rs (<redacted-path>)
+
+running 308 tests
+test tests::fails_result ... FAILED
+test tests::fails_should_panic - should panic ... FAILED
+test tests::pass_001 ... ok
+test tests::pass_000 ... ok
+test tests::pass_002 ... ok
+test tests::pass_003 ... ok
+test tests::fails_message ... FAILED
+test tests::fails_should_panic_expected - should panic ... FAILED
+test tests::fails_after_noise ... FAILED
+test tests::fails_ne ... FAILED
+test tests::fails_struct_eq ... FAILED
+test tests::pass_004 ... ok
+test tests::pass_005 ... ok
+test tests::pass_006 ... ok
+test tests::pass_007 ... ok
+test tests::pass_008 ... ok
+test tests::pass_009 ... ok
+test tests::pass_010 ... ok
+test tests::pass_011 ... ok
+test tests::pass_012 ... ok
+test tests::pass_013 ... ok
+test tests::pass_014 ... ok
+test tests::pass_015 ... ok
+test tests::pass_016 ... ok
+test tests::pass_017 ... ok
+test tests::pass_018 ... ok
+test tests::pass_019 ... ok
+test tests::pass_020 ... ok
+test tests::pass_021 ... ok
+test tests::pass_022 ... ok
+test tests::pass_023 ... ok
+test tests::pass_024 ... ok
+test tests::pass_025 ... ok
+test tests::pass_026 ... ok
+test tests::pass_027 ... ok
+test tests::pass_028 ... ok
+test tests::pass_029 ... ok
+test tests::pass_030 ... ok
+test tests::pass_031 ... ok
+test tests::pass_032 ... ok
+test tests::pass_033 ... ok
+test tests::pass_034 ... ok
+test tests::pass_035 ... ok
+test tests::pass_036 ... ok
+test tests::pass_037 ... ok
+test tests::pass_038 ... ok
+test tests::pass_039 ... ok
+test tests::pass_040 ... ok
+test tests::pass_041 ... ok
+test tests::pass_042 ... ok
+test tests::pass_043 ... ok
+test tests::pass_044 ... ok
+test tests::pass_045 ... ok
+test tests::pass_046 ... ok
+test tests::pass_047 ... ok
+test tests::pass_048 ... ok
+test tests::pass_049 ... ok
+test tests::pass_050 ... ok
+test tests::pass_051 ... ok
+test tests::pass_052 ... ok
+test tests::pass_053 ... ok
+test tests::pass_054 ... ok
+test tests::pass_055 ... ok
+test tests::pass_056 ... ok
+test tests::pass_057 ... ok
+test tests::pass_058 ... ok
+test tests::pass_059 ... ok
+test tests::pass_060 ... ok
+test tests::pass_061 ... ok
+test tests::pass_062 ... ok
+test tests::pass_063 ... ok
+test tests::pass_064 ... ok
+test tests::pass_065 ... ok
+test tests::pass_066 ... ok
+test tests::pass_067 ... ok
+test tests::pass_068 ... ok
+test tests::pass_069 ... ok
+test tests::pass_070 ... ok
+test tests::pass_071 ... ok
+test tests::pass_072 ... ok
+test tests::pass_073 ... ok
+test tests::pass_074 ... ok
+test tests::pass_075 ... ok
+test tests::pass_076 ... ok
+test tests::pass_077 ... ok
+test tests::pass_078 ... ok
+test tests::pass_079 ... ok
+test tests::pass_080 ... ok
+test tests::pass_081 ... ok
+test tests::pass_082 ... ok
+test tests::pass_083 ... ok
+test tests::pass_084 ... ok
+test tests::pass_085 ... ok
+test tests::pass_086 ... ok
+test tests::pass_087 ... ok
+test tests::pass_088 ... ok
+test tests::pass_090 ... ok
+test tests::pass_089 ... ok
+test tests::pass_091 ... ok
+test tests::pass_092 ... ok
+test tests::pass_093 ... ok
+test tests::pass_094 ... ok
+test tests::pass_095 ... ok
+test tests::pass_096 ... ok
+test tests::pass_097 ... ok
+test tests::pass_098 ... ok
+test tests::pass_099 ... ok
+test tests::pass_100 ... ok
+test tests::pass_101 ... ok
+test tests::pass_102 ... ok
+test tests::pass_103 ... ok
+test tests::pass_104 ... ok
+test tests::pass_105 ... ok
+test tests::pass_106 ... ok
+test tests::pass_107 ... ok
+test tests::pass_108 ... ok
+test tests::pass_109 ... ok
+test tests::pass_110 ... ok
+test tests::pass_111 ... ok
+test tests::pass_112 ... ok
+test tests::pass_113 ... ok
+test tests::pass_114 ... ok
+test tests::pass_115 ... ok
+test tests::pass_116 ... ok
+test tests::pass_117 ... ok
+test tests::pass_118 ... ok
+test tests::pass_119 ... ok
+test tests::pass_120 ... ok
+test tests::pass_121 ... ok
+test tests::pass_122 ... ok
+test tests::pass_123 ... ok
+test tests::pass_124 ... ok
+test tests::pass_125 ... ok
+test tests::pass_126 ... ok
+test tests::pass_127 ... ok
+test tests::pass_128 ... ok
+test tests::pass_129 ... ok
+test tests::pass_130 ... ok
+test tests::pass_131 ... ok
+test tests::pass_132 ... ok
+test tests::pass_133 ... ok
+test tests::pass_134 ... ok
+test tests::pass_135 ... ok
+test tests::pass_136 ... ok
+test tests::pass_137 ... ok
+test tests::pass_138 ... ok
+test tests::pass_139 ... ok
+test tests::pass_140 ... ok
+test tests::pass_141 ... ok
+test tests::pass_142 ... ok
+test tests::pass_143 ... ok
+test tests::pass_144 ... ok
+test tests::pass_145 ... ok
+test tests::pass_146 ... ok
+test tests::pass_147 ... ok
+test tests::pass_148 ... ok
+test tests::pass_149 ... ok
+test tests::pass_150 ... ok
+test tests::pass_151 ... ok
+test tests::pass_152 ... ok
+test tests::pass_153 ... ok
+test tests::pass_154 ... ok
+test tests::pass_155 ... ok
+test tests::pass_156 ... ok
+test tests::pass_157 ... ok
+test tests::pass_158 ... ok
+test tests::pass_159 ... ok
+test tests::pass_160 ... ok
+test tests::pass_161 ... ok
+test tests::pass_162 ... ok
+test tests::pass_163 ... ok
+test tests::pass_164 ... ok
+test tests::pass_165 ... ok
+test tests::pass_166 ... ok
+test tests::pass_167 ... ok
+test tests::pass_168 ... ok
+test tests::pass_169 ... ok
+test tests::pass_170 ... ok
+test tests::pass_171 ... ok
+test tests::pass_172 ... ok
+test tests::pass_173 ... ok
+test tests::pass_174 ... ok
+test tests::pass_175 ... ok
+test tests::pass_176 ... ok
+test tests::pass_177 ... ok
+test tests::pass_178 ... ok
+test tests::pass_179 ... ok
+test tests::pass_180 ... ok
+test tests::pass_181 ... ok
+test tests::pass_182 ... ok
+test tests::pass_183 ... ok
+test tests::pass_184 ... ok
+test tests::pass_185 ... ok
+test tests::pass_186 ... ok
+test tests::pass_187 ... ok
+test tests::pass_188 ... ok
+test tests::pass_189 ... ok
+test tests::pass_190 ... ok
+test tests::pass_191 ... ok
+test tests::pass_192 ... ok
+test tests::pass_193 ... ok
+test tests::pass_194 ... ok
+test tests::pass_195 ... ok
+test tests::pass_196 ... ok
+test tests::pass_197 ... ok
+test tests::pass_198 ... ok
+test tests::pass_199 ... ok
+test tests::pass_200 ... ok
+test tests::pass_201 ... ok
+test tests::pass_202 ... ok
+test tests::pass_203 ... ok
+test tests::pass_204 ... ok
+test tests::pass_205 ... ok
+test tests::pass_206 ... ok
+test tests::pass_207 ... ok
+test tests::pass_208 ... ok
+test tests::pass_209 ... ok
+test tests::pass_210 ... ok
+test tests::pass_211 ... ok
+test tests::pass_212 ... ok
+test tests::pass_213 ... ok
+test tests::pass_214 ... ok
+test tests::pass_215 ... ok
+test tests::pass_216 ... ok
+test tests::pass_217 ... ok
+test tests::pass_218 ... ok
+test tests::pass_219 ... ok
+test tests::pass_220 ... ok
+test tests::pass_221 ... ok
+test tests::pass_222 ... ok
+test tests::pass_223 ... ok
+test tests::pass_224 ... ok
+test tests::pass_225 ... ok
+test tests::pass_226 ... ok
+test tests::pass_227 ... ok
+test tests::pass_228 ... ok
+test tests::pass_229 ... ok
+test tests::pass_230 ... ok
+test tests::pass_231 ... ok
+test tests::pass_232 ... ok
+test tests::pass_233 ... ok
+test tests::pass_234 ... ok
+test tests::pass_235 ... ok
+test tests::pass_236 ... ok
+test tests::pass_237 ... ok
+test tests::pass_238 ... ok
+test tests::pass_239 ... ok
+test tests::pass_240 ... ok
+test tests::pass_241 ... ok
+test tests::pass_242 ... ok
+test tests::pass_243 ... ok
+test tests::pass_244 ... ok
+test tests::pass_245 ... ok
+test tests::pass_246 ... ok
+test tests::pass_247 ... ok
+test tests::pass_248 ... ok
+test tests::pass_249 ... ok
+test tests::pass_250 ... ok
+test tests::pass_251 ... ok
+test tests::pass_252 ... ok
+test tests::pass_253 ... ok
+test tests::pass_254 ... ok
+test tests::pass_255 ... ok
+test tests::pass_256 ... ok
+test tests::pass_257 ... ok
+test tests::pass_258 ... ok
+test tests::pass_259 ... ok
+test tests::pass_260 ... ok
+test tests::pass_261 ... ok
+test tests::pass_262 ... ok
+test tests::pass_263 ... ok
+test tests::pass_264 ... ok
+test tests::pass_265 ... ok
+test tests::pass_266 ... ok
+test tests::pass_267 ... ok
+test tests::pass_268 ... ok
+test tests::pass_269 ... ok
+test tests::pass_270 ... ok
+test tests::pass_271 ... ok
+test tests::pass_272 ... ok
+test tests::pass_273 ... ok
+test tests::pass_274 ... ok
+test tests::pass_275 ... ok
+test tests::pass_276 ... ok
+test tests::pass_277 ... ok
+test tests::pass_278 ... ok
+test tests::pass_279 ... ok
+test tests::pass_280 ... ok
+test tests::pass_281 ... ok
+test tests::pass_282 ... ok
+test tests::pass_283 ... ok
+test tests::pass_284 ... ok
+test tests::pass_285 ... ok
+test tests::pass_286 ... ok
+test tests::pass_287 ... ok
+test tests::pass_288 ... ok
+test tests::pass_289 ... ok
+test tests::pass_290 ... ok
+test tests::pass_291 ... ok
+test tests::pass_292 ... ok
+test tests::pass_293 ... ok
+test tests::pass_294 ... ok
+test tests::pass_295 ... ok
+test tests::pass_296 ... ok
+test tests::pass_297 ... ok
+test tests::pass_298 ... ok
+test tests::pass_299 ... ok
+test tests::slow_passes has been running for over 60 seconds
+test tests::slow_passes ... ok
+
+failures:
+
+---- tests::fails_result stdout ----
+Error: "result-returning test failed: missing fixture"
+
+---- tests::fails_should_panic stdout ----
+note: test did not panic as expected at src/lib.rs:319:28
+---- tests::fails_message stdout ----
+
+thread 'tests::fails_message' (25476914) panicked at src/lib.rs:318:30:
+first line of repair
+second line: token map is stale
+
+---- tests::fails_should_panic_expected stdout ----
+
+thread 'tests::fails_should_panic_expected' (25476918) panicked at src/lib.rs:320:92:
+underflow detected
+note: panic did not contain expected string
+      panic message: "underflow detected"
+ expected substring: "overflow detected"
+---- tests::fails_after_noise stdout ----
+noise line 0000 with some padding text to make it longer
+noise line 0001 with some padding text to make it longer
+noise line 0002 with some padding text to make it longer
+noise line 0003 with some padding text to make it longer
+noise line 0004 with some padding text to make it longer
+noise line 0005 with some padding text to make it longer
+noise line 0006 with some padding text to make it longer
+noise line 0007 with some padding text to make it longer
+noise line 0008 with some padding text to make it longer
+noise line 0009 with some padding text to make it longer
+noise line 0010 with some padding text to make it longer
+noise line 0011 with some padding text to make it longer
+noise line 0012 with some padding text to make it longer
+noise line 0013 with some padding text to make it longer
+noise line 0014 with some padding text to make it longer
+noise line 0015 with some padding text to make it longer
+noise line 0016 with some padding text to make it longer
+noise line 0017 with some padding text to make it longer
+noise line 0018 with some padding text to make it longer
+noise line 0019 with some padding text to make it longer
+noise line 0020 with some padding text to make it longer
+noise line 0021 with some padding text to make it longer
+noise line 0022 with some padding text to make it longer
+noise line 0023 with some padding text to make it longer
+noise line 0024 with some padding text to make it longer
+noise line 0025 with some padding text to make it longer
+noise line 0026 with some padding text to make it longer
+noise line 0027 with some padding text to make it longer
+noise line 0028 with some padding text to make it longer
+noise line 0029 with some padding text to make it longer
+noise line 0030 with some padding text to make it longer
+noise line 0031 with some padding text to make it longer
+noise line 0032 with some padding text to make it longer
+noise line 0033 with some padding text to make it longer
+noise line 0034 with some padding text to make it longer
+noise line 0035 with some padding text to make it longer
+noise line 0036 with some padding text to make it longer
+noise line 0037 with some padding text to make it longer
+noise line 0038 with some padding text to make it longer
+noise line 0039 with some padding text to make it longer
+noise line 0040 with some padding text to make it longer
+noise line 0041 with some padding text to make it longer
+noise line 0042 with some padding text to make it longer
+noise line 0043 with some padding text to make it longer
+noise line 0044 with some padding text to make it longer
+noise line 0045 with some padding text to make it longer
+noise line 0046 with some padding text to make it longer
+noise line 0047 with some padding text to make it longer
+noise line 0048 with some padding text to make it longer
+noise line 0049 with some padding text to make it longer
+noise line 0050 with some padding text to make it longer
+noise line 0051 with some padding text to make it longer
+noise line 0052 with some padding text to make it longer
+noise line 0053 with some padding text to make it longer
+noise line 0054 with some padding text to make it longer
+noise line 0055 with some padding text to make it longer
+noise line 0056 with some padding text to make it longer
+noise line 0057 with some padding text to make it longer
+noise line 0058 with some padding text to make it longer
+noise line 0059 with some padding text to make it longer
+noise line 0060 with some padding text to make it longer
+noise line 0061 with some padding text to make it longer
+noise line 0062 with some padding text to make it longer
+noise line 0063 with some padding text to make it longer
+noise line 0064 with some padding text to make it longer
+noise line 0065 with some padding text to make it longer
+noise line 0066 with some padding text to make it longer
+noise line 0067 with some padding text to make it longer
+noise line 0068 with some padding text to make it longer
+noise line 0069 with some padding text to make it longer
+noise line 0070 with some padding text to make it longer
+noise line 0071 with some padding text to make it longer
+noise line 0072 with some padding text to make it longer
+noise line 0073 with some padding text to make it longer
+noise line 0074 with some padding text to make it longer
+noise line 0075 with some padding text to make it longer
+noise line 0076 with some padding text to make it longer
+noise line 0077 with some padding text to make it longer
+noise line 0078 with some padding text to make it longer
+noise line 0079 with some padding text to make it longer
+noise line 0080 with some padding text to make it longer
+noise line 0081 with some padding text to make it longer
+noise line 0082 with some padding text to make it longer
+noise line 0083 with some padding text to make it longer
+noise line 0084 with some padding text to make it longer
+noise line 0085 with some padding text to make it longer
+noise line 0086 with some padding text to make it longer
+noise line 0087 with some padding text to make it longer
+noise line 0088 with some padding text to make it longer
+noise line 0089 with some padding text to make it longer
+noise line 0090 with some padding text to make it longer
+noise line 0091 with some padding text to make it longer
+noise line 0092 with some padding text to make it longer
+noise line 0093 with some padding text to make it longer
+noise line 0094 with some padding text to make it longer
+noise line 0095 with some padding text to make it longer
+noise line 0096 with some padding text to make it longer
+noise line 0097 with some padding text to make it longer
+noise line 0098 with some padding text to make it longer
+noise line 0099 with some padding text to make it longer
+noise line 0100 with some padding text to make it longer
+noise line 0101 with some padding text to make it longer
+noise line 0102 with some padding text to make it longer
+noise line 0103 with some padding text to make it longer
+noise line 0104 with some padding text to make it longer
+noise line 0105 with some padding text to make it longer
+noise line 0106 with some padding text to make it longer
+noise line 0107 with some padding text to make it longer
+noise line 0108 with some padding text to make it longer
+noise line 0109 with some padding text to make it longer
+noise line 0110 with some padding text to make it longer
+noise line 0111 with some padding text to make it longer
+noise line 0112 with some padding text to make it longer
+noise line 0113 with some padding text to make it longer
+noise line 0114 with some padding text to make it longer
+noise line 0115 with some padding text to make it longer
+noise line 0116 with some padding text to make it longer
+noise line 0117 with some padding text to make it longer
+noise line 0118 with some padding text to make it longer
+noise line 0119 with some padding text to make it longer
+noise line 0120 with some padding text to make it longer
+noise line 0121 with some padding text to make it longer
+noise line 0122 with some padding text to make it longer
+noise line 0123 with some padding text to make it longer
+noise line 0124 with some padding text to make it longer
+noise line 0125 with some padding text to make it longer
+noise line 0126 with some padding text to make it longer
+noise line 0127 with some padding text to make it longer
+noise line 0128 with some padding text to make it longer
+noise line 0129 with some padding text to make it longer
+noise line 0130 with some padding text to make it longer
+noise line 0131 with some padding text to make it longer
+noise line 0132 with some padding text to make it longer
+noise line 0133 with some padding text to make it longer
+noise line 0134 with some padding text to make it longer
+noise line 0135 with some padding text to make it longer
+noise line 0136 with some padding text to make it longer
+noise line 0137 with some padding text to make it longer
+noise line 0138 with some padding text to make it longer
+noise line 0139 with some padding text to make it longer
+noise line 0140 with some padding text to make it longer
+noise line 0141 with some padding text to make it longer
+noise line 0142 with some padding text to make it longer
+noise line 0143 with some padding text to make it longer
+noise line 0144 with some padding text to make it longer
+noise line 0145 with some padding text to make it longer
+noise line 0146 with some padding text to make it longer
+noise line 0147 with some padding text to make it longer
+noise line 0148 with some padding text to make it longer
+noise line 0149 with some padding text to make it longer
+noise line 0150 with some padding text to make it longer
+noise line 0151 with some padding text to make it longer
+noise line 0152 with some padding text to make it longer
+noise line 0153 with some padding text to make it longer
+noise line 0154 with some padding text to make it longer
+noise line 0155 with some padding text to make it longer
+noise line 0156 with some padding text to make it longer
+noise line 0157 with some padding text to make it longer
+noise line 0158 with some padding text to make it longer
+noise line 0159 with some padding text to make it longer
+noise line 0160 with some padding text to make it longer
+noise line 0161 with some padding text to make it longer
+noise line 0162 with some padding text to make it longer
+noise line 0163 with some padding text to make it longer
+noise line 0164 with some padding text to make it longer
+noise line 0165 with some padding text to make it longer
+noise line 0166 with some padding text to make it longer
+noise line 0167 with some padding text to make it longer
+noise line 0168 with some padding text to make it longer
+noise line 0169 with some padding text to make it longer
+noise line 0170 with some padding text to make it longer
+noise line 0171 with some padding text to make it longer
+noise line 0172 with some padding text to make it longer
+noise line 0173 with some padding text to make it longer
+noise line 0174 with some padding text to make it longer
+noise line 0175 with some padding text to make it longer
+noise line 0176 with some padding text to make it longer
+noise line 0177 with some padding text to make it longer
+noise line 0178 with some padding text to make it longer
+noise line 0179 with some padding text to make it longer
+noise line 0180 with some padding text to make it longer
+noise line 0181 with some padding text to make it longer
+noise line 0182 with some padding text to make it longer
+noise line 0183 with some padding text to make it longer
+noise line 0184 with some padding text to make it longer
+noise line 0185 with some padding text to make it longer
+noise line 0186 with some padding text to make it longer
+noise line 0187 with some padding text to make it longer
+noise line 0188 with some padding text to make it longer
+noise line 0189 with some padding text to make it longer
+noise line 0190 with some padding text to make it longer
+noise line 0191 with some padding text to make it longer
+noise line 0192 with some padding text to make it longer
+noise line 0193 with some padding text to make it longer
+noise line 0194 with some padding text to make it longer
+noise line 0195 with some padding text to make it longer
+noise line 0196 with some padding text to make it longer
+noise line 0197 with some padding text to make it longer
+noise line 0198 with some padding text to make it longer
+noise line 0199 with some padding text to make it longer
+noise line 0200 with some padding text to make it longer
+noise line 0201 with some padding text to make it longer
+noise line 0202 with some padding text to make it longer
+noise line 0203 with some padding text to make it longer
+noise line 0204 with some padding text to make it longer
+noise line 0205 with some padding text to make it longer
+noise line 0206 with some padding text to make it longer
+noise line 0207 with some padding text to make it longer
+noise line 0208 with some padding text to make it longer
+noise line 0209 with some padding text to make it longer
+noise line 0210 with some padding text to make it longer
+noise line 0211 with some padding text to make it longer
+noise line 0212 with some padding text to make it longer
+noise line 0213 with some padding text to make it longer
+noise line 0214 with some padding text to make it longer
+noise line 0215 with some padding text to make it longer
+noise line 0216 with some padding text to make it longer
+noise line 0217 with some padding text to make it longer
+noise line 0218 with some padding text to make it longer
+noise line 0219 with some padding text to make it longer
+noise line 0220 with some padding text to make it longer
+noise line 0221 with some padding text to make it longer
+noise line 0222 with some padding text to make it longer
+noise line 0223 with some padding text to make it longer
+noise line 0224 with some padding text to make it longer
+noise line 0225 with some padding text to make it longer
+noise line 0226 with some padding text to make it longer
+noise line 0227 with some padding text to make it longer
+noise line 0228 with some padding text to make it longer
+noise line 0229 with some padding text to make it longer
+noise line 0230 with some padding text to make it longer
+noise line 0231 with some padding text to make it longer
+noise line 0232 with some padding text to make it longer
+noise line 0233 with some padding text to make it longer
+noise line 0234 with some padding text to make it longer
+noise line 0235 with some padding text to make it longer
+noise line 0236 with some padding text to make it longer
+noise line 0237 with some padding text to make it longer
+noise line 0238 with some padding text to make it longer
+noise line 0239 with some padding text to make it longer
+noise line 0240 with some padding text to make it longer
+noise line 0241 with some padding text to make it longer
+noise line 0242 with some padding text to make it longer
+noise line 0243 with some padding text to make it longer
+noise line 0244 with some padding text to make it longer
+noise line 0245 with some padding text to make it longer
+noise line 0246 with some padding text to make it longer
+noise line 0247 with some padding text to make it longer
+noise line 0248 with some padding text to make it longer
+noise line 0249 with some padding text to make it longer
+noise line 0250 with some padding text to make it longer
+noise line 0251 with some padding text to make it longer
+noise line 0252 with some padding text to make it longer
+noise line 0253 with some padding text to make it longer
+noise line 0254 with some padding text to make it longer
+noise line 0255 with some padding text to make it longer
+noise line 0256 with some padding text to make it longer
+noise line 0257 with some padding text to make it longer
+noise line 0258 with some padding text to make it longer
+noise line 0259 with some padding text to make it longer
+noise line 0260 with some padding text to make it longer
+noise line 0261 with some padding text to make it longer
+noise line 0262 with some padding text to make it longer
+noise line 0263 with some padding text to make it longer
+noise line 0264 with some padding text to make it longer
+noise line 0265 with some padding text to make it longer
+noise line 0266 with some padding text to make it longer
+noise line 0267 with some padding text to make it longer
+noise line 0268 with some padding text to make it longer
+noise line 0269 with some padding text to make it longer
+noise line 0270 with some padding text to make it longer
+noise line 0271 with some padding text to make it longer
+noise line 0272 with some padding text to make it longer
+noise line 0273 with some padding text to make it longer
+noise line 0274 with some padding text to make it longer
+noise line 0275 with some padding text to make it longer
+noise line 0276 with some padding text to make it longer
+noise line 0277 with some padding text to make it longer
+noise line 0278 with some padding text to make it longer
+noise line 0279 with some padding text to make it longer
+noise line 0280 with some padding text to make it longer
+noise line 0281 with some padding text to make it longer
+noise line 0282 with some padding text to make it longer
+noise line 0283 with some padding text to make it longer
+noise line 0284 with some padding text to make it longer
+noise line 0285 with some padding text to make it longer
+noise line 0286 with some padding text to make it longer
+noise line 0287 with some padding text to make it longer
+noise line 0288 with some padding text to make it longer
+noise line 0289 with some padding text to make it longer
+noise line 0290 with some padding text to make it longer
+noise line 0291 with some padding text to make it longer
+noise line 0292 with some padding text to make it longer
+noise line 0293 with some padding text to make it longer
+noise line 0294 with some padding text to make it longer
+noise line 0295 with some padding text to make it longer
+noise line 0296 with some padding text to make it longer
+noise line 0297 with some padding text to make it longer
+noise line 0298 with some padding text to make it longer
+noise line 0299 with some padding text to make it longer
+
+thread 'tests::fails_after_noise' (25476913) panicked at src/lib.rs:321:126:
+custom assert message 42
+
+---- tests::fails_ne stdout ----
+
+thread 'tests::fails_ne' (25476915) panicked at src/lib.rs:324:25:
+assertion `left != right` failed
+  left: 2
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::fails_struct_eq stdout ----
+
+thread 'tests::fails_struct_eq' (25476919) panicked at src/lib.rs:317:32:
+assertion `left == right` failed: points differ
+  left: [Point { x: 1, y: 2, label: "a" }]
+ right: [Point { x: 1, y: 3, label: "b" }]
+
+
+failures:
+    tests::fails_after_noise
+    tests::fails_message
+    tests::fails_ne
+    tests::fails_result
+    tests::fails_should_panic
+    tests::fails_should_panic_expected
+    tests::fails_struct_eq
+
+test result: FAILED. 301 passed; 7 failed; 0 ignored; 0 measured; 0 filtered out; finished in 62.01s
+
+error: test failed, to rerun pass `--lib`
+     Running tests/integration.rs (<redacted-path>)
+
+running 2 tests
+test it_passes ... ok
+test fails_message ... FAILED
+
+failures:
+
+---- fails_message stdout ----
+
+thread 'fails_message' (25484140) panicked at tests/integration.rs:1:30:
+integration variant of fails_message
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fails_message
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test integration`
+   Doc-tests doc_runtime
+
+running 2 tests
+test src/lib.rs - doc_compile_fail (line 4) ... FAILED
+test src/lib.rs - add (line 10) ... FAILED
+
+failures:
+
+---- src/lib.rs - doc_compile_fail (line 4) stdout ----
+error[E0308]: mismatched types
+ --> src/lib.rs:5:14
+  |
+5 | let x: u32 = "nope";
+  |        ---   ^^^^^^ expected `u32`, found `&str`
+  |        |
+  |        expected due to this
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0308`.
+Couldn't compile the test.
+---- src/lib.rs - add (line 10) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (25484205) panicked at src/lib.rs:5:1:
+assertion `left == right` failed: doc arithmetic
+  left: 4
+ right: 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - add (line 10)
+    src/lib.rs - doc_compile_fail (line 4)
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+error: doctest failed, to rerun pass `--doc`
+error: 3 targets failed:
+    `--lib`
+    `--test integration`
+    `--doc`

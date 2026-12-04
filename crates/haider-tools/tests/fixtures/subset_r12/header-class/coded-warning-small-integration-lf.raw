@@ -1,0 +1,5 @@
+     Running tests/demo.rs (target/debug/deps/demo)
+warning[W0999]: R12_EARLY_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_00.rs:99:1
+warning[W0999]: R12_EARLY_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_01.rs:99:1

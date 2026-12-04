@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "transport": "instruct-pipe-dag-v1",
+  "catalog_digest": "CATALOG",
+  "inputs": [],
+  "graph": {
+    "kind": "inline",
+    "parameters": [],
+    "read_groups": [],
+    "exits": [
+      6
+    ],
+    "nodes": [
+      {
+        "slot": 0,
+        "evidence_type": "OrchValueV1",
+        "config": {
+          "operator": "literal",
+          "type": {
+            "kind": "record",
+            "fields": {
+              "items": {
+                "kind": "list",
+                "item": {
+                  "kind": "null"
+                },
+                "max_items": 1
+              }
+            }
+          },
+          "operand_config": {
+            "value": {
+              "items": []
+            }
+          },
+          "region": [],
+          "origin": [
+            0
+          ]
+        },
+        "ports": []
+      },
+      {
+        "slot": 1,
+        "evidence_type": "OrchArgumentV1",
+        "config": {
+          "tool": "todo_write",
+          "wrapper_digest": "WRAPPER",
+          "region": [],
+          "origin": [
+            0
+          ]
+        },
+        "ports": [
+          {
+            "role": "data",
+            "port": "args",
+            "source_slot": 0,
+            "output": "value"
+          }
+        ]
+      },
+      {
+        "slot": 2,
+        "evidence_type": "OrchRetryPolicyV1",
+        "config": {
+          "max_attempts": 1
+        },
+        "ports": []
+      },
+      {
+        "slot": 3,
+        "evidence_type": "OrchAskPauseV1",
+        "config": {
+          "tool": "todo_write",
+          "wrapper_digest": "WRAPPER",
+          "region": [],
+          "origin": [
+            0
+          ],
+          "owner_call_slot": 4,
+          "wait_ms": 120000
+        },
+        "ports": [
+          {
+            "role": "data",
+            "port": "args",
+            "source_slot": 1,
+            "output": "value"
+          }
+        ]
+      },
+      {
+        "slot": 4,
+        "evidence_type": "OrchCallV1",
+        "config": {
+          "tool": "todo_write",
+          "wrapper_digest": "WRAPPER",
+          "region": [],
+          "origin": [
+            0
+          ]
+        },
+        "ports": [
+          {
+            "role": "data",
+            "port": "args",
+            "source_slot": 1,
+            "output": "value"
+          },
+          {
+            "role": "control",
+            "port": "permit",
+            "source_slot": 3,
+            "output": "permit"
+          },
+          {
+            "role": "config",
+            "port": "retry",
+            "source_slot": 2,
+            "output": "policy"
+          }
+        ]
+      },
+      {
+        "slot": 5,
+        "evidence_type": "OrchAwaitV1",
+        "config": {
+          "on_error": "stop",
+          "region": [],
+          "origin": [
+            0
+          ]
+        },
+        "ports": [
+          {
+            "role": "data",
+            "port": "operation",
+            "source_slot": 4,
+            "output": "operation"
+          }
+        ]
+      },
+      {
+        "slot": 6,
+        "evidence_type": "OrchExitV1",
+        "config": {
+          "mode": "return",
+          "region": []
+        },
+        "ports": [
+          {
+            "role": "data",
+            "port": "value",
+            "source_slot": 5,
+            "output": "value"
+          }
+        ]
+      }
+    ]
+  }
+}

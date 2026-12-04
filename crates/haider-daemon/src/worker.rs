@@ -25,6 +25,17 @@
 #[path = "worker_evidence.rs"]
 mod evidence_selection;
 
+// Crate-level task regressions use the same durable selector as dispatch.
+#[cfg(all(test, unix))]
+pub(crate) async fn resolve_test_evidence(
+    store: &dyn haider_core::StoreHandle,
+    session: &haider_protocol::ids::SessionId,
+    run: &haider_protocol::ids::RunId,
+    request: &mut haider_tools::GraphEvidence,
+) -> Result<(), haider_protocol::error::HaiderError> {
+    evidence_selection::resolve(store, session, run, request).await
+}
+
 #[cfg(test)]
 #[path = "cu1_image_runtime_tests.rs"]
 mod cu1_image_runtime_tests;
@@ -52,6 +63,9 @@ mod session_transcript_runtime_tests;
 #[cfg(test)]
 #[path = "wd_pdf_runtime_tests.rs"]
 mod wd_pdf_runtime_tests;
+#[cfg(test)]
+#[path = "worker_tool_catalog_refresh_tests.rs"]
+mod worker_tool_catalog_refresh_tests;
 #[cfg(test)]
 #[path = "worker_tool_catalog_tests.rs"]
 mod worker_tool_catalog_tests;
@@ -182,7 +196,7 @@ use haider_tools::{
     FsCaseMode, FsEdit, FsEditChange, FsFileGlob, FsGlob, FsPath, FsPathOperation, FsRead,
     FsSearch, FsSearchMode, FsWrite, GraphEvidence, JournalSink, ListModels, MessageSubagent,
     MobileBackend, MobileCancelToken, MobileError, MobileOperation, MobileOutput, MonitorApproval,
-    MonitorRequest, PermissionPolicy, ProcessBounds, ProcessExec, ProcessResult, ResultBounds,
+    MonitorRequest, PermissionPolicy, ProcessExec, ProcessResult, ResultBounds,
     ScreenshotRedactionPolicy, SessionGrant, SessionGrantScope, ShellSession, SpawnSubagent,
     ToolError, ToolResult, TurnAttribution, WebFetch, WorkflowAuthor,
 };
@@ -506,7 +520,8 @@ impl ProviderPairSwitchCommitter for DaemonProviderPairSwitchCommitter {
         let source_policy = self
             .store
             .hub()
-            .bound_lockdown_run(self.store.session_id(), &switch.run_id)
+            .bound_lockdown_run_blocking(self.store.session_id(), &switch.run_id)
+            .await
             .map_err(hub_error)?
             .map_or(live_source_policy, |(_, policy)| policy);
         let source_lockdown = source_policy.is_lockdown();
@@ -2785,9 +2800,8 @@ pub struct WorkerToolContext {
     /// The provider and static actor-owned tool pack were constructed with
     /// Loom's fail-closed restrictions before this turn started.
     pub(crate) loom_provider_fenced: bool,
-    /// Entry-time presentation ceiling for orchestration children. The
-    /// wrapper digest remains the published catalog revision, while source
-    /// names outside this snapshot fail admission before any child effect.
+    /// Initial presentation ceiling for orchestration children. Committed
+    /// discoveries re-project the authorized surface before later admission.
     pub(crate) orchestration_child_tools: Vec<String>,
     /// W-B: the client web_search executor for this turn (None = typed
     /// unavailable result).
@@ -2821,6 +2835,15 @@ pub trait TurnToolFactory: Send + Sync {
     /// Initial presentation only; authorization is applied before this profile.
     fn tool_capability_profile(&self) -> ToolCapabilityProfile {
         ToolCapabilityProfile::Coding
+    }
+
+    /// Injected profiles remain explicit. The production broker selects its
+    /// default from durable session mode, including after replay/compaction.
+    fn tool_capability_profile_for_mode(
+        &self,
+        _mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        self.tool_capability_profile()
     }
 
     /// Immutable definition storage for turn-time filtering. Injected
@@ -2986,6 +3009,14 @@ impl TurnToolFactory for ConfiguredToolExposureFactory {
     fn tool_capability_profile(&self) -> ToolCapabilityProfile {
         self.profile
             .unwrap_or_else(|| self.inner.tool_capability_profile())
+    }
+
+    fn tool_capability_profile_for_mode(
+        &self,
+        mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        self.profile
+            .unwrap_or_else(|| self.inner.tool_capability_profile_for_mode(mode))
     }
 
     async fn create(
@@ -5009,7 +5040,7 @@ async fn run_supervisor(
     // A nudge's accepted user-message sequence is its process-stable delivery
     // key. Existing messages are already part of a restarted turn's compiled
     // prompt; new messages are inserted when they cross into the live harness.
-    let mut delivered_nudges = durable_user_message_seqs(&lease).await.unwrap_or_default();
+    let mut delivered_nudges = durable_delivered_nudges(&lease).await.unwrap_or_default();
     // W-A: rebuild this session's background-task projection and reap
     // prior-generation orphans as soon as the session becomes live again.
     let mut adoption = {
@@ -5031,7 +5062,7 @@ async fn run_supervisor(
             let durably_quiescent = queue.is_empty()
                 && deferred_shell.is_empty()
                 && !rescan_needed
-                && durable_runs(&lease).await.is_ok_and(|runs| {
+                && durable_live_runs(&lease).await.is_ok_and(|runs| {
                     runs.iter()
                         .all(|(_, state, _, _, _)| run_state_allows_supervisor_retirement(state))
                 });
@@ -5085,7 +5116,7 @@ async fn run_supervisor(
             if queue.is_empty() && rescan_needed {
                 rescan_needed = refill_queued_turns(&lease, &mut queue, None).await;
             }
-            let direct_shell_owns_session = durable_runs(&lease).await.is_ok_and(|runs| {
+            let direct_shell_owns_session = durable_live_runs(&lease).await.is_ok_and(|runs| {
                 runs.into_iter()
                     .any(|(_, state, _, _, _)| state == RunState::RunningTool)
             });
@@ -5330,7 +5361,7 @@ async fn run_supervisor(
             && !stopping
             && idle_deadline.is_none()
             && !idle_expired
-            && durable_runs(&lease).await.is_ok_and(|runs| {
+            && durable_live_runs(&lease).await.is_ok_and(|runs| {
                 runs.iter()
                     .all(|(_, state, _, _, _)| run_state_allows_supervisor_retirement(state))
             })
@@ -6056,7 +6087,7 @@ async fn run_supervisor(
 fn deliver_mid_turn_to_active(
     turn: &mut ActiveTurn,
     active_run: &RunId,
-    delivered_nudges: &mut HashSet<u64>,
+    delivered_nudges: &mut DeliveredNudges,
     run_id: RunId,
     accepted_seq: u64,
     text: MidTurnInput,
@@ -6069,10 +6100,7 @@ fn deliver_mid_turn_to_active(
             false,
         ));
     }
-    if delivered_nudges.contains(&accepted_seq) {
-        return Ok(());
-    }
-    let result = match (mode, text) {
+    delivered_nudges.deliver(accepted_seq, || match (mode, text) {
         (DeliveryMode::Steer, MidTurnInput::Human(text)) => turn.harness.nudge(text),
         (DeliveryMode::Steer, MidTurnInput::Agent(message)) => turn.harness.nudge_peer(*message),
         (DeliveryMode::Subturn, MidTurnInput::Human(text)) => turn.harness.subturn(text),
@@ -6086,11 +6114,7 @@ fn deliver_mid_turn_to_active(
             "input mode cannot target this active harness",
             false,
         )),
-    };
-    if result.is_ok() {
-        delivered_nudges.insert(accepted_seq);
-    }
-    result
+    })
 }
 
 /// Chooses the one `Idle { interrupted }` meaning after a live outcome.
@@ -6136,13 +6160,16 @@ async fn admit_pending(
     }
     let run_id = pending.accepted.run_id.clone();
     let branch_id = pending.accepted.branch_id.clone();
-    let (state, scan_failed) = match durable_runs(store).await {
-        Ok(runs) => (
-            runs.into_iter()
-                .find_map(|(candidate, state, _, _, _)| (candidate == run_id).then_some(state)),
-            false,
-        ),
-        Err(_) => (None, true),
+    let (state, scan_failed) = match store.run_state(&run_id).await {
+        Ok(state) => (state, false),
+        Err(_) => match durable_runs(store).await {
+            Ok(runs) => (
+                runs.into_iter()
+                    .find_map(|(candidate, state, _, _, _)| (candidate == run_id).then_some(state)),
+                false,
+            ),
+            Err(_) => (None, true),
+        },
     };
     match state {
         Some(RunState::Queued) => {
@@ -6249,7 +6276,7 @@ async fn refill_queued_turns(
     queue: &mut VecDeque<PendingTurn>,
     active_run: Option<&RunId>,
 ) -> bool {
-    let Ok(runs) = durable_runs(store).await else {
+    let Ok(runs) = durable_live_runs(store).await else {
         return true;
     };
     let mut more = false;
@@ -6303,7 +6330,7 @@ async fn reconcile_durable_cancellations(
     event_ids: &EventIdGenerator,
     active: Option<(&RunId, &CancelToken)>,
 ) -> bool {
-    let Ok(runs) = durable_runs(store).await else {
+    let Ok(runs) = durable_live_runs(store).await else {
         // The watch version proves durable state changed even when the read
         // failed. Re-arm so the next select entry repairs from the journal.
         return true;
@@ -6544,14 +6571,9 @@ async fn durable_user_command_scope(
     let mut marker = None::<(UserCommandOriginV1, Option<BranchId>, Option<AgentId>)>;
     let mut command_items = HashMap::<ItemId, (String, Option<BranchId>, Option<AgentId>)>::new();
     loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerUserCommand,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
+        let page = store.run_user_command_events(run_id, cursor, 256).await?;
+        #[cfg(test)]
+        WORKER_USER_COMMAND_ROWS.with(|rows| rows.set(rows.get().saturating_add(page.len())));
         if page.is_empty() {
             break;
         }
@@ -6627,33 +6649,51 @@ async fn durable_user_command_scope(
     }))
 }
 
-async fn durable_user_message_seqs(store: &HubStoreHandle) -> Result<HashSet<u64>, HaiderError> {
-    let mut cursor = 0;
-    let mut sequences = HashSet::new();
-    loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerUserMessages,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
-        if page.is_empty() {
-            return Ok(sequences);
-        }
-        cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-        for envelope in page {
-            if envelope.payload.decode_event().is_ok_and(|payload| {
-                matches!(
-                    payload,
-                    EventPayload::UserMessage { .. } | EventPayload::PeerMessage(_)
-                )
-            }) {
-                sequences.insert(envelope.seq);
-            }
+/// Before a supervisor starts, accepted messages are already available to the
+/// compiled prompt. Their durable sequence boundary replaces retaining every
+/// historical message ID. Only successful deliveries after that boundary need
+/// individual keys; failed deliveries remain retryable.
+#[derive(Default)]
+pub(crate) struct DeliveredNudges {
+    through_seq: u64,
+    later_sequences: HashSet<u64>,
+}
+
+impl DeliveredNudges {
+    pub(crate) fn contains(&self, sequence: &u64) -> bool {
+        (*sequence != 0 && *sequence <= self.through_seq) || self.later_sequences.contains(sequence)
+    }
+
+    fn insert(&mut self, sequence: u64) {
+        if sequence == 0 || sequence > self.through_seq {
+            self.later_sequences.insert(sequence);
         }
     }
+
+    pub(crate) fn deliver(
+        &mut self,
+        sequence: u64,
+        dispatch: impl FnOnce() -> Result<(), HaiderError>,
+    ) -> Result<(), HaiderError> {
+        if self.contains(&sequence) {
+            return Ok(());
+        }
+        let result = dispatch();
+        if result.is_ok() {
+            self.insert(sequence);
+        }
+        result
+    }
+}
+
+async fn durable_delivered_nudges(store: &HubStoreHandle) -> Result<DeliveredNudges, HaiderError> {
+    // Manager delivery keys are daemon-minted UserMessage/PeerMessage seqs.
+    // No journal decode is needed to establish which keys predate startup.
+    let through_seq = StoreHandle::latest_seq(store, store.session_id()).await?;
+    Ok(DeliveredNudges {
+        through_seq,
+        later_sequences: HashSet::new(),
+    })
 }
 
 /// How a caller settles dispatched effects that lack a durable outcome.
@@ -6730,6 +6770,83 @@ async fn reconcile_unknown_effects(
     append_unknown_effect_scan(store, device_id, run_id, branch_id, event_ids, mode, scan).await
 }
 
+#[cfg(test)]
+thread_local! {
+    static WORKER_BUDGET_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_EFFECT_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_USER_COMMAND_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_NUDGE_TRACKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static WORKER_NUDGE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_QUEUE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn count_worker_nudge_read(count: usize) {
+    if WORKER_NUDGE_TRACKING.with(std::cell::Cell::get) {
+        WORKER_NUDGE_ROWS.with(|rows| rows.set(rows.get().saturating_add(count)));
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn worker_delivered_nudges_for_test(
+    store: &HubStoreHandle,
+) -> (usize, Result<DeliveredNudges, HaiderError>) {
+    WORKER_NUDGE_ROWS.with(|rows| rows.set(0));
+    WORKER_NUDGE_TRACKING.with(|tracking| tracking.set(true));
+    let result = durable_delivered_nudges(store).await;
+    WORKER_NUDGE_TRACKING.with(|tracking| tracking.set(false));
+    (WORKER_NUDGE_ROWS.with(std::cell::Cell::get), result)
+}
+
+#[cfg(test)]
+pub(crate) async fn worker_queue_consumed_for_test(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+) -> (usize, Result<bool, HaiderError>) {
+    WORKER_QUEUE_ROWS.with(|rows| rows.set(0));
+    let consumed = durable_queue_consumed(store, run_id).await;
+    (WORKER_QUEUE_ROWS.with(std::cell::Cell::get), consumed)
+}
+
+#[cfg(test)]
+pub(crate) type WorkerUserCommandScope = Option<(Option<BranchId>, Option<AgentId>)>;
+
+#[cfg(test)]
+pub(crate) async fn worker_user_command_scope_for_test(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+) -> (usize, Result<WorkerUserCommandScope, HaiderError>) {
+    WORKER_USER_COMMAND_ROWS.with(|rows| rows.set(0));
+    let scope = durable_user_command_scope(store, run_id)
+        .await
+        .map(|scope| scope.map(|scope| (scope.branch_id, scope.agent_id)));
+    (WORKER_USER_COMMAND_ROWS.with(std::cell::Cell::get), scope)
+}
+
+#[cfg(test)]
+pub(crate) async fn worker_run_fact_reads_for_test(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+) -> Result<(usize, usize, u64, Option<RunState>), HaiderError> {
+    WORKER_BUDGET_ROWS.with(|rows| rows.set(0));
+    WORKER_EFFECT_ROWS.with(|rows| rows.set(0));
+    let usage = run_budget_usage(store, run_id, "budget-model", 0).await?;
+    let scans = scan_unknown_effects(
+        store,
+        &[UnknownReconcileTarget {
+            run_id,
+            branch_id: None,
+        }],
+    )
+    .await?;
+    Ok((
+        WORKER_BUDGET_ROWS.with(std::cell::Cell::get),
+        WORKER_EFFECT_ROWS.with(std::cell::Cell::get),
+        usage.logical_input_tokens,
+        scans.into_iter().next().and_then(|scan| scan.durable_state),
+    ))
+}
+
 async fn scan_unknown_effects(
     store: &HubStoreHandle,
     targets: &[UnknownReconcileTarget<'_>],
@@ -6745,95 +6862,99 @@ async fn scan_unknown_effects(
     let mut scans = std::iter::repeat_with(UnknownEffectScan::default)
         .take(targets.len())
         .collect::<Vec<_>>();
-    let mut cursor = 0;
-    loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerEffects,
-            store.session_id(),
-            cursor,
-            512,
-        )
-        .await?;
-        if page.is_empty() {
-            break;
+    let mut seen = HashSet::new();
+    for target in targets {
+        if !seen.insert(target.run_id) {
+            continue;
         }
-        cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-        for mut envelope in page {
-            let Some(run_id) = envelope.run_id.as_ref() else {
-                continue;
-            };
-            let Some(&(index, expected_branch)) = target_indices.get(run_id.as_str()) else {
-                continue;
-            };
-            let effect_scoped = envelope.branch_id.as_ref() == expected_branch;
-            let payload_kind = envelope
-                .payload
-                .get("type")
-                .and_then(serde_json::Value::as_str);
-            let scan = &mut scans[index];
-            if payload_kind == Some("user_message") {
-                // The message body and attachments are irrelevant to durable
-                // run-state reduction; avoid materializing them just to infer
-                // the acceptance-time Queued default.
-                scan.observe_durable_state(envelope.branch_id.as_ref(), None);
-                continue;
+        let mut cursor = 0;
+        loop {
+            let page = store.run_effect_events(target.run_id, cursor, 512).await?;
+            if page.is_empty() {
+                break;
             }
-            if payload_kind == Some("run_state") {
-                let Some(state) = envelope
-                    .payload
-                    .get_mut("state")
-                    .map(serde_json::Value::take)
-                else {
+            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
+            for mut envelope in page {
+                #[cfg(test)]
+                WORKER_EFFECT_ROWS.with(|rows| rows.set(rows.get().saturating_add(1)));
+                let Some(run_id) = envelope.run_id.as_ref() else {
                     continue;
                 };
-                if let Ok(state) = serde_json::from_value::<RunState>(state) {
-                    scan.observe_durable_state(envelope.branch_id.as_ref(), Some(state));
+                let Some(&(index, expected_branch)) = target_indices.get(run_id.as_str()) else {
+                    continue;
+                };
+                let effect_scoped = envelope.branch_id.as_ref() == expected_branch;
+                let payload_kind = envelope
+                    .payload
+                    .get("type")
+                    .and_then(serde_json::Value::as_str);
+                let scan = &mut scans[index];
+                if payload_kind == Some("user_message") {
+                    // The message body and attachments are irrelevant to durable
+                    // run-state reduction; avoid materializing them just to infer
+                    // the acceptance-time Queued default.
+                    scan.observe_durable_state(envelope.branch_id.as_ref(), None);
+                    continue;
                 }
-                continue;
-            }
-            if !effect_scoped
-                || !matches!(
-                    payload_kind,
-                    Some("effect" | "menu_opened" | "menu_answered" | "menu_closed")
-                )
-            {
-                continue;
-            }
-            let payload = envelope.payload.decode_event().map_err(|error| {
-                HaiderError::new(
-                    ErrorCode::StoreCorrupt,
-                    format!(
-                        "invalid effect payload in session {}, seq {}: {error}",
-                        store.session_id(),
-                        envelope.seq
-                    ),
-                    false,
-                )
-            })?;
-            match payload {
-                EventPayload::Effect(EffectPhase::Intent(intent)) => {
-                    scan.summaries.insert(intent.effect, intent.summary);
-                }
-                EventPayload::Effect(EffectPhase::Dispatched { effect }) => {
-                    scan.dispatched.insert(effect);
-                }
-                EventPayload::Effect(EffectPhase::Outcome {
-                    effect, outcome, ..
-                }) => {
-                    scan.outcomes
-                        .insert(effect, matches!(outcome, EffectOutcome::Unknown));
-                }
-                EventPayload::MenuOpened(menu) => {
-                    if let MenuKind::Recovery { effect, .. } = menu.kind {
-                        scan.open_recovery.insert(menu.id, effect);
+                if payload_kind == Some("run_state") {
+                    // Canonical run-state tags are flattened into the payload.
+                    // Keep the nested shape accepted by the legacy reader too.
+                    let state = match envelope.payload.decode_event() {
+                        Ok(EventPayload::RunState(state)) => Some(state),
+                        _ => envelope
+                            .payload
+                            .get_mut("state")
+                            .map(serde_json::Value::take)
+                            .and_then(|state| serde_json::from_value::<RunState>(state).ok()),
+                    };
+                    if let Some(state) = state {
+                        scan.observe_durable_state(envelope.branch_id.as_ref(), Some(state));
                     }
+                    continue;
                 }
-                EventPayload::MenuAnswered(MenuAnswer { menu, .. })
-                | EventPayload::MenuClosed { menu, .. } => {
-                    scan.open_recovery.remove(&menu);
+                if !effect_scoped
+                    || !matches!(
+                        payload_kind,
+                        Some("effect" | "menu_opened" | "menu_answered" | "menu_closed")
+                    )
+                {
+                    continue;
                 }
-                _ => {}
+                let payload = envelope.payload.decode_event().map_err(|error| {
+                    HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        format!(
+                            "invalid effect payload in session {}, seq {}: {error}",
+                            store.session_id(),
+                            envelope.seq
+                        ),
+                        false,
+                    )
+                })?;
+                match payload {
+                    EventPayload::Effect(EffectPhase::Intent(intent)) => {
+                        scan.summaries.insert(intent.effect, intent.summary);
+                    }
+                    EventPayload::Effect(EffectPhase::Dispatched { effect }) => {
+                        scan.dispatched.insert(effect);
+                    }
+                    EventPayload::Effect(EffectPhase::Outcome {
+                        effect, outcome, ..
+                    }) => {
+                        scan.outcomes
+                            .insert(effect, matches!(outcome, EffectOutcome::Unknown));
+                    }
+                    EventPayload::MenuOpened(menu) => {
+                        if let MenuKind::Recovery { effect, .. } = menu.kind {
+                            scan.open_recovery.insert(menu.id, effect);
+                        }
+                    }
+                    EventPayload::MenuAnswered(MenuAnswer { menu, .. })
+                    | EventPayload::MenuClosed { menu, .. } => {
+                        scan.open_recovery.remove(&menu);
+                    }
+                    _ => {}
+                }
             }
         }
     }
@@ -6922,7 +7043,45 @@ async fn append_unknown_effect_scan(
     Ok(durable_state)
 }
 
+/// Ordinary supervisor decisions need only the live set. A projection error
+/// retains the journal-derived recovery path used before the indexed query.
+async fn durable_live_runs(
+    store: &HubStoreHandle,
+) -> Result<
+    Vec<(
+        RunId,
+        RunState,
+        Option<u64>,
+        Option<BranchId>,
+        Option<RunId>,
+    )>,
+    HaiderError,
+> {
+    match store.live_run_heads().await {
+        Ok(heads) => Ok(heads
+            .into_iter()
+            .map(|head| {
+                (
+                    head.run_id,
+                    head.state,
+                    head.accepted_seq,
+                    head.branch_id,
+                    head.prompt_run_id,
+                )
+            })
+            .collect()),
+        Err(_) => Ok(durable_runs(store)
+            .await?
+            .into_iter()
+            .filter(|(_, state, _, _, _)| !state.is_terminal())
+            .collect()),
+    }
+}
+
 async fn durable_run_state(store: &HubStoreHandle, run_id: &RunId) -> Option<RunState> {
+    if let Ok(state) = store.run_state(run_id).await {
+        return state;
+    }
     durable_runs(store).await.ok().and_then(|runs| {
         runs.into_iter()
             .find_map(|(candidate, state, _, _, _)| (candidate == *run_id).then_some(state))
@@ -6936,14 +7095,9 @@ async fn durable_queue_consumed(
     let mut cursor = 0;
     let mut consumed = false;
     loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerQueue,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
+        let page = store.run_queue_events(run_id, cursor, 256).await?;
+        #[cfg(test)]
+        WORKER_QUEUE_ROWS.with(|rows| rows.set(rows.get().saturating_add(page.len())));
         if page.is_empty() {
             return Ok(consumed);
         }
@@ -7128,7 +7282,7 @@ async fn cancel_durable_queued_turns(
     active_run: Option<&RunId>,
 ) -> Option<RunId> {
     let mut last = None;
-    for (run_id, state, _, branch_id, _) in durable_runs(store).await.unwrap_or_default() {
+    for (run_id, state, _, branch_id, _) in durable_live_runs(store).await.unwrap_or_default() {
         if active_run == Some(&run_id) || state != RunState::Queued {
             continue;
         }
@@ -7529,7 +7683,7 @@ pub(crate) async fn perform_manual_compaction(
             false,
         ));
     }
-    let durable_run_heads = durable_runs(lease).await?;
+    let durable_run_heads = durable_live_runs(lease).await?;
     if existing.is_none()
         && durable_run_heads
             .iter()
@@ -7546,6 +7700,10 @@ pub(crate) async fn perform_manual_compaction(
         |receipt| receipt.run_id.clone(),
     );
 
+    let save_guard = lease
+        .begin_lockdown_save(&boundary_run_id)
+        .map_err(hub_error)?;
+    let save = save_guard.permit();
     let delegation = dependencies.delegation.clone().ok_or_else(|| {
         HaiderError::new(
             ErrorCode::Internal,
@@ -7612,7 +7770,7 @@ pub(crate) async fn perform_manual_compaction(
                 drop(selection);
                 continue;
             }
-            if durable_runs(lease)
+            if durable_live_runs(lease)
                 .await?
                 .iter()
                 .any(|(_, state, _, _, _)| !state.is_terminal())
@@ -7630,12 +7788,15 @@ pub(crate) async fn perform_manual_compaction(
     let resolved = match resolved {
         Ok(resolved) => resolved,
         Err(error) => {
-            if let Err(binding_error) = lease.hub().bind_lockdown_turn(
+            if let Err(binding_error) = bind_unknown_provider_boundary(
+                lease.hub(),
                 lease.session_id(),
                 &boundary_run_id,
                 &metadata.provider,
-                crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
-            ) {
+                &save,
+            )
+            .await
+            {
                 tracing::warn!(
                     target: "haider.lockdown",
                     ?binding_error,
@@ -7646,12 +7807,14 @@ pub(crate) async fn perform_manual_compaction(
         }
     };
     if resolved.provider_name != metadata.provider {
-        let _ = lease.hub().bind_lockdown_turn(
+        let _ = bind_unknown_provider_boundary(
+            lease.hub(),
             lease.session_id(),
             &boundary_run_id,
             &metadata.provider,
-            crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
-        );
+            &save,
+        )
+        .await;
         return Err(HaiderError::new(
             ErrorCode::ProviderError,
             "provider factory returned a different provider than the session",
@@ -7662,19 +7825,34 @@ pub(crate) async fn perform_manual_compaction(
         .hub()
         .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)
         .map_err(hub_error)?;
-    let lockdown = haider_platform::phase_trace::sync(
+    let hub = lease.hub().clone();
+    let session_id = lease.session_id().clone();
+    let run_id = boundary_run_id.clone();
+    let provider = resolved.provider_name.clone();
+    let lockdown = haider_platform::phase_trace::measure(
         haider_platform::phase_trace::Phase::LockdownBindActivate,
-        || {
-            let lockdown = active_lockdown_turn_snapshot(
-                lease.hub(),
-                lease.session_id(),
-                &boundary_run_id,
-                &resolved.provider_name,
-                provider_policy,
-            )?;
-            Ok::<_, HaiderError>(lockdown)
+        async move {
+            crate::lockdown::on_blocking_pool_result(move || {
+                active_lockdown_turn_snapshot(
+                    &hub,
+                    &session_id,
+                    &run_id,
+                    &provider,
+                    provider_policy,
+                    &save,
+                )
+            })
+            .await
+            .map_err(|error| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    format!("lockdown binding task failed: {error}"),
+                    false,
+                )
+            })?
         },
-    )?;
+    )
+    .await?;
     let workspace_pending = crate::workspace::is_pending(metadata);
     let workspace_unavailable = crate::workspace::unavailable_for_metadata(metadata);
     if workspace_unavailable.is_some()
@@ -7703,8 +7881,12 @@ pub(crate) async fn perform_manual_compaction(
     };
     let durable_tools = durable_session_tool_state(lease, lease.session_id()).await?;
     let mobile_use_active = durable_tools.mobile_use_active;
+    let tool_profile = dependencies
+        .tool_factory
+        .tool_capability_profile_for_mode(metadata.interaction_mode);
     let orchestration_child_tools = orchestration_entry_child_tools(
         dependencies.tool_factory.as_ref(),
+        tool_profile,
         grant,
         lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
         &durable_tools.promoted_tools,
@@ -7745,10 +7927,7 @@ pub(crate) async fn perform_manual_compaction(
         lockdown.is_some(),
         durable_tools.promoted_tools,
     ) {
-        post_compaction_config.enable_tool_discovery_with_profile(
-            dependencies.tool_factory.tool_capability_profile(),
-            configured,
-        );
+        post_compaction_config.enable_tool_discovery_with_profile(tool_profile, configured);
     }
     let post_compaction_tools = post_compaction_config.shared_tool_definitions();
     let post_compaction_tool_digest = post_compaction_config.canonical_tool_pack_digest();
@@ -8294,6 +8473,7 @@ async fn perform_shell_exec(
         device_id: device_id.clone(),
         event_ids: Arc::clone(&event_ids),
     };
+    let shell_call_id = pending.command_id.clone();
     let user_command_output = Arc::new(StdMutex::new(UserCommandOutput::default()));
     let output = output_context.sink(
         run_id.clone(),
@@ -8338,14 +8518,26 @@ async fn perform_shell_exec(
         )
         .await;
     }
-    let execution = match broker
+    let reservation = if crate::android_policy::enabled() {
+        None
+    } else {
+        crate::tasks::TaskFacade::new(lease.hub().clone())
+            .reserve_foreground(lease.session_id())
+            .await
+            .map_err(tool_error)?
+    };
+    let capture = crate::tasks::TaskCapture::new(output);
+    let task_output = Arc::clone(&capture.output);
+    let task_detached = capture.detached.clone();
+    let output = capture;
+    let mut execution = match broker
         .process_exec_user(
             &operation,
             HubArtifactStore {
                 store: lease.clone(),
             },
             output,
-            ProcessBounds::default(),
+            crate::tasks::foreground_bounds(false, None),
         )
         .await
     {
@@ -8371,8 +8563,8 @@ async fn perform_shell_exec(
     // capability can request the same TERM → grace → KILL path while this
     // future continues to own and observe the final process result.
     let process_cancel = execution.cancel_handle();
-    let wait = execution.wait();
-    tokio::pin!(wait);
+    let observation = tokio::time::sleep(crate::tasks::foreground_wait(false));
+    tokio::pin!(observation);
     let mut shell_close = shell.close_receiver();
     let mut cancellation_channel_open = true;
     let mut drain_channel_open = true;
@@ -8389,7 +8581,7 @@ async fn perform_shell_exec(
                     begin_shell_cancellation(lease, device_id, &run_id)
                     .await?;
                     process_cancel.cancel();
-                    let mut cancelled_result = wait.await.ok();
+                    let mut cancelled_result = execution.wait().await.ok();
                     if let Err(error) = broker.cancel().await {
                         tracing::warn!(
                             %run_id,
@@ -8422,7 +8614,7 @@ async fn perform_shell_exec(
                     begin_shell_cancellation(lease, device_id, &run_id)
                     .await?;
                     process_cancel.cancel();
-                    let mut cancelled_result = wait.await.ok();
+                    let mut cancelled_result = execution.wait().await.ok();
                     if let Err(error) = broker.cancel().await {
                         tracing::warn!(
                             %run_id,
@@ -8452,7 +8644,7 @@ async fn perform_shell_exec(
                 }
                 if durable_run_state(lease, &run_id).await == Some(RunState::Cancelling) {
                     process_cancel.cancel();
-                    let mut cancelled_result = wait.await.ok();
+                    let mut cancelled_result = execution.wait().await.ok();
                     if let Err(error) = broker.cancel().await {
                         tracing::warn!(
                             %run_id,
@@ -8475,7 +8667,7 @@ async fn perform_shell_exec(
                     .await;
                 }
             }
-            result = &mut wait => {
+            result = execution.observe() => {
                 break match result {
                     Ok(result) => result,
                     Err(error) => {
@@ -8494,6 +8686,28 @@ async fn perform_shell_exec(
                         .await;
                     }
                 };
+            }
+            _ = &mut observation, if reservation.is_some() && execution.is_live() => {
+                let receipt = crate::tasks::TaskFacade::new(lease.hub().clone()).promote_foreground(
+                    crate::tasks::TaskSpawnContext { session_id: lease.session_id().clone(),
+                        run_id: run_id.clone(), branch_id: pending.branch_id.clone(),
+                        agent_id: pending.agent_id.clone(), call_id: execution.call_id().to_owned() },
+                    pending.command.clone(), crate::tasks::ForegroundTransfer { execution, output: task_output,
+                        detached: task_detached, shell, reservation: reservation.ok_or_else(|| tool_error(ToolError::Runtime { message: "foreground reservation disappeared".into() }))? },
+                ).await.map_err(tool_error)?;
+                broker.close().await.map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
+                // The command receipt completes; the task row now owns the
+                // process state and its terminal notification, including exit.
+                let _ = receipt;
+                append_shell_completion(lease, device_id, &event_ids, ShellCompletionRequest {
+                    run_id: &run_id, branch_id: pending.branch_id.as_ref(), agent_id: pending.agent_id.as_ref(),
+                    completed: EventPayload::Item(ItemEvent::Completed {
+                        item_id: pending.accepted.item_id,
+                        item: TurnItem::CommandExecution { call_id: shell_call_id,
+                            command: pending.command, status: haider_protocol::item::ToolStatus::Completed, exit_code: None },
+                    }), economy_before: &metadata.context_economy, output_savings: None,
+                }).await?;
+                return append_session_idle(lease, device_id, &event_ids, false).await;
             }
         }
     };
@@ -8551,7 +8765,8 @@ async fn perform_shell_exec(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
     )
-    .finish(
+    .finish_for_command(
+        &pending.command,
         failed,
         u64::try_from(result.source_output_elided_bytes_at_least).unwrap_or(u64::MAX),
         source_complete,
@@ -8718,6 +8933,9 @@ fn strip_foreign_provider_opaque_projection(
     projection: &mut CompiledPromptProjection,
     provider_name: &str,
 ) {
+    let _phase = haider_platform::phase_trace::scope(
+        haider_platform::phase_trace::Phase::ProviderViewCompile,
+    );
     let stable_before = projection.stable_history_end;
     let current_before = projection.current_user_start;
     let summary_before = projection.latest_compaction_summary_end;
@@ -8921,6 +9139,10 @@ async fn start_turn(
         recovery_ready: _,
         recovering: _,
     } = pending;
+    let save_guard = lease
+        .begin_lockdown_save(&accepted.run_id)
+        .map_err(hub_error)?;
+    let save = save_guard.permit();
     let turn_trace = turn_trace_enabled().then(|| {
         registered_turn_trace(&accepted.session_id, &accepted.run_id).unwrap_or_else(|| {
             // Recovery and lost-response receipt paths can reach the worker
@@ -9365,12 +9587,15 @@ async fn start_turn(
     let resolved = match resolved {
         Ok(resolved) => resolved,
         Err(error) => {
-            if let Err(binding_error) = lease.hub().bind_lockdown_turn(
+            if let Err(binding_error) = bind_unknown_provider_boundary(
+                lease.hub(),
                 lease.session_id(),
                 &accepted.run_id,
                 &metadata.provider,
-                crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
-            ) {
+                &save,
+            )
+            .await
+            {
                 tracing::warn!(
                     target: "haider.lockdown",
                     ?binding_error,
@@ -9381,12 +9606,14 @@ async fn start_turn(
         }
     };
     if resolved.provider_name != metadata.provider {
-        let _ = lease.hub().bind_lockdown_turn(
+        let _ = bind_unknown_provider_boundary(
+            lease.hub(),
             lease.session_id(),
             &accepted.run_id,
             &metadata.provider,
-            crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
-        );
+            &save,
+        )
+        .await;
         return Err(HaiderError::new(
             ErrorCode::ProviderError,
             "provider factory returned a different provider than the session",
@@ -9397,20 +9624,36 @@ async fn start_turn(
         .hub()
         .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)
         .map_err(hub_error)?;
-    let lockdown = haider_platform::phase_trace::sync(
+    let hub = lease.hub().clone();
+    let session_id = lease.session_id().clone();
+    let run_id = accepted.run_id.clone();
+    let provider = resolved.provider_name.clone();
+    let explicitly_rebound = metadata.provider_rebind_id.is_some();
+    let lockdown = haider_platform::phase_trace::measure(
         haider_platform::phase_trace::Phase::LockdownBindActivate,
-        || {
-            let lockdown = provider_rebind::rebound_active_turn_lockdown_snapshot(
-                lease.hub(),
-                lease.session_id(),
-                &accepted.run_id,
-                metadata.provider_rebind_id.is_some(),
-                &resolved.provider_name,
-                provider_policy,
-            )?;
-            Ok::<_, HaiderError>(lockdown)
+        async move {
+            crate::lockdown::on_blocking_pool_result(move || {
+                provider_rebind::rebound_active_turn_lockdown_snapshot_owned(
+                    &hub,
+                    &session_id,
+                    &run_id,
+                    explicitly_rebound,
+                    &provider,
+                    provider_policy,
+                    &save,
+                )
+            })
+            .await
+            .map_err(|error| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    format!("lockdown binding task failed: {error}"),
+                    false,
+                )
+            })?
         },
-    )?;
+    )
+    .await?;
     if lockdown.is_some() {
         // A task launched by an earlier Full turn must not remain a process
         // escape after this provider's next Lockdown boundary.
@@ -9747,8 +9990,12 @@ async fn start_turn(
         .as_ref()
         .map(|execution| &execution.grant)
         .or(delegation_grant.as_ref());
+    let tool_profile = dependencies
+        .tool_factory
+        .tool_capability_profile_for_mode(metadata.interaction_mode);
     let orchestration_child_tools = orchestration_entry_child_tools(
         dependencies.tool_factory.as_ref(),
+        tool_profile,
         orchestration_grant,
         lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
         &promoted_tools,
@@ -9974,33 +10221,31 @@ async fn start_turn(
     let provider_grant_snapshot = ToolPackGrantSnapshot::new(provider_grant)?;
     let provider_grant_scope = provider_grant_snapshot.cache_scope_digest()?;
     let tool_registry_revision = dependencies.tool_factory.shared_definitions();
-    let shared_tool_packs = cached_turn_tool_packs(
-        turn_tool_pack_cache(),
-        TurnToolPackInputs {
-            provider_name: &resolved.provider_name,
-            provider_request_state: &provider_request_state,
-            grant: provider_grant_snapshot,
-            lockdown_tools: lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
-            registry_revision: tool_registry_revision,
-            mobile_use_active,
-        },
-    );
-    let shared_tool_packs =
-        scoped_orchestration_tool_packs(shared_tool_packs.as_ref(), &orchestration_child_tools);
-    config.install_shared_tool_packs(shared_tool_packs, &provider_request_state);
-    if let Some(details) = dependencies.tool_factory.discovery_details() {
-        config.install_tool_discovery_details(details);
-    }
-    if let Some(configured) = initial_tool_exposure_for_turn(
+    let inputs = TurnToolPackInputs {
+        provider_name: &resolved.provider_name,
+        provider_request_state: &provider_request_state,
+        grant: provider_grant_snapshot,
+        lockdown_tools: lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
+        registry_revision: tool_registry_revision,
+        mobile_use_active,
+        orchestration_child_tools: Some(&orchestration_child_tools),
+    };
+    let discovery = initial_tool_exposure_for_turn(
         dependencies.tool_factory.as_ref(),
         provider_grant,
         lockdown.is_some(),
         promoted_tools,
-    ) {
-        config.enable_tool_discovery_with_profile(
-            dependencies.tool_factory.tool_capability_profile(),
-            configured,
-        );
+    )
+    .map(|configured| (tool_profile, configured));
+    install_turn_tool_catalog(
+        &mut config,
+        tool_catalog_projection_for_turn(dispatcher.as_ref()),
+        turn_tool_pack_cache(),
+        inputs,
+        discovery,
+    );
+    if let Some(details) = dependencies.tool_factory.discovery_details() {
+        config.install_tool_discovery_details(details);
     }
     // Cache prefix law: common policy is the complete system prompt; native
     // semantics follow in the advertised schemas. Session/task/identity state
@@ -10470,6 +10715,8 @@ struct WarmHeadlessRunProjection {
 
 #[derive(Default)]
 struct WarmJournalProjection {
+    #[cfg(test)]
+    payload_decodes: usize,
     headless_runs: HashMap<RunId, WarmHeadlessRunProjection>,
     latest_context_savings: Option<ContextSavingsEvent>,
     last_conversation_savings: Option<ContextSavingsEvent>,
@@ -10479,6 +10726,30 @@ struct WarmJournalProjection {
 
 impl WarmJournalProjection {
     fn observe_envelope(&mut self, envelope: &RawEnvelope) -> Result<(), HaiderError> {
+        let kind = envelope
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str);
+        // Commit publication visits every fact, including large provider-view
+        // ledgers and child metric mirrors. Only these discriminators belong
+        // to this reducer; decoding other payload unions clones their whole
+        // JSON value before discovering that they are irrelevant.
+        let context_savings = matches!(
+            crate::payload_select::completed_extension_kind(&envelope.payload),
+            Some(
+                haider_protocol::context::CONTEXT_SAVINGS_EXTENSION_KIND
+                    | haider_protocol::context::CONTEXT_SAVINGS_OUTPUT_EXTENSION_KIND
+            )
+        );
+        let payload = if kind == Some("run_state") || context_savings {
+            #[cfg(test)]
+            {
+                self.payload_decodes += 1;
+            }
+            envelope.payload.decode_event().ok()
+        } else {
+            None
+        };
         if let Some(run_id) = envelope.run_id.as_ref() {
             let remove_non_headless_terminal = {
                 let run = self.headless_runs.entry(run_id.clone()).or_insert_with(|| {
@@ -10490,7 +10761,23 @@ impl WarmJournalProjection {
                         deadline_exceeded: None,
                     }
                 });
-                match HeadlessRunEventPayload::from_payload_value(&envelope.payload) {
+                let headless = if matches!(
+                    kind,
+                    Some(
+                        "headless_run_configured"
+                            | "run_budget_exhausted"
+                            | "run_deadline_exceeded"
+                    )
+                ) {
+                    #[cfg(test)]
+                    {
+                        self.payload_decodes += 1;
+                    }
+                    HeadlessRunEventPayload::from_payload_value(&envelope.payload)
+                } else {
+                    None
+                };
+                match headless {
                     Some(HeadlessRunEventPayload::HeadlessRunConfigured(configured)) => {
                         run.spec = Some(configured);
                     }
@@ -10504,8 +10791,8 @@ impl WarmJournalProjection {
                 }
                 run.spec.is_none()
                     && matches!(
-                        envelope.payload.decode_event(),
-                        Ok(EventPayload::RunState(state)) if state.is_terminal()
+                        payload.as_ref(),
+                        Some(EventPayload::RunState(state)) if state.is_terminal()
                     )
             };
             if remove_non_headless_terminal {
@@ -10513,9 +10800,7 @@ impl WarmJournalProjection {
             }
         }
 
-        let Ok(EventPayload::Item(ItemEvent::Completed { item, .. })) =
-            envelope.payload.decode_event()
-        else {
+        let Some(EventPayload::Item(ItemEvent::Completed { item, .. })) = payload else {
             return Ok(());
         };
         if self.context_savings_error.is_some() {
@@ -11714,153 +11999,159 @@ async fn resolve_prompt_attachments(
     vision: FeatureResolve,
     pdf_documents: FeatureResolve,
 ) -> Result<(Vec<ResolvedAttachment>, ToolResultImageProjection), HaiderError> {
-    validate_durable_tool_images(store, messages).await?;
-    let projection = apply_tool_result_image_budget(messages);
-    let mut resolved = Vec::<ResolvedAttachment>::new();
-    for message in &mut *messages {
-        for block in &mut message.blocks {
-            match block {
-                haider_protocol::provider::Block::ToolResult { images, .. } => {
-                    for image in images {
-                        if vision == FeatureResolve::Unsupported {
-                            continue;
-                        }
-                        if resolved
-                            .iter()
-                            .any(|attachment| attachment.artifact == image.artifact)
-                        {
-                            continue;
-                        }
-                        let bytes = store.read_artifact(&image.artifact).await.map_err(|_| {
-                            HaiderError::new(
-                                ErrorCode::StoreCorrupt,
-                                format!("tool image {} is missing from the CAS", image.artifact),
-                                false,
-                            )
-                        })?;
-                        resolved.push(ResolvedAttachment {
-                            artifact: image.artifact.clone(),
-                            data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-                        });
-                    }
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Image { artifact, .. },
-                ) => {
-                    if resolved
-                        .iter()
-                        .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
-                    {
-                        continue;
-                    }
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    resolved.push(ResolvedAttachment {
-                        artifact,
-                        data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-                    });
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::PastedText { artifact, .. },
-                ) => {
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    let text = String::from_utf8(bytes).map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::InvalidArgument,
-                            format!("pasted-text attachment {artifact} is not UTF-8"),
-                            false,
-                        )
-                    })?;
-                    *block = haider_protocol::provider::Block::Text { text: text.into() };
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::File {
-                        artifact,
-                        name,
-                        lines,
-                    },
-                ) => {
-                    // G2: a text-file attachment is inlined IN PLACE like
-                    // PastedText, with a header naming the file — providers
-                    // must never see a File block.
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    let text = String::from_utf8(bytes).map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::InvalidArgument,
-                            format!("file attachment {artifact} is not UTF-8"),
-                            false,
-                        )
-                    })?;
-                    *block = haider_protocol::provider::Block::Text {
-                        text: file_attachment_text(name, *lines, &text).into(),
-                    };
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Pdf {
-                        artifact,
-                        name,
-                        pages,
-                        delivery,
-                    },
-                ) => {
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    match delivery {
-                        haider_protocol::tool::PdfDeliveryMode::NativeDocument => {
-                            if pdf_documents != FeatureResolve::Native {
-                                return Err(HaiderError::new(
-                                    ErrorCode::InvalidArgument,
-                                    "the durable PDF payload requires native document support from the selected provider",
-                                    false,
-                                )
-                                .with_presentation(
-                                    haider_protocol::error::ErrorPresentation::new(
-                                        "pdf-native-document-unsupported",
-                                        "Provider cannot receive this PDF",
-                                        "This turn was admitted for native PDF delivery, but the selected provider no longer supports native document blocks. Switch back to the original provider or attach the PDF again.",
-                                        haider_protocol::error::ErrorScope::Turn,
-                                        [haider_protocol::error::ErrorAction::None],
-                                    ),
-                                ));
-                            }
-                            if !resolved
-                                .iter()
-                                .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
-                            {
+    haider_platform::phase_trace::measure_active(
+        haider_platform::phase_trace::Phase::ProviderViewCompile,
+        async {
+            validate_durable_tool_images(store, messages).await?;
+            let projection = apply_tool_result_image_budget(messages);
+            let mut resolved = Vec::<ResolvedAttachment>::new();
+            for message in &mut *messages {
+                for block in &mut message.blocks {
+                    match block {
+                        haider_protocol::provider::Block::ToolResult { images, .. } => {
+                            for image in images {
+                                if vision == FeatureResolve::Unsupported {
+                                    continue;
+                                }
+                                if resolved
+                                    .iter()
+                                    .any(|attachment| attachment.artifact == image.artifact)
+                                {
+                                    continue;
+                                }
+                                let bytes = store.read_artifact(&image.artifact).await.map_err(|_| {
+                                    HaiderError::new(
+                                        ErrorCode::StoreCorrupt,
+                                        format!("tool image {} is missing from the CAS", image.artifact),
+                                        false,
+                                    )
+                                })?;
                                 resolved.push(ResolvedAttachment {
-                                    artifact,
-                                    data_base64: base64::engine::general_purpose::STANDARD
-                                        .encode(bytes),
+                                    artifact: image.artifact.clone(),
+                                    data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
                                 });
                             }
                         }
-                        haider_protocol::tool::PdfDeliveryMode::ExtractedText => {
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Image { artifact, .. },
+                        ) => {
+                            if resolved
+                                .iter()
+                                .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
+                            {
+                                continue;
+                            }
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            resolved.push(ResolvedAttachment {
+                                artifact,
+                                data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+                            });
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::PastedText { artifact, .. },
+                        ) => {
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            let text = String::from_utf8(bytes).map_err(|_| {
+                                HaiderError::new(
+                                    ErrorCode::InvalidArgument,
+                                    format!("pasted-text attachment {artifact} is not UTF-8"),
+                                    false,
+                                )
+                            })?;
+                            *block = haider_protocol::provider::Block::Text { text: text.into() };
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::File {
+                                artifact,
+                                name,
+                                lines,
+                            },
+                        ) => {
+                            // G2: a text-file attachment is inlined IN PLACE like
+                            // PastedText, with a header naming the file — providers
+                            // must never see a File block.
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            let text = String::from_utf8(bytes).map_err(|_| {
+                                HaiderError::new(
+                                    ErrorCode::InvalidArgument,
+                                    format!("file attachment {artifact} is not UTF-8"),
+                                    false,
+                                )
+                            })?;
                             *block = haider_protocol::provider::Block::Text {
-                                text: extract_pdf_attachment(bytes, name, *pages).await?.into(),
+                                text: file_attachment_text(name, *lines, &text).into(),
                             };
                         }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Pdf {
+                                artifact,
+                                name,
+                                pages,
+                                delivery,
+                            },
+                        ) => {
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            match delivery {
+                                haider_protocol::tool::PdfDeliveryMode::NativeDocument => {
+                                    if pdf_documents != FeatureResolve::Native {
+                                        return Err(HaiderError::new(
+                                            ErrorCode::InvalidArgument,
+                                            "the durable PDF payload requires native document support from the selected provider",
+                                            false,
+                                        )
+                                        .with_presentation(
+                                            haider_protocol::error::ErrorPresentation::new(
+                                                "pdf-native-document-unsupported",
+                                                "Provider cannot receive this PDF",
+                                                "This turn was admitted for native PDF delivery, but the selected provider no longer supports native document blocks. Switch back to the original provider or attach the PDF again.",
+                                                haider_protocol::error::ErrorScope::Turn,
+                                                [haider_protocol::error::ErrorAction::None],
+                                            ),
+                                        ));
+                                    }
+                                    if !resolved
+                                        .iter()
+                                        .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
+                                    {
+                                        resolved.push(ResolvedAttachment {
+                                            artifact,
+                                            data_base64: base64::engine::general_purpose::STANDARD
+                                                .encode(bytes),
+                                        });
+                                    }
+                                }
+                                haider_protocol::tool::PdfDeliveryMode::ExtractedText => {
+                                    *block = haider_protocol::provider::Block::Text {
+                                        text: extract_pdf_attachment(bytes, name, *pages).await?.into(),
+                                    };
+                                }
+                            }
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Skill { name, .. },
+                        ) => {
+                            let name = name.clone();
+                            return Err(HaiderError::new(
+                                ErrorCode::InvalidArgument,
+                                format!("skill attachment `{name}` is reserved but not yet supported"),
+                                false,
+                            ));
+                        }
+                        _ => {}
                     }
                 }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Skill { name, .. },
-                ) => {
-                    let name = name.clone();
-                    return Err(HaiderError::new(
-                        ErrorCode::InvalidArgument,
-                        format!("skill attachment `{name}` is reserved but not yet supported"),
-                        false,
-                    ));
-                }
-                _ => {}
             }
-        }
-    }
-    if vision == FeatureResolve::Unsupported {
-        degrade_tool_result_images_to_placeholders(messages);
-    }
-    Ok((resolved, projection))
+            if vision == FeatureResolve::Unsupported {
+                degrade_tool_result_images_to_placeholders(messages);
+            }
+            Ok((resolved, projection))
+        },
+    )
+    .await
 }
 
 async fn validate_durable_tool_images<R>(store: &R, messages: &[Message]) -> Result<(), HaiderError>
@@ -12358,7 +12649,7 @@ async fn wait_for_queued_headless_budget(
 ) -> Result<HeadlessBudgetExpiry, HaiderError> {
     loop {
         let mut earliest = None;
-        for (run_id, state, _, branch_id, _) in durable_runs(&store).await? {
+        for (run_id, state, _, branch_id, _) in durable_live_runs(&store).await? {
             if run_id == active_run || state != RunState::Queued {
                 continue;
             }
@@ -12488,6 +12779,40 @@ struct RunBudgetUsageSnapshot {
     unresolved_attempts: usize,
 }
 
+/// The root, queued deadline and delegated-context paths share one scoped
+/// fact reader, so none can silently fall back to a whole-session replay.
+async fn collect_run_budget_usage(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    run_id: &RunId,
+    fallback_model: &str,
+    chunks: &mut BudgetUsageChunks,
+) -> Result<usize, HaiderError> {
+    let mut attempts = 0_usize;
+    let mut cursor = 0;
+    loop {
+        let page = hub
+            .run_budget_events(session_id, run_id, cursor, 256)
+            .await?;
+        if page.is_empty() {
+            break;
+        }
+        let page_len = page.len();
+        cursor = page.last().map_or(cursor, |envelope| envelope.seq);
+        attempts = attempts.saturating_add(collect_budget_usage(
+            chunks,
+            session_id,
+            run_id,
+            fallback_model,
+            page,
+        ));
+        if page_len < 256 {
+            break;
+        }
+    }
+    Ok(attempts)
+}
+
 async fn run_budget_usage(
     store: &HubStoreHandle,
     run_id: &RunId,
@@ -12497,33 +12822,15 @@ async fn run_budget_usage(
     haider_platform::phase_trace::measure(
         haider_platform::phase_trace::Phase::ProjectionDigest,
         async {
-            let mut cursor = 0_u64;
             let mut chunks = BudgetUsageChunks::new();
-            loop {
-                let page = store
-                    .read_for(
-                        haider_platform::phase_trace::StoreReadCaller::WorkerBudget,
-                        store.session_id(),
-                        cursor,
-                        256,
-                    )
-                    .await?;
-                if page.is_empty() {
-                    break;
-                }
-                let page_len = page.len();
-                cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-                let _ = collect_budget_usage(
-                    &mut chunks,
-                    store.session_id(),
-                    run_id,
-                    fallback_model,
-                    page,
-                );
-                if page_len < 256 {
-                    break;
-                }
-            }
+            collect_run_budget_usage(
+                store.hub(),
+                store.session_id(),
+                run_id,
+                fallback_model,
+                &mut chunks,
+            )
+            .await?;
             Ok(finish_budget_usage(chunks, elapsed_ms))
         },
     )
@@ -12549,34 +12856,14 @@ async fn run_budget_usage_for_context(
             continue;
         }
         let usage_before = chunks.len();
-        let mut attempts = 0_usize;
-        let mut cursor = 0_u64;
-        loop {
-            let page = coordinator
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::WorkerBudget,
-                    &session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                break;
-            }
-            let page_len = page.len();
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            attempts = attempts.saturating_add(collect_budget_usage(
-                &mut chunks,
-                &session_id,
-                &run_id,
-                &fallback_model,
-                page,
-            ));
-            if page_len < 256 {
-                break;
-            }
-        }
+        let attempts = collect_run_budget_usage(
+            &coordinator.hub,
+            &session_id,
+            &run_id,
+            &fallback_model,
+            &mut chunks,
+        )
+        .await?;
         let run_unresolved = attempts.saturating_sub(chunks.len().saturating_sub(usage_before));
         unresolved_attempts = unresolved_attempts.saturating_add(run_unresolved);
         if run_unresolved > 0 && unresolved.is_none() {
@@ -12610,6 +12897,8 @@ fn collect_budget_usage(
 ) -> usize {
     let mut attempts = 0_usize;
     for envelope in envelopes {
+        #[cfg(test)]
+        WORKER_BUDGET_ROWS.with(|rows| rows.set(rows.get().saturating_add(1)));
         let envelope_run = envelope.run_id.clone();
         let envelope_agent = envelope.agent_id.clone();
         let Ok(payload) = envelope.payload.decode_event() else {
@@ -14721,6 +15010,7 @@ pub(crate) enum RegisteredToolRoute {
     Monitor,
     ListModels,
     SessionTranscript,
+    UsageResetApply,
     PeerList,
     PeerSend,
     SshList,
@@ -14759,6 +15049,7 @@ impl RegisteredToolRoute {
             | Self::TodoWrite
             | Self::TaskOutcome
             | Self::GraphEvidence
+            | Self::UsageResetApply
             | Self::Monitor => return None,
         })
     }
@@ -14895,12 +15186,70 @@ struct TurnToolPackCacheKey {
     lockdown_tools: Option<Vec<String>>,
     registry: ToolRegistryRevision,
     mode: ToolPackModeRevision,
+    orchestration_child_tools: Option<Vec<String>>,
 }
 
 const TURN_TOOL_PACK_CACHE_CAPACITY: usize = 128;
 
+type ToolCatalogPresentations = VecDeque<(
+    ToolCatalogPresentation,
+    Arc<haider_core::PreparedToolCatalog>,
+)>;
+
+struct CachedTurnToolCatalog {
+    packs: Arc<SharedToolPacks>,
+    projection: Arc<OrchestrationCatalogProjection>,
+    presentations: StdMutex<ToolCatalogPresentations>,
+}
+
+impl CachedTurnToolCatalog {
+    fn starting_catalog(
+        &self,
+        discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+    ) -> Arc<haider_core::PreparedToolCatalog> {
+        let presentation = ToolCatalogPresentation::new(&discovery);
+        let mut presentations = self
+            .presentations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, catalog)) = presentations.iter().find(|(key, _)| key == &presentation) {
+            Arc::clone(catalog)
+        } else {
+            let snapshot: Arc<dyn haider_core::ToolCatalogSnapshot> = self.projection.clone();
+            let catalog = Arc::new(haider_core::PreparedToolCatalog::new(
+                &self.packs,
+                discovery,
+                snapshot,
+            ));
+            if presentations.len() == 8 {
+                presentations.pop_front();
+            }
+            presentations.push_back((presentation, Arc::clone(&catalog)));
+            catalog
+        }
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct ToolCatalogPresentation {
+    profile: Option<ToolCapabilityProfile>,
+    promoted: BTreeSet<String>,
+}
+
+impl ToolCatalogPresentation {
+    fn new(discovery: &Option<(ToolCapabilityProfile, Vec<String>)>) -> Self {
+        Self {
+            profile: discovery.as_ref().map(|(profile, _)| *profile),
+            promoted: discovery
+                .as_ref()
+                .map(|(_, names)| names.iter().cloned().collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 struct TurnToolPackCache {
-    packs: HashMap<TurnToolPackCacheKey, Arc<SharedToolPacks>>,
+    packs: HashMap<TurnToolPackCacheKey, Arc<CachedTurnToolCatalog>>,
     insertion_order: VecDeque<TurnToolPackCacheKey>,
 }
 
@@ -14912,7 +15261,7 @@ impl TurnToolPackCache {
         }
     }
 
-    fn get(&self, key: &TurnToolPackCacheKey) -> Option<Arc<SharedToolPacks>> {
+    fn get(&self, key: &TurnToolPackCacheKey) -> Option<Arc<CachedTurnToolCatalog>> {
         self.packs.get(key).map(Arc::clone)
     }
 
@@ -14920,7 +15269,7 @@ impl TurnToolPackCache {
         &mut self,
         key: TurnToolPackCacheKey,
         packs: Arc<SharedToolPacks>,
-    ) -> Arc<SharedToolPacks> {
+    ) -> Arc<CachedTurnToolCatalog> {
         if let Some(existing) = self.packs.get(&key) {
             return Arc::clone(existing);
         }
@@ -14932,9 +15281,65 @@ impl TurnToolPackCache {
             self.packs.remove(&evicted);
         }
         self.insertion_order.push_back(key.clone());
-        self.packs.insert(key, Arc::clone(&packs));
-        packs
+        let children = OrchestrationToolCatalog::child_names(&packs.current);
+        let children = children
+            .into_iter()
+            .filter(|name| {
+                key.orchestration_child_tools
+                    .as_ref()
+                    .is_none_or(|names| names.contains(name))
+            })
+            .collect::<Vec<_>>();
+        let projection = Arc::new(OrchestrationCatalogProjection {
+            definition: packs
+                .current
+                .iter()
+                .find(|tool| tool.name == "tool_script")
+                .cloned()
+                .unwrap_or_else(|| {
+                    tool_script_definition_for_names(registered_tools(), Some(&children))
+                }),
+            snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
+            children,
+        });
+        let entry = Arc::new(CachedTurnToolCatalog {
+            packs,
+            projection,
+            presentations: StdMutex::new(VecDeque::new()),
+        });
+        self.packs.insert(key, Arc::clone(&entry));
+        entry
     }
+}
+
+/// The pack key and its 128-entry bound are unchanged. Each entry also owns
+/// immutable admission state and up to eight initial presentations. Presentation
+/// names are separate because non-bindable tools and optional delegation fields
+/// do not change the child-tool key. Discovery never reads or writes this cache.
+fn install_turn_tool_catalog(
+    config: &mut HarnessConfig,
+    projection: Arc<dyn haider_core::ToolCatalogProjection>,
+    cache: &StdMutex<TurnToolPackCache>,
+    inputs: TurnToolPackInputs<'_>,
+    discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+) {
+    let state = inputs.provider_request_state;
+    let entry = cached_turn_tool_catalog(cache, inputs);
+    // Retain packs and projection together through installation. Eviction from
+    // the bounded map cannot turn this hit into a reconstruction or lose state.
+    install_cached_turn_tool_catalog(config, projection, &entry, state, discovery);
+}
+
+fn install_cached_turn_tool_catalog(
+    config: &mut HarnessConfig,
+    projection: Arc<dyn haider_core::ToolCatalogProjection>,
+    entry: &CachedTurnToolCatalog,
+    state: &ProviderDerivedRequestState,
+    discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+) {
+    let catalog = entry.starting_catalog(discovery);
+    config.tool_catalog_projection = Some(projection);
+    config.install_prepared_tool_catalog((*entry.packs).clone(), state, &catalog);
 }
 
 fn turn_tool_pack_cache() -> &'static StdMutex<TurnToolPackCache> {
@@ -15239,6 +15644,13 @@ fn build_registered_tools() -> Vec<RegisteredTool> {
             RegisteredToolRoute::SessionTranscript,
         ),
         registered_manifest(
+            haider_tools::usage_reset_apply_manifest(),
+            // This remains Ask even in autonomous/auto-allow mode; the
+            // effective-default projection has an explicit exception too.
+            ToolPermissionDefault::Ask,
+            RegisteredToolRoute::UsageResetApply,
+        ),
+        registered_manifest(
             peer_list_manifest(),
             ToolPermissionDefault::Allow,
             RegisteredToolRoute::PeerList,
@@ -15302,6 +15714,7 @@ fn orchestration_route_name(route: RegisteredToolRoute) -> &'static str {
         RegisteredToolRoute::Monitor => "monitor",
         RegisteredToolRoute::ListModels => "list_models",
         RegisteredToolRoute::SessionTranscript => "session_transcript",
+        RegisteredToolRoute::UsageResetApply => "usage_reset_apply",
         RegisteredToolRoute::PeerList => "peer_list",
         RegisteredToolRoute::PeerSend => "peer_send",
         RegisteredToolRoute::SshList => "ssh_list",
@@ -15320,6 +15733,7 @@ fn orchestration_repeat_safe(route: RegisteredToolRoute) -> bool {
             | RegisteredToolRoute::WebSearch
             | RegisteredToolRoute::ListModels
             | RegisteredToolRoute::SessionTranscript
+            | RegisteredToolRoute::UsageResetApply
             | RegisteredToolRoute::PeerList
             | RegisteredToolRoute::SshList
     )
@@ -15367,6 +15781,8 @@ fn orchestration_effectless_actor(route: RegisteredToolRoute) -> bool {
 }
 
 fn orchestration_wrapper_digest(entry: &RegisteredTool) -> String {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
     let bytes = haider_protocol::orchestration::canonical_json(&serde_json::json!({
         "version": 1,
         "name": entry.manifest.name,
@@ -15388,6 +15804,8 @@ fn orchestration_catalog_digest_for_names(
     entries: &[RegisteredTool],
     child_tools: Option<&[String]>,
 ) -> String {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"haider/orchestration/catalog/v1\0");
     for entry in entries
@@ -15406,7 +15824,14 @@ fn orchestration_catalog_digest_for_names(
     format!("blake3:{}", hasher.finalize().to_hex())
 }
 
+#[cfg(test)]
+thread_local! {
+    static TOOL_CATALOG_SNAPSHOT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn orchestration_wrapper_snapshot(child_tools: &[String]) -> crate::orchestration::WrapperSnapshot {
+    #[cfg(test)]
+    TOOL_CATALOG_SNAPSHOT_BUILDS.with(|builds| builds.set(builds.get() + 1));
     let entries = registered_tools();
     crate::orchestration::WrapperSnapshot {
         catalog_digest: orchestration_catalog_digest_for_names(entries, Some(child_tools)),
@@ -15430,6 +15855,196 @@ fn orchestration_wrapper_snapshot(child_tools: &[String]) -> crate::orchestratio
                 )
             })
             .collect(),
+    }
+}
+
+#[derive(Debug)]
+struct OrchestrationToolCatalog {
+    active: StdMutex<Option<Arc<crate::orchestration::WrapperSnapshot>>>,
+    initial_children: Vec<String>,
+    prepared: StdMutex<Vec<PreparedOrchestrationCatalog>>,
+    #[cfg(test)]
+    builds: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    activations: std::sync::atomic::AtomicUsize,
+}
+
+#[derive(Debug)]
+struct PreparedOrchestrationCatalog {
+    projection: Arc<OrchestrationCatalogProjection>,
+    definitions: Vec<Arc<[ToolDefinition]>>,
+}
+
+/// Shared by cached packs and turn-local views; discovery never mutates it.
+#[derive(Debug)]
+struct OrchestrationCatalogProjection {
+    children: Vec<String>,
+    definition: ToolDefinition,
+    snapshot: Arc<crate::orchestration::WrapperSnapshot>,
+}
+
+impl haider_core::ToolCatalogSnapshot for OrchestrationCatalogProjection {
+    fn into_any(self: Arc<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+        self
+    }
+}
+
+fn tool_catalog_projection_for_turn(
+    dispatcher: Option<&Arc<dyn ToolDispatcher>>,
+) -> Arc<dyn haider_core::ToolCatalogProjection> {
+    dispatcher
+        .and_then(|dispatcher| dispatcher.tool_catalog_projection())
+        .unwrap_or_else(|| Arc::new(OrchestrationToolCatalog::empty()))
+}
+
+impl OrchestrationToolCatalog {
+    fn empty() -> Self {
+        Self::new(&[])
+    }
+
+    fn new(child_tools: &[String]) -> Self {
+        Self {
+            active: StdMutex::new(None),
+            initial_children: child_tools.to_vec(),
+            prepared: StdMutex::new(Vec::new()),
+            #[cfg(test)]
+            builds: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            activations: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    fn with_prepared<T>(
+        &self,
+        children: Vec<String>,
+        use_catalog: impl FnOnce(&mut PreparedOrchestrationCatalog) -> T,
+    ) -> T {
+        let mut prepared = self
+            .prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(catalog) = prepared
+            .iter_mut()
+            .find(|catalog| catalog.projection.children == children)
+        {
+            return use_catalog(catalog);
+        }
+        #[cfg(test)]
+        self.builds.fetch_add(1, Ordering::Relaxed);
+        let mut catalog = PreparedOrchestrationCatalog {
+            definitions: Vec::new(),
+            projection: Arc::new(OrchestrationCatalogProjection {
+                definition: tool_script_definition_for_names(registered_tools(), Some(&children)),
+                snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
+                children,
+            }),
+        };
+        let result = use_catalog(&mut catalog);
+        // Only turn-local state; bounded independently of discovery call count.
+        if prepared.len() == 8 {
+            prepared.remove(0);
+        }
+        prepared.push(catalog);
+        result
+    }
+
+    fn snapshot(&self) -> Arc<crate::orchestration::WrapperSnapshot> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(active.get_or_insert_with(|| {
+            // Direct broker construction retains its initial ceiling. Ordinary
+            // turn setup installs the cached snapshot before any admission.
+            #[cfg(test)]
+            self.builds.fetch_add(1, Ordering::Relaxed);
+            Arc::new(orchestration_wrapper_snapshot(&self.initial_children))
+        }))
+    }
+
+    fn child_names(exposed: &[ToolDefinition]) -> Vec<String> {
+        exposed
+            .iter()
+            .filter(|tool| {
+                registered_tool_by_name(&tool.name)
+                    .is_some_and(|entry| orchestration_bindable(entry.route))
+            })
+            .map(|tool| tool.name.clone())
+            .collect()
+    }
+}
+
+impl haider_core::ToolCatalogProjection for OrchestrationToolCatalog {
+    fn project(
+        &self,
+        authorized: &[ToolDefinition],
+        exposed: &[ToolDefinition],
+    ) -> Arc<[ToolDefinition]> {
+        self.with_prepared(Self::child_names(exposed), |catalog| {
+            if let Some(definitions) = catalog.definitions.iter().find(|definitions| {
+                definitions.len() == authorized.len()
+                    && definitions.iter().zip(authorized).all(|(projected, tool)| {
+                        projected.name == tool.name
+                            && (tool.name == "tool_script" || projected == tool)
+                    })
+            }) {
+                return Arc::clone(definitions);
+            }
+            let definitions: Arc<[ToolDefinition]> = authorized
+                .iter()
+                .map(|tool| {
+                    if tool.name == "tool_script" {
+                        catalog.projection.definition.clone()
+                    } else {
+                        tool.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .into();
+            if catalog.definitions.len() == 8 {
+                catalog.definitions.remove(0);
+            }
+            catalog.definitions.push(Arc::clone(&definitions));
+            definitions
+        })
+    }
+
+    fn activate(&self, exposed: &[ToolDefinition]) {
+        #[cfg(test)]
+        self.activations.fetch_add(1, Ordering::Relaxed);
+        let snapshot = self.with_prepared(Self::child_names(exposed), |catalog| {
+            Arc::clone(&catalog.projection.snapshot)
+        });
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(snapshot);
+    }
+
+    fn install(
+        &self,
+        snapshot: &Arc<dyn haider_core::ToolCatalogSnapshot>,
+        authorized: Arc<[ToolDefinition]>,
+    ) {
+        let Ok(projection) = Arc::clone(snapshot)
+            .into_any()
+            .downcast::<OrchestrationCatalogProjection>()
+        else {
+            unreachable!("tool catalog snapshot belongs to its projection implementation")
+        };
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(Arc::clone(&projection.snapshot));
+        *self
+            .prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            vec![PreparedOrchestrationCatalog {
+                projection,
+                definitions: vec![authorized],
+            }];
     }
 }
 
@@ -15508,6 +16123,21 @@ fn tool_script_definition_for_names(
     }
 }
 
+fn configured_tool_profile(
+    value: Option<&str>,
+    mode: SessionInteractionModeV1,
+) -> ToolCapabilityProfile {
+    value
+        .and_then(ToolCapabilityProfile::from_name)
+        .unwrap_or_else(|| {
+            if mode.is_interactive() {
+                ToolCapabilityProfile::Coding
+            } else {
+                ToolCapabilityProfile::HeadlessCoding
+            }
+        })
+}
+
 fn configured_tool_exposure(value: Option<&str>) -> Option<Vec<String>> {
     let names = value
         .unwrap_or_default()
@@ -15544,6 +16174,7 @@ fn initial_tool_exposure_for_turn(
 
 fn orchestration_entry_child_tools(
     factory: &dyn TurnToolFactory,
+    profile: ToolCapabilityProfile,
     grant: Option<&Grant>,
     lockdown_tools: Option<&[String]>,
     promoted: &[String],
@@ -15553,8 +16184,7 @@ fn orchestration_entry_child_tools(
         initial_tool_exposure_for_turn(factory, grant, lockdown_tools.is_some(), promoted.to_vec())
             .map(|mut names| {
                 names.extend(
-                    factory
-                        .tool_capability_profile()
+                    profile
                         .initial_tools()
                         .iter()
                         .map(|name| (*name).to_owned()),
@@ -15592,9 +16222,24 @@ fn scoped_orchestration_tool_packs(
     packs: &SharedToolPacks,
     child_tools: &[String],
 ) -> SharedToolPacks {
-    let mut definition = tool_script_definition_for_names(registered_tools(), Some(child_tools));
-    definition.input_schema = advertised_input_schema(&definition.name, &definition.input_schema);
-    let replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
+    let mut scoped_definitions = HashMap::new();
+    let mut replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
+        let children = child_tools
+            .iter()
+            .filter(|name| definitions.iter().any(|tool| &tool.name == *name))
+            .cloned()
+            .collect::<Vec<_>>();
+        let definition = scoped_definitions
+            .entry(children)
+            .or_insert_with_key(|children| {
+                let mut definition =
+                    tool_script_definition_for_names(registered_tools(), Some(children));
+                definition.input_schema =
+                    advertised_input_schema(&definition.name, &definition.input_schema);
+                definition
+            });
         definitions
             .iter()
             .map(|candidate| {
@@ -15725,6 +16370,7 @@ pub(crate) fn default_child_grant() -> Grant {
                         | RegisteredToolRoute::LoomRegister
                         | RegisteredToolRoute::Computer
                         | RegisteredToolRoute::Mobile
+                        | RegisteredToolRoute::UsageResetApply
                 )
             })
             .map(|entry| entry.manifest.name.clone())
@@ -15741,6 +16387,7 @@ pub(crate) fn default_child_grant() -> Grant {
                         | RegisteredToolRoute::LoomRegister
                         | RegisteredToolRoute::Computer
                         | RegisteredToolRoute::Mobile
+                        | RegisteredToolRoute::UsageResetApply
                 )
             })
             .flat_map(|entry| entry.manifest.effects.iter().cloned())
@@ -16512,16 +17159,16 @@ pub(crate) fn tool_manual_line(name: &str) -> Option<&'static str> {
             "fs_path(operation, source, destination?, overwrite?) — move/delete/copy; destination is required for move and copy"
         }
         "process_exec" if crate::android_policy::enabled() => {
-            "process_exec(command, cwd?) — foreground Android system shell, Ask by default; app-UID authority, not workspace confinement; 60 s / 1 MiB; process-group cleanup on exit/cancel, escaped descendants and abrupt death are residual risks"
+            "process_exec(command, cwd?, timeout_ms?) — foreground Android system shell, Ask by default; app-UID authority, not workspace confinement; 600 s interim wall (timeout_ms overrides) / 1 MiB; process-group cleanup on exit/cancel, escaped descendants and abrupt death are residual risks"
         }
         "process_exec" => {
-            "process_exec(command, cwd?, background?, name?, profile?) — run one shell command locally or on an in-scope saved SSH profile; foreground defaults to 60 s / 1 MiB; in either local mode, normal leader exit closes inherited output and leaves descendants (including shell &) unmanaged, so daemon shutdown will not reclaim them after ownership detaches; cancel, bounds, teardown, or a foreground supervision failure while the leader is live sweep only this invocation's group with TERM → 2 s grace → KILL; use background=true for durable long-running local work with task_output/task_kill; remote output is untrusted and remote background mode is unavailable"
+            "process_exec(command, cwd?, background?, name?, profile?, timeout_ms?) — Local: 60 s / 1 MiB observation; still_running + task_id keeps the same process. task_output/task_kill collect/stop. timeout_ms sets a hard wall; script walls govern steps. background=true starts now. Saved SSH: 600 s interim wall, no background, untrusted output. Local cancel/limits/teardown/failure sweep the live leader's group: TERM, 2 s, KILL. Leader exit closes pipes; descendants (shell & too) stay unmanaged through shutdown."
         }
         "test_run" => {
-            "test_run(command, cwd?) — run one local test command under process_exec policy (600 s / 2 MiB, foreground) and return deterministic pass/fail/ignored counts plus failing tests verbatim (cargo test, pytest, python unittest, Gradle/JUnit recognized); unrecognized output degrades to exit code + bounded tail, never invented counts; page the full capture with task_output(cap:<call_id>)"
+            "test_run(command, cwd?, timeout_ms?) — run one local test command under process_exec policy (600 s foreground observation / 2 MiB; still_running + task_id, timeout_ms hard wall) and return deterministic pass/fail/ignored counts plus failing tests verbatim (cargo test, pytest, python unittest, Gradle/JUnit recognized); unrecognized output degrades to exit code + bounded tail, never invented counts; page the full capture with task_output(cap:<call_id>)"
         }
         "task_output" => {
-            "task_output(task_id, cursor?) — page background output or a foreground capture handle; foreground cursors count secret-redacted UTF-8 bytes; follow next_cursor until exhausted"
+            "task_output(task_id, cursor?, wait_ms?) — optionally observe completion (expiry does not kill), then page background output or a foreground capture handle; foreground cursors count secret-redacted UTF-8 bytes; follow next_cursor until exhausted"
         }
         "task_kill" => "task_kill(task_id) — terminate a background task's whole process group",
         "web_fetch" => {
@@ -16637,10 +17284,10 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
     let description = match manifest.name.as_str() {
         "spawn_subagent" => HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION.into(),
         "process_exec" if crate::android_policy::enabled() => {
-            "Run an Android system-shell command as the app UID; Ask by default, 60 s / 1 MiB. Foreground only. Call list_tools for containment details.".into()
+            "Run an Android system-shell command as the app UID; Ask by default, 600 s / 1 MiB. Foreground only. Call list_tools for containment details.".into()
         }
         "process_exec" => {
-            "Run a shell command; foreground: 60 s / 1 MiB. Use background for durable work, task_output/task_kill to manage it. Call list_tools for teardown details.".into()
+            "Run a shell command; 60 s / 1 MiB observation, then task_id. task_output/task_kill manage it; timeout_ms sets a hard wall. list_tools has teardown details.".into()
         }
         "list_tools" => {
             "List authorized tool names; filter by name/keyword to describe and enable matching tools for this session. Permissions are unchanged.".into()
@@ -16652,7 +17299,7 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
             "Read numbered UTF-8 lines (64 KiB / 2,000 lines); offset/limit page lines, column continues long lines. Secrets stay redacted.".into()
         }
         "todo_write" => {
-            "Replace the whole plan; keep stable ids and one processing item. dep blocks until its id completes; [] clears the plan.".into()
+            "Replace the plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.".into()
         }
         _ => usage_description(manifest),
     };
@@ -16690,7 +17337,7 @@ fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json
     // Repeated prose for self-explanatory fields belongs in discovery. Keep
     // guidance for fields whose names do not specify their call semantics.
     let redundant_descriptions: &[&str] = match name {
-        "process_exec" => &["cwd", "background", "name"],
+        "process_exec" => &["cwd", "background", "name", "timeout_ms"],
         _ => &[],
     };
     for field in redundant_descriptions {
@@ -16720,10 +17367,9 @@ fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json
         *description = shell_hint.into();
     }
     if name == "fs_search" {
-        input_schema["properties"]["mode"]["description"] =
-            "Regex sources: at most 1024 UTF-8 bytes.".into();
+        input_schema["properties"]["mode"]["description"] = "Regex: max 1024 UTF-8 bytes.".into();
         input_schema["properties"]["multiline"]["description"] =
-            "Make ^/$ match physical line boundaries.".into();
+            "Let ^/$ match line boundaries.".into();
     }
     if name == "spawn_subagent" {
         for (field, description) in [
@@ -16878,6 +17524,7 @@ struct TurnToolPackInputs<'a> {
     lockdown_tools: Option<&'a [String]>,
     registry_revision: Arc<[ToolDefinition]>,
     mobile_use_active: bool,
+    orchestration_child_tools: Option<&'a [String]>,
 }
 
 impl TurnToolPackInputs<'_> {
@@ -16897,14 +17544,23 @@ impl TurnToolPackInputs<'_> {
             mode: ToolPackModeRevision {
                 mobile_use_active: self.mobile_use_active,
             },
+            orchestration_child_tools: self.orchestration_child_tools.map(<[String]>::to_vec),
         }
     }
 }
 
+#[cfg(test)]
 fn cached_turn_tool_packs(
     cache: &StdMutex<TurnToolPackCache>,
     inputs: TurnToolPackInputs<'_>,
 ) -> Arc<SharedToolPacks> {
+    Arc::clone(&cached_turn_tool_catalog(cache, inputs).packs)
+}
+
+fn cached_turn_tool_catalog(
+    cache: &StdMutex<TurnToolPackCache>,
+    inputs: TurnToolPackInputs<'_>,
+) -> Arc<CachedTurnToolCatalog> {
     let key = inputs.cache_key();
     {
         let cache = cache
@@ -16915,7 +17571,16 @@ fn cached_turn_tool_packs(
         }
     }
 
-    let packs = Arc::new(build_turn_tool_packs(&inputs));
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCacheBuild);
+    let packs = build_turn_tool_packs(&inputs);
+    // The scoped wrapper schema and all its digests are immutable for these
+    // inputs too. Retain them in the existing bounded cache instead of
+    // reconstructing every variant on each turn or child start.
+    let packs = Arc::new(match inputs.orchestration_child_tools {
+        Some(names) => scoped_orchestration_tool_packs(&packs, names),
+        None => packs,
+    });
     cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -17086,9 +17751,12 @@ fn active_lockdown_turn_snapshot(
     run_id: &RunId,
     provider: &str,
     policy: crate::auto_hermetic::ProviderLockdownPolicy,
+    save: &crate::session_hub::lockdown_save::SavePermit,
 ) -> Result<Option<crate::lockdown::LockdownTurn>, HaiderError> {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::LockdownSnapshot);
     let bound_policy = hub
-        .bind_activate_lockdown_turn(session_id, run_id, provider, policy)
+        .bind_activate_lockdown_turn_owned(session_id, run_id, provider, policy, save)
         .map_err(hub_error)?;
     if !bound_policy.is_lockdown() {
         return Ok(None);
@@ -17098,6 +17766,39 @@ fn active_lockdown_turn_snapshot(
         .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
     crate::auto_hermetic::apply_to_turn(&mut turn, bound_policy);
     Ok(Some(turn))
+}
+
+async fn bind_unknown_provider_boundary(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    run_id: &RunId,
+    provider: &str,
+    save: &crate::session_hub::lockdown_save::SavePermit,
+) -> Result<(), HaiderError> {
+    let hub = hub.clone();
+    let session_id = session_id.clone();
+    let run_id = run_id.clone();
+    let provider = provider.to_owned();
+    let save = save.clone();
+    crate::lockdown::on_blocking_pool_result(move || {
+        hub.bind_lockdown_turn_owned(
+            &session_id,
+            &run_id,
+            &provider,
+            crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
+            &save,
+        )
+        .map(|_| ())
+    })
+    .await
+    .map_err(|error| {
+        HaiderError::new(
+            ErrorCode::Internal,
+            format!("lockdown binding task failed: {error}"),
+            false,
+        )
+    })?
+    .map_err(hub_error)
 }
 
 fn provider_lockdown_snapshot(
@@ -17384,11 +18085,14 @@ impl TurnToolFactory for AndroidToolFactory {
 #[async_trait]
 impl TurnToolFactory for BrokerToolFactory {
     fn tool_capability_profile(&self) -> ToolCapabilityProfile {
-        std::env::var("HAIDER_TOOL_PROFILE")
-            .ok()
-            .as_deref()
-            .and_then(ToolCapabilityProfile::from_name)
-            .unwrap_or_default()
+        self.tool_capability_profile_for_mode(SessionInteractionModeV1::Interactive)
+    }
+
+    fn tool_capability_profile_for_mode(
+        &self,
+        mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        configured_tool_profile(std::env::var("HAIDER_TOOL_PROFILE").ok().as_deref(), mode)
     }
 
     fn initial_tool_exposure(&self) -> Option<Vec<String>> {
@@ -17645,47 +18349,12 @@ async fn create_broker_tool_dispatcher(
     broker
         .restore_freshness(durable_freshness.into_values())
         .map_err(tool_error)?;
-    let mut policy = PermissionPolicy::default();
-    for (class, default) in effective_permission_defaults(&context.metadata) {
-        match default {
-            ToolPermissionDefault::Allow => policy.allow(class),
-            ToolPermissionDefault::Ask => policy.ask(class),
-            ToolPermissionDefault::Deny => policy.deny(
-                class.clone(),
-                context
-                    .metadata
-                    .permission_overrides
-                    .filter(|overrides| overrides.read_only)
-                    .and_then(|_| read_only_denial_reason(&class))
-                    .unwrap_or("denied by explicit permission policy rule"),
-            ),
-            ToolPermissionDefault::NotApplicable => {}
-        }
-    }
+    let mut policy = initial_permission_policy(&context.metadata, context.lockdown.is_some());
     for grant in durable_grants
         .into_iter()
         .filter(|grant| crate::android_policy::effect_allowed(&grant.class))
     {
         policy.allow_session_grant(grant).map_err(tool_error)?;
-    }
-    if haider_core::InteractionResolutionPolicy::new(context.metadata.interaction_mode)
-        .resolve(haider_core::InteractionGate::EffectBrokerAsk)
-        == haider_core::InteractionResolution::AutoApprove
-    {
-        policy.auto_allow_asks();
-    }
-    if crate::android_policy::enabled() {
-        for class in crate::android_policy::HARD_DENIED_EFFECTS.iter().cloned() {
-            policy.hard_deny(class, "android-standalone platform ceiling");
-        }
-    }
-    if context.lockdown.is_some() {
-        for class in LOCKDOWN_HARD_DENIED_EFFECTS.iter().cloned() {
-            policy.hard_deny(
-                class,
-                "provider capability ceiling: lockdown cannot be lifted by user approval",
-            );
-        }
     }
     let output = HubCommandOutputContext {
         store: context.store.clone(),
@@ -17757,7 +18426,9 @@ async fn create_broker_tool_dispatcher(
         lockdown: context.lockdown,
         deferred: Mutex::new(HashMap::new()),
         orchestrations: Mutex::new(HashMap::new()),
-        orchestration_wrappers: orchestration_wrapper_snapshot(&context.orchestration_child_tools),
+        orchestration_catalog: Arc::new(OrchestrationToolCatalog::new(
+            &context.orchestration_child_tools,
+        )),
         active_tool_name,
     })))
 }
@@ -17777,6 +18448,7 @@ const LOCKDOWN_HARD_DENIED_EFFECTS: &[EffectClass] = &[
     EffectClass::MobileControl,
     EffectClass::ReadSms,
     EffectClass::PeerMessage,
+    EffectClass::UsageResetApply,
 ];
 
 pub(crate) const READ_ONLY_WRITE_DENIAL: &str = "write denied: run is --read-only";
@@ -17787,6 +18459,7 @@ pub(crate) const READ_ONLY_COMPUTER_CONTROL_DENIAL: &str =
     "computer control denied: run is --read-only";
 pub(crate) const READ_ONLY_PEER_MESSAGE_DENIAL: &str = "peer message denied: run is --read-only";
 pub(crate) const READ_ONLY_REGISTRY_DENIAL: &str = "registry mutation denied: run is --read-only";
+pub(crate) const READ_ONLY_USAGE_RESET_DENIAL: &str = "usage reset denied: run is --read-only";
 const READ_ONLY_DENIED_EFFECTS: &[EffectClass] = &[
     EffectClass::FsWrite,
     EffectClass::ProcessExec,
@@ -17795,6 +18468,7 @@ const READ_ONLY_DENIED_EFFECTS: &[EffectClass] = &[
     EffectClass::GuiAct,
     EffectClass::ScreenControl,
     EffectClass::PeerMessage,
+    EffectClass::UsageResetApply,
 ];
 
 fn read_only_denial_reason(class: &EffectClass) -> Option<&'static str> {
@@ -17805,6 +18479,7 @@ fn read_only_denial_reason(class: &EffectClass) -> Option<&'static str> {
         EffectClass::GitOp => Some(READ_ONLY_GIT_DENIAL),
         EffectClass::GuiAct | EffectClass::ScreenControl => Some(READ_ONLY_COMPUTER_CONTROL_DENIAL),
         EffectClass::PeerMessage => Some(READ_ONLY_PEER_MESSAGE_DENIAL),
+        EffectClass::UsageResetApply => Some(READ_ONLY_USAGE_RESET_DENIAL),
         _ => None,
     }
 }
@@ -17818,6 +18493,7 @@ fn is_read_only_denial(reason: &str) -> bool {
         READ_ONLY_COMPUTER_CONTROL_DENIAL,
         READ_ONLY_PEER_MESSAGE_DENIAL,
         READ_ONLY_REGISTRY_DENIAL,
+        READ_ONLY_USAGE_RESET_DENIAL,
     ]
     .contains(&reason)
 }
@@ -17913,7 +18589,8 @@ pub(crate) fn effective_permission_defaults(
                 // TCC gate for computer actions remains independent, and every
                 // effect is still journaled. Autonomous sessions fail that OS
                 // gate closed instead of opening a blocking grant card.
-                let default = if (autonomous_permissions || overrides.auto_allow)
+                let default = if class != EffectClass::UsageResetApply
+                    && (autonomous_permissions || overrides.auto_allow)
                     && base == ToolPermissionDefault::Ask
                 {
                     ToolPermissionDefault::Allow
@@ -17935,6 +18612,50 @@ pub(crate) fn effective_permission_defaults(
         }
     }
     defaults
+}
+
+/// Session baseline shared by agent tools and direct control RPCs. Durable
+/// grants may add ordinary allows to a worker, but never lift these denies.
+pub(crate) fn initial_permission_policy(
+    metadata: &SessionMetadataV1,
+    lockdown: bool,
+) -> PermissionPolicy {
+    let mut policy = PermissionPolicy::default();
+    for (class, default) in effective_permission_defaults(metadata) {
+        match default {
+            ToolPermissionDefault::Allow => policy.allow(class),
+            ToolPermissionDefault::Ask => policy.ask(class),
+            ToolPermissionDefault::Deny => policy.deny(
+                class.clone(),
+                metadata
+                    .permission_overrides
+                    .filter(|overrides| overrides.read_only)
+                    .and_then(|_| read_only_denial_reason(&class))
+                    .unwrap_or("denied by explicit permission policy rule"),
+            ),
+            ToolPermissionDefault::NotApplicable => {}
+        }
+    }
+    if haider_core::InteractionResolutionPolicy::new(metadata.interaction_mode)
+        .resolve(haider_core::InteractionGate::EffectBrokerAsk)
+        == haider_core::InteractionResolution::AutoApprove
+    {
+        policy.auto_allow_asks();
+    }
+    if crate::android_policy::enabled() {
+        for class in crate::android_policy::HARD_DENIED_EFFECTS.iter().cloned() {
+            policy.hard_deny(class, "android-standalone platform ceiling");
+        }
+    }
+    if lockdown {
+        for class in LOCKDOWN_HARD_DENIED_EFFECTS.iter().cloned() {
+            policy.hard_deny(
+                class,
+                "provider capability ceiling: lockdown cannot be lifted by user approval",
+            );
+        }
+    }
+    policy
 }
 
 struct BrokerToolDispatcher {
@@ -17985,7 +18706,7 @@ struct BrokerToolDispatcher {
     lockdown: Option<crate::lockdown::LockdownTurn>,
     deferred: Mutex<HashMap<AgentId, DeferredTicket>>,
     orchestrations: Mutex<HashMap<OrchestrationExecutionKey, crate::orchestration::RuntimeStateV1>>,
-    orchestration_wrappers: crate::orchestration::WrapperSnapshot,
+    orchestration_catalog: Arc<OrchestrationToolCatalog>,
     /// The journal sink reads this only while `broker` is held. Setting it
     /// after acquiring that mutex keeps concurrent tool calls correctly named.
     active_tool_name: Arc<StdMutex<Option<String>>>,
@@ -18043,6 +18764,7 @@ struct SshShellOperation {
     command: String,
     cwd: Option<String>,
     timeout_s: Option<u32>,
+    timeout_ms: Option<u64>,
 }
 
 fn ssh_tool_refusal(
@@ -18095,12 +18817,16 @@ impl EffectOperation for SshShellOperation {
     }
 
     fn arguments(&self) -> ToolResult<serde_json::Value> {
-        Ok(serde_json::json!({
+        let mut args = serde_json::json!({
             "profile": self.profile,
             "command": self.command,
             "cwd": self.cwd,
             "timeout_s": self.timeout_s,
-        }))
+        });
+        if let Some(timeout_ms) = self.timeout_ms {
+            args["timeout_ms"] = serde_json::json!(timeout_ms);
+        }
+        Ok(args)
     }
 
     fn approval_preview(&self) -> Vec<String> {
@@ -18152,6 +18878,7 @@ enum ParsedToolOperation {
         background: bool,
         name: Option<String>,
         remote_profile: Option<String>,
+        timeout_ms: Option<u64>,
     },
     SpawnSubagent(Box<SpawnSubagent>),
     TaskKill(String),
@@ -19362,6 +20089,7 @@ impl BrokerToolDispatcher {
                     background,
                     name,
                     remote_profile,
+                    timeout_ms: process_timeout_ms(args)?,
                 })
             }
             // The summarizing variant reuses the ProcessExec operation shape
@@ -19380,6 +20108,7 @@ impl BrokerToolDispatcher {
                     background: false,
                     name: None,
                     remote_profile: None,
+                    timeout_ms: process_timeout_ms(args)?,
                 })
             }
             RegisteredToolRoute::SpawnSubagent => SpawnSubagent::from_tool_args(args.clone())
@@ -19439,6 +20168,7 @@ impl BrokerToolDispatcher {
                     command: required_string(args, "command")?,
                     cwd: optional_string(args, "cwd")?,
                     timeout_s,
+                    timeout_ms: None,
                 }))
             }
             RegisteredToolRoute::FsWrite if name == "write" => {
@@ -19675,9 +20405,11 @@ impl BrokerToolDispatcher {
                 command: operation.command.clone(),
                 cwd: operation.cwd.clone(),
                 timeout: bounded_ssh_timeout(
-                    operation
-                        .timeout_s
-                        .map(|seconds| Duration::from_secs(u64::from(seconds))),
+                    operation.timeout_ms.map(Duration::from_millis).or_else(|| {
+                        operation
+                            .timeout_s
+                            .map(|seconds| Duration::from_secs(u64::from(seconds)))
+                    }),
                     self.run_deadline,
                 ),
                 close: Some(shell.close_receiver()),
@@ -20271,13 +21003,16 @@ impl BrokerToolDispatcher {
 
         let child_cancel = CancelToken::new();
         let child_item_id = ItemId::new(pending.item_id.clone());
-        let child = self.execute_shared(
-            run_id,
-            &child_item_id,
-            &pending.call_id,
-            &pending.tool,
-            Arc::new(pending.args.0.clone()),
-            &child_cancel,
+        let child = crate::tasks::SCRIPT_PROCESS.scope(
+            (),
+            self.execute_shared(
+                run_id,
+                &child_item_id,
+                &pending.call_id,
+                &pending.tool,
+                Arc::new(pending.args.0.clone()),
+                &child_cancel,
+            ),
         );
         tokio::pin!(child);
         let deadline = async move {
@@ -20447,6 +21182,7 @@ impl BrokerToolDispatcher {
         group: &haider_protocol::orchestration::ReadGroupV1,
         cancel: &CancelToken,
     ) -> Result<Option<ToolDispatchResult>, HaiderError> {
+        let orchestration_wrappers = self.orchestration_catalog.snapshot();
         let resume_slot = state.next_slot.saturating_add(1);
         let mut pending = Vec::new();
         let mut starts = Vec::new();
@@ -20494,17 +21230,13 @@ impl BrokerToolDispatcher {
                 )
             })?;
             let tool = node.config.0["tool"].as_str().unwrap_or_default();
-            let wrapper = self
-                .orchestration_wrappers
-                .wrappers
-                .get(tool)
-                .ok_or_else(|| {
-                    HaiderError::new(
-                        ErrorCode::StoreCorrupt,
-                        "admitted read-group wrapper disappeared",
-                        false,
-                    )
-                })?;
+            let wrapper = orchestration_wrappers.wrappers.get(tool).ok_or_else(|| {
+                HaiderError::new(
+                    ErrorCode::StoreCorrupt,
+                    "admitted read-group wrapper disappeared",
+                    false,
+                )
+            })?;
             if let Err(reason) = crate::orchestration::validate_wrapper_argument(wrapper, &args) {
                 let terminal = orchestration_terminal(
                     state,
@@ -20538,7 +21270,7 @@ impl BrokerToolDispatcher {
         }
 
         let approval_may_pause = pending.iter().any(|(_, call)| {
-            self.orchestration_wrappers
+            orchestration_wrappers
                 .wrappers
                 .get(&call.tool)
                 .is_some_and(|wrapper| wrapper.may_ask)
@@ -20723,6 +21455,7 @@ impl BrokerToolDispatcher {
         args: &serde_json::Value,
         cancel: &CancelToken,
     ) -> Result<ToolDispatchResult, HaiderError> {
+        let orchestration_wrappers = self.orchestration_catalog.snapshot();
         let raw = match args.as_str() {
             Some(raw) => raw.as_bytes(),
             None => {
@@ -20791,7 +21524,7 @@ impl BrokerToolDispatcher {
         } else if let Some(state) = crate::orchestration::recover_checkpoint(
             &self.output.store,
             &script_id,
-            Some(&self.orchestration_wrappers),
+            Some(&orchestration_wrappers),
         )
         .await?
         {
@@ -20802,7 +21535,7 @@ impl BrokerToolDispatcher {
             let admission_started = Instant::now();
             match crate::orchestration::admit(
                 raw,
-                &self.orchestration_wrappers,
+                &orchestration_wrappers,
                 &self.output.store,
                 script_id.clone(),
                 admitted_at_ms,
@@ -20876,8 +21609,7 @@ impl BrokerToolDispatcher {
             state.interaction_observation_invalidated = true;
             let pending_calls = state.pending_calls.values().cloned().collect::<Vec<_>>();
             for pending in pending_calls {
-                let effectless_actor = self
-                    .orchestration_wrappers
+                let effectless_actor = orchestration_wrappers
                     .wrappers
                     .get(&pending.tool)
                     .is_some_and(|wrapper| wrapper.effectless_actor);
@@ -21040,17 +21772,13 @@ impl BrokerToolDispatcher {
                     .as_str()
                     .unwrap_or_default()
                     .to_owned();
-                let wrapper = self
-                    .orchestration_wrappers
-                    .wrappers
-                    .get(&tool)
-                    .ok_or_else(|| {
-                        HaiderError::new(
-                            ErrorCode::StoreCorrupt,
-                            "admitted orchestration wrapper disappeared",
-                            false,
-                        )
-                    })?;
+                let wrapper = orchestration_wrappers.wrappers.get(&tool).ok_or_else(|| {
+                    HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        "admitted orchestration wrapper disappeared",
+                        false,
+                    )
+                })?;
                 if let Err(reason) = crate::orchestration::validate_wrapper_argument(wrapper, &args)
                 {
                     let terminal = orchestration_terminal(
@@ -21857,6 +22585,10 @@ fn live_activity_respects_lockdown_and_backend_availability() {
 
 #[async_trait]
 impl ToolDispatcher for BrokerToolDispatcher {
+    fn tool_catalog_projection(&self) -> Option<Arc<dyn haider_core::ToolCatalogProjection>> {
+        Some(self.orchestration_catalog.clone())
+    }
+
     fn activity_for_route(&self, name: &str) -> Option<haider_protocol::activity::ActivityKind> {
         registered_tool_route(name).and_then(RegisteredToolRoute::activity)
     }
@@ -22036,6 +22768,23 @@ impl ToolDispatcher for BrokerToolDispatcher {
                 return Ok(ToolDispatchResult::Completed(grant_ceiling_result(name)));
             }
         }
+        // Automatic ownership transfer must leave both observation and stop
+        // reachable under the same grant and fixed dispatch envelope.
+        let auto_background_controls_allowed =
+            ["task_output", "task_kill"].into_iter().all(|tool| {
+                self.lockdown.as_ref().is_none_or(|lockdown| {
+                    lockdown.tools_allowed.iter().any(|allowed| allowed == tool)
+                }) && effective_grant.is_none_or(|grant| {
+                    grant.tools.iter().any(|allowed| allowed == tool)
+                        && registered_tool_by_name(tool).is_some_and(|entry| {
+                            grant_admits_tool_manifest(
+                                grant,
+                                &entry.manifest.name,
+                                &entry.manifest.effects,
+                            )
+                        })
+                })
+            });
         let route = match registered_tool_route(name) {
             Some(route) => route,
             None => {
@@ -22051,6 +22800,11 @@ impl ToolDispatcher for BrokerToolDispatcher {
         if route == RegisteredToolRoute::ToolScript {
             return self
                 .execute_tool_script(run_id, item_id, call_id, args.as_ref(), cancel)
+                .await;
+        }
+        if route == RegisteredToolRoute::UsageResetApply {
+            return self
+                .execute_usage_reset_apply(run_id, call_id, args.as_ref())
                 .await;
         }
         if self
@@ -22216,9 +22970,16 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     return Err(tool_error(error));
                 }
             }
-            let status = match crate::lockdown::global().and_then(|manager| {
-                manager.write(&lockdown.provider, relative, operation.content.as_bytes())
-            }) {
+            let write_provider = lockdown.provider.clone();
+            let write_relative = relative.to_path_buf();
+            let write_content = operation.content.clone();
+            let status = match crate::lockdown::on_blocking_pool(move || {
+                crate::lockdown::global().and_then(|manager| {
+                    manager.write(&write_provider, &write_relative, write_content.as_bytes())
+                })
+            })
+            .await
+            {
                 Ok(status) => status,
                 Err(crate::lockdown::LockdownError::LockdownQuotaExceeded { used, limit }) => {
                     broker
@@ -22348,8 +23109,13 @@ impl ToolDispatcher for BrokerToolDispatcher {
                             false,
                         )
                     })?;
-                let bytes = match crate::lockdown::global()
-                    .and_then(|manager| manager.read(&lockdown.provider, relative))
+                let read_provider = lockdown.provider.clone();
+                let read_relative = relative.to_path_buf();
+                let bytes = match crate::lockdown::on_blocking_pool(move || {
+                    crate::lockdown::global()
+                        .and_then(|manager| manager.read(&read_provider, &read_relative))
+                })
+                .await
                 {
                     Ok(bytes) => bytes,
                     Err(error) => {
@@ -22941,8 +23707,19 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     )));
                 }
             };
-            let child_lockdown_snapshot =
-                provider_lockdown_snapshot(self.output.store.hub(), &child_metadata.provider)?;
+            let hub = self.output.store.hub().clone();
+            let child_provider = child_metadata.provider.clone();
+            let child_lockdown_snapshot = crate::lockdown::on_blocking_pool_result(move || {
+                provider_lockdown_snapshot(&hub, &child_provider)
+            })
+            .await
+            .map_err(|error| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    format!("lockdown binding task failed: {error}"),
+                    false,
+                )
+            })??;
             let child_lockdown = child_lockdown_snapshot.as_ref().map(|(turn, _)| turn);
             if !lockdown_child_provider_allowed(self.lockdown.is_some(), child_lockdown.is_some()) {
                 let Some(lockdown) = self.lockdown.as_ref() else {
@@ -23263,17 +24040,25 @@ impl ToolDispatcher for BrokerToolDispatcher {
             let ParsedToolOperation::ListModels(filter) = operation else {
                 return Err(cached_operation_route_mismatch(route));
             };
-            // This is deliberately the same immutable snapshot the TUI model
-            // picker reads. Provider discovery/refresh is an account-actor
-            // command and is never invoked from this tool path.
-            let summaries = self
-                .output
-                .store
-                .hub()
+            // Listing is read-only, but the rows and limits must still belong
+            // to this session's account rather than another session's refresh.
+            let hub = self.output.store.hub();
+            let metadata = hub.session_metadata(self.output.store.session_id()).await?;
+            let summaries = hub
                 .accounts()
                 .map_err(hub_error)?
                 .and_then(|facade| facade.management.read())
-                .map(|view| view.providers)
+                .map(|mut view| {
+                    if let Some(metadata) = metadata.as_ref() {
+                        view.scope_catalogs_for_session(
+                            &metadata.provider,
+                            metadata.account_alias.as_deref(),
+                        );
+                    } else {
+                        view.scope_catalogs_for_active_accounts();
+                    }
+                    view.providers
+                })
                 .unwrap_or_default();
             let mut page = crate::model_select::ModelSelectionAuthority::new(None, Some(summaries))
                 .model_catalog(filter.as_deref(), usize::MAX);
@@ -23555,6 +24340,7 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     background,
                     name,
                     remote_profile,
+                    timeout_ms,
                 } = parsed
                 else {
                     return Err(cached_operation_route_mismatch(route));
@@ -23603,6 +24389,7 @@ impl ToolDispatcher for BrokerToolDispatcher {
                         command: operation.command.clone(),
                         cwd: requested_cwd.clone(),
                         timeout_s: None,
+                        timeout_ms: *timeout_ms,
                     };
                     let (result, retain_for_approval) = self
                         .dispatch_ssh_shell(broker, &policy, &remote, run_id, item_id, call_id)
@@ -23669,21 +24456,32 @@ impl ToolDispatcher for BrokerToolDispatcher {
                         PromptRender::Omit,
                         None,
                     );
+                    let capture = crate::tasks::TaskCapture::new(output);
+                    let task_output = Arc::clone(&capture.output);
+                    let task_detached = capture.detached.clone();
+                    let output = capture;
                     let started = SystemTime::now();
-                    // Wider wall/output bounds are the ONLY execution-side
-                    // difference for test_run: real suites outlive the
-                    // 60-second interactive default. Same broker, same
-                    // policy, same capture pipeline.
-                    let bounds = if summarize_tests {
-                        haider_tools::test_run_process_bounds()
+                    let bounds = crate::tasks::foreground_bounds(summarize_tests, *timeout_ms);
+                    let reservation = if timeout_ms.is_none()
+                        && auto_background_controls_allowed
+                        && self.run_deadline.is_none()
+                        && !crate::android_policy::enabled()
+                        && crate::tasks::SCRIPT_PROCESS.try_with(|_| ()).is_err()
+                    {
+                        self.tasks
+                            .reserve_foreground(&self.session_id)
+                            .await
+                            .map_err(tool_error)?
                     } else {
-                        ProcessBounds::default()
+                        None
                     };
+                    let auto_background = reservation.is_some();
+                    let foreground_wait = crate::tasks::foreground_wait(summarize_tests);
                     match broker
                         .process_exec(operation, &policy, cas, output, bounds)
                         .await
                     {
-                        Ok(execution) => {
+                        Ok(mut execution) => {
                             let process_cancel = execution.cancel_handle();
                             let shell = match self.output.store.hub().shell_registry().open(
                                 haider_rpc::ShellKindWire::Local,
@@ -23718,26 +24516,34 @@ impl ToolDispatcher for BrokerToolDispatcher {
                                     message: error.to_string(),
                                 }));
                             }
-                            let wait = execution.wait();
-                            tokio::pin!(wait);
+                            let observation = tokio::time::sleep(foreground_wait);
+                            tokio::pin!(observation);
                             let mut close = shell.close_receiver();
                             let mut close_open = true;
-                            let mut dispatch_cancel_pending = true;
+                            let mut cancel_open = true;
                             let waited = loop {
                                 tokio::select! {
-                                    result = &mut wait => break result,
-                                    // The dispatch token (turn cancel, or an
-                                    // orchestration deadline / no-progress
-                                    // stop) terminates the foreground process
-                                    // instead of waiting for it to exit.
-                                    () = cancel.cancelled(), if dispatch_cancel_pending => {
-                                        dispatch_cancel_pending = false;
+                                    biased;
+                                    result = execution.observe() => break result,
+                                    _ = cancel.cancelled(), if cancel_open => {
+                                        cancel_open = false;
                                         process_cancel.cancel();
                                     }
+                                    _ = &mut observation, if auto_background && cancel_open && execution.is_live() => {
+                                        return self.tasks.promote_foreground(
+                                            crate::tasks::TaskSpawnContext {
+                                                session_id: self.session_id.clone(), run_id: run_id.clone(),
+                                                branch_id: self.branch_id.clone(), agent_id: self.parent_agent_id.clone(),
+                                                call_id: call_id.to_owned(),
+                                            }, operation.command.clone(), crate::tasks::ForegroundTransfer { execution,
+                                            output: task_output, detached: task_detached, shell,
+                                            reservation: reservation.ok_or_else(|| tool_error(ToolError::Runtime { message: "foreground reservation disappeared".into() }))? },
+                                        ).await.map(ToolDispatchResult::Completed).map_err(tool_error);
+                                    }
                                     changed = close.changed(), if close_open => {
-                                        if changed.is_err() {
-                                            close_open = false;
-                                        } else if *close.borrow_and_update() {
+                                        if changed.is_err() { close_open = false; }
+                                        else if *close.borrow_and_update() {
+                                            cancel_open = false;
                                             process_cancel.cancel();
                                         }
                                     }
@@ -23781,7 +24587,8 @@ impl ToolDispatcher for BrokerToolDispatcher {
                                                     Some(safe_output),
                                                 ))
                                             } else {
-                                                Ok(process_result_with_signal(
+                                                Ok(process_result_with_command(
+                                                    &operation.command,
                                                     result,
                                                     Some(&signal),
                                                     Some(safe_output),
@@ -23981,9 +24788,21 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     Ok(cursor) => cursor,
                     Err(error) => return model_tool_argument_failure(error),
                 };
-                self.tasks
-                    .task_output(&self.session_id, &task_id, cursor)
-                    .await
+                let wait_ms = match optional_u64(&args, "wait_ms") {
+                    Ok(wait_ms) => wait_ms.unwrap_or(0),
+                    Err(error) => return model_tool_argument_failure(error),
+                };
+                tokio::select! {
+                    output = self.tasks.task_output_wait(&self.session_id, &task_id, cursor, wait_ms) => output,
+                    _ = cancel.cancelled() => {
+                        // An observation has no process ownership: cancel only
+                        // this wait and leave its independently owned task live.
+                        let mut output = self.tasks.task_output(&self.session_id, &task_id, cursor).await.map_err(tool_error)?;
+                        output.status = ToolResultStatus::Cancelled;
+                        output.reason = Some("task completion observation was cancelled".into());
+                        Ok(output)
+                    }
+                }
             }
             RegisteredToolRoute::TaskKill => {
                 let operation = parsed_operation
@@ -24920,6 +25739,7 @@ impl ToolDispatcher for BrokerToolDispatcher {
             | RegisteredToolRoute::Monitor
             | RegisteredToolRoute::ListModels
             | RegisteredToolRoute::SessionTranscript
+            | RegisteredToolRoute::UsageResetApply
             | RegisteredToolRoute::PeerList
             | RegisteredToolRoute::PeerSend
             | RegisteredToolRoute::SshList
@@ -26511,9 +27331,11 @@ fn process_exec_definition() -> ToolDefinition {
     if crate::android_policy::enabled() {
         return ToolDefinition {
             name: "process_exec".into(),
-            description: "Run a foreground command with the Android system shell under ProcessExec policy (Ask by default). Executes as the app UID: cwd is workspace-contained, filesystem/network access is NOT workspace-confined. 60 s / 1 MiB limits; normal exit and cancellation sweep the process group; escaped descendants and abrupt daemon death remain containment risks. No remote or background mode.".into(),
+            description: "Run a foreground command with the Android system shell under ProcessExec policy (Ask by default). Executes as the app UID: cwd is workspace-contained, filesystem/network access is NOT workspace-confined. 600 s interim wall (timeout_ms overrides) / 1 MiB limits; normal exit and cancellation sweep the process group; escaped descendants and abrupt daemon death remain containment risks. No remote or background mode.".into(),
             input_schema: serde_json::json!({
                 "type":"object", "properties": {
+                "timeout_ms": {"type":"integer", "minimum":1, "maximum":86400000,
+                    "description":"Opt-in hard wall in milliseconds; terminates the process group at the deadline"},
                     "command":{"type":"string"}, "cwd":{"type":"string"}
                 }, "required":["command"], "additionalProperties":false
             }),
@@ -26529,8 +27351,10 @@ fn process_exec_definition() -> ToolDefinition {
     ToolDefinition {
         name: "process_exec".into(),
         description: "Run one non-interactive shell command inside the session workspace. \
-                      Foreground execution defaults to a 60-second wall limit and 1 MiB \
-                      combined-output limit. Cancellation, either limit, explicit \
+                      Foreground execution observes for 60 seconds before transferring the same \
+                      process to a durable task (still_running + task_id). timeout_ms opts into a \
+                      hard wall; tool_script steps instead follow explicit script walls. \
+                      The foreground output limit is 1 MiB. Cancellation, a limit, explicit \
                       teardown, and foreground supervision failure while the leader is \
                       live terminate only this \
                       invocation's process group with TERM, a 2-second grace period, then \
@@ -26547,6 +27371,8 @@ fn process_exec_definition() -> ToolDefinition {
         input_schema: serde_json::json!({
             "type": "object",
             "properties": {
+                "timeout_ms": {"type":"integer", "minimum":1, "maximum":86400000,
+                    "description":"Opt-in hard wall in milliseconds; terminates the process group at the deadline"},
                 "command": {
                     "type": "string",
                     "minLength": 1,
@@ -26597,7 +27423,9 @@ fn test_run_definition() -> ToolDefinition {
                       python unittest, Gradle/JUnit) plus each failing test's output VERBATIM. \
                       Unrecognized output degrades honestly to the exit code and a bounded \
                       tail (format \"unknown\"); counts are never inferred. Execution follows \
-                      the process_exec permission policy with a 600-second wall limit and a \
+                      the process_exec permission policy, observes for 600 seconds before \
+                      transferring to a durable task (still_running + task_id), with an opt-in \
+                      timeout_ms hard wall and a \
                       2 MiB output limit, foreground and local only; the complete \
                       secret-redacted capture stays pageable with \
                       task_output({\"task_id\":\"cap:<call_id>\"})."
@@ -26605,6 +27433,8 @@ fn test_run_definition() -> ToolDefinition {
         input_schema: serde_json::json!({
             "type": "object",
             "properties": {
+                "timeout_ms": {"type":"integer", "minimum":1, "maximum":86400000,
+                    "description":"Opt-in hard wall in milliseconds; terminates the process group at the deadline"},
                 "command": {
                     "type": "string",
                     "minLength": 1,
@@ -26621,6 +27451,21 @@ fn test_run_definition() -> ToolDefinition {
             "additionalProperties": false,
         }),
     }
+}
+
+fn process_timeout_ms(args: &serde_json::Value) -> ToolResult<Option<u64>> {
+    let timeout = optional_u64(args, "timeout_ms")?;
+    if timeout.is_some_and(|ms| ms == 0 || ms > 86_400_000) {
+        return Err(ToolError::invalid_argument(
+            "timeout_ms must be in 1..=86400000",
+        ));
+    }
+    if timeout.is_some() && optional_bool(args, "background")?.unwrap_or(false) {
+        return Err(ToolError::invalid_argument(
+            "timeout_ms is foreground-only; use task_kill for background tasks",
+        ));
+    }
+    Ok(timeout)
 }
 
 fn required_string(args: &serde_json::Value, field: &str) -> ToolResult<String> {
@@ -26815,11 +27660,32 @@ fn process_output_preview(result: &ProcessResult) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+#[cfg(test)]
 fn process_result_with_signal(
     result: ProcessResult,
     signal: Option<&ProcessSignalRecorded>,
     complete_safe_output: Option<String>,
 ) -> BoundedResult {
+    process_result_with_command("", result, signal, complete_safe_output)
+}
+
+pub(crate) fn process_result_with_command(
+    command: &str,
+    result: ProcessResult,
+    signal: Option<&ProcessSignalRecorded>,
+    complete_safe_output: Option<String>,
+) -> BoundedResult {
+    process_result_with_segments(command, result, signal, complete_safe_output).0
+}
+
+/// The final output field and its source ranges pass through all provider and
+/// JSON fallback caps before the durable envelope becomes opaque.
+pub(crate) fn process_result_with_segments(
+    command: &str,
+    result: ProcessResult,
+    signal: Option<&ProcessSignalRecorded>,
+    complete_safe_output: Option<String>,
+) -> (BoundedResult, haider_tools::OutputSource) {
     const PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES: usize =
         haider_tools::ORCHESTRATION_PREVIEW_MAX_BYTES + 4096;
     let artifact = result.artifact.clone();
@@ -26841,13 +27707,41 @@ fn process_result_with_signal(
     });
     let redacted_capture_bytes = raw_output.len();
     let failed = result.status != haider_protocol::item::ToolStatus::Completed;
-    let reduced = haider_tools::reduce_tool_output("process_exec", &raw_output, failed);
-    let mut truncated = result.limit_reached.is_some()
-        || output_elided_bytes_at_least > 0
-        || reduced.text != raw_output;
+    let reduced = haider_tools::reduce_command_output(
+        "process_exec",
+        command,
+        &raw_output,
+        failed,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    let rust_repair_view = matches!(
+        reduced.adapter,
+        haider_tools::OutputAdapter::RustCompiler | haider_tools::OutputAdapter::Test
+    ) && reduced
+        .savings
+        .as_ref()
+        .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"));
+    let displays_complete = reduced.text == raw_output || reduced.text.ends_with(&raw_output);
+    let mut truncated =
+        result.limit_reached.is_some() || output_elided_bytes_at_least > 0 || !displays_complete;
     let reason = process_failure_reason(&result);
     let hard_limit_elision = (result.limit_reached.is_some() || output_elided_bytes_at_least > 0)
         .then(|| {
+            if rust_repair_view {
+                let elided = haider_protocol::context::mark_text_elision_preserving_content(
+                    &reduced.text,
+                    "process_output_execution_limit",
+                    output_elided_bytes_at_least,
+                    false,
+                );
+                // Append after whole selected bodies only when marker AND
+                // content fit. Preservation never raises either hard ceiling.
+                if haider_tools::provider_request_text_projection_bytes(&elided.text)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+                {
+                    return elided;
+                }
+            }
             haider_tools::mark_text_elision(
                 &reduced.text,
                 haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
@@ -26856,6 +27750,16 @@ fn process_result_with_signal(
                 false,
             )
         });
+    let mut model_source = hard_limit_elision.as_ref().map_or_else(
+        || reduced.source.clone(),
+        |elided| reduced.source.after_cap(reduced.text.len(), elided),
+    );
+    if hard_limit_elision.is_some() {
+        model_source.bytes = model_source
+            .bytes
+            .saturating_add(output_elided_bytes_at_least);
+        model_source.exact = false;
+    }
     let model_output = hard_limit_elision
         .as_ref()
         .map_or_else(|| reduced.text.clone(), |elided| elided.text.clone());
@@ -26871,25 +27775,38 @@ fn process_result_with_signal(
         },
         None,
     );
-    let baseline_source_bytes = baseline_preview
-        .len()
-        .saturating_add(output_elided_bytes_at_least);
     let baseline_input_bytes =
         haider_tools::provider_request_text_projection_bytes(&baseline_preview)
             .saturating_add(output_elided_bytes_at_least);
-    let omitted_bytes_exact = output_elided_bytes_at_least == 0
-        && result.limit_reached.is_none()
-        && reduced
-            .savings
-            .as_ref()
-            .is_none_or(|savings| savings.omitted_bytes_exact);
+    // Bound the complete presentation, including the later capture pointer.
+    // Keep the original baseline above intact for honest savings accounting.
+    let bounded_model_output = bound_process_output_for_paging(
+        command,
+        &result,
+        PresentedProcessOutput {
+            text: &model_output,
+            capture_bytes: redacted_capture_bytes,
+            displayed_complete: (model_output == raw_output || model_output.ends_with(&raw_output))
+                && output_elided_bytes_at_least == 0
+                && result.limit_reached.is_none(),
+        },
+        &raw_output,
+        &model_source,
+        output_elided_bytes_at_least,
+        truncated,
+    );
+    truncated |= bounded_model_output.text != model_output;
+    let mut output_source = bounded_model_output.source;
+    let model_output = bounded_model_output.text;
     // The paging pointer is earned only by an incomplete display: when the
     // model already received the entire secret-redacted output (accounting for
     // adapter reduction, not just a truncation flag), appending it would put
     // volatile bytes into otherwise deterministic provider content for no
     // capability gain (AHRB row 63).
     let displayed_complete = |output: &str| {
-        output == raw_output && output_elided_bytes_at_least == 0 && result.limit_reached.is_none()
+        (output == raw_output || output.ends_with(&raw_output))
+            && output_elided_bytes_at_least == 0
+            && result.limit_reached.is_none()
     };
     let mut presented_output = model_output.clone();
     let mut preview = if truncated {
@@ -26903,25 +27820,50 @@ fn process_result_with_signal(
                 capture_bytes: redacted_capture_bytes,
             },
             baseline_input_bytes,
-            baseline_source_bytes,
-            omitted_bytes_exact,
+            &output_source,
         )
         .0
+    } else if reduced.text != raw_output {
+        // A count header plus the complete small capture adds text, not an
+        // omission; it needs no savings fact and earns no paging pointer.
+        process_result_preview_json(
+            &result,
+            signal,
+            reduced.adapter,
+            PresentedProcessOutput {
+                text: &presented_output,
+                displayed_complete: true,
+                capture_bytes: redacted_capture_bytes,
+            },
+            None,
+        )
     } else {
         baseline_preview
     };
+    let model_preview_max_bytes =
+        if truncated || preview.len() > PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES {
+            PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES.saturating_sub(
+                process_truncation(&result, PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES)
+                    .marker()
+                    .len()
+                    .saturating_add(1),
+            )
+        } else {
+            PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES
+        };
     for max_output_bytes in [32_768usize, 16_384, 8_192, 4_096, 2_048, 1_024, 512] {
-        if preview.len() <= PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES {
+        if preview.len() <= model_preview_max_bytes {
             break;
         }
-        presented_output = haider_tools::mark_text_elision(
-            &model_output,
+        let selection = process_source_elision(
+            &raw_output,
             max_output_bytes,
             "process_result_json_byte_cap",
-            0,
-            true,
-        )
-        .text;
+            output_elided_bytes_at_least,
+            baseline_complete,
+        );
+        presented_output = selection.text;
+        output_source = selection.source;
         (preview, _) = process_result_preview_with_savings(
             &result,
             signal,
@@ -26932,27 +27874,25 @@ fn process_result_with_signal(
                 capture_bytes: redacted_capture_bytes,
             },
             baseline_input_bytes,
-            baseline_source_bytes,
-            omitted_bytes_exact,
+            &output_source,
         );
     }
     truncated |= presented_output != reduced.text;
-    if preview.len() > PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES {
+    if preview.len() > model_preview_max_bytes {
         truncated = true;
-        let bounded_output = haider_tools::mark_text_elision(
-            &model_output,
+        let selection = process_source_elision(
+            &raw_output,
             512,
             "process_result_json_byte_cap",
-            0,
-            true,
-        )
-        .text;
-        let mut savings = OutputSavings::from_provider_request_bytes(
+            output_elided_bytes_at_least,
+            baseline_complete,
+        );
+        let bounded_output = selection.text;
+        output_source = selection.source;
+        let mut savings = output_source.savings(
             "process_result_model_boundary",
             baseline_input_bytes,
             haider_tools::provider_request_text_projection_bytes(""),
-            baseline_source_bytes,
-            omitted_bytes_exact,
         );
         for _ in 0..32 {
             preview = process_result_minimal_preview_json(
@@ -26962,12 +27902,10 @@ fn process_result_with_signal(
                 redacted_capture_bytes,
                 &savings,
             );
-            let next = OutputSavings::from_provider_request_bytes(
+            let next = output_source.savings(
                 "process_result_model_boundary",
                 baseline_input_bytes,
                 haider_tools::provider_request_text_projection_bytes(&preview),
-                baseline_source_bytes.saturating_sub(preview.len()),
-                omitted_bytes_exact,
             );
             if next == savings {
                 break;
@@ -26999,17 +27937,48 @@ fn process_result_with_signal(
         orchestration: None,
     };
     if truncated {
-        bounded.declare_truncation(haider_protocol::tool::ToolTruncation {
-            truncated: true,
-            original_bytes: result
-                .output_bytes
-                .saturating_add(result.source_output_elided_bytes_at_least)
-                as u64,
-            payload_bytes: 0, // declare_truncation measures the unchanged payload.
-            sha256: result.output_sha256,
-        });
+        // declare_truncation measures the unchanged envelope payload.
+        bounded.declare_truncation(process_truncation(&result, 0));
     }
-    bounded
+    (bounded, output_source)
+}
+
+// Leave room for the rendered test output, process accounting and paging hint
+// in the public response. Full bodies and identities remain in the capture.
+fn public_test_run_summary(summary: &haider_tools::TestRunSummary) -> serde_json::Value {
+    let mut public_summary = serde_json::json!({
+        "format": summary.format,
+        "counts": summary.counts,
+        "failing_tests": summary
+            .failures
+            .iter()
+            .map(|failure| failure.name.as_str())
+            .collect::<Vec<_>>(),
+    });
+    const SUMMARY_BUDGET: usize = 16 * 1024;
+    if haider_tools::provider_request_text_projection_bytes(&public_summary.to_string())
+        <= SUMMARY_BUDGET
+    {
+        return public_summary;
+    }
+    let mut names = Vec::new();
+    for failure in &summary.failures {
+        names.push(&failure.name);
+        public_summary["failing_tests"] = serde_json::json!(names);
+        public_summary["failing_tests_omitted"] =
+            serde_json::json!(summary.failures.len() - names.len());
+        if haider_tools::provider_request_text_projection_bytes(&public_summary.to_string())
+            > SUMMARY_BUDGET
+        {
+            names.pop();
+            public_summary["failing_tests"] = serde_json::json!(names);
+            public_summary["failing_tests_omitted"] =
+                serde_json::json!(summary.failures.len() - names.len());
+            break;
+        }
+    }
+
+    public_summary
 }
 
 /// Builds the `test_run` result: the same durable process envelope as
@@ -27048,7 +28017,18 @@ fn test_run_result_with_signal(
     } else {
         haider_tools::summarize_test_output(&safe_output)
     };
-    let output = haider_tools::render_test_run_output(
+    let reason = process_failure_reason(&result);
+    let terminal = result
+        .exit_code
+        .filter(|code| *code != 0)
+        .map(|code| format!("[exit_code={code}]"))
+        .or_else(|| reason.clone());
+    let budget = haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES.saturating_sub(
+        terminal
+            .as_deref()
+            .map_or(0, haider_tools::provider_request_text_projection_bytes),
+    );
+    let output = haider_tools::render_test_run_output_with_budget(
         &summary,
         &safe_output,
         &haider_tools::TestRunRenderContext {
@@ -27059,7 +28039,9 @@ fn test_run_result_with_signal(
             capture_retained: result.artifact.is_some(),
             limit_reached: limit_label,
         },
+        budget,
     );
+    let public_summary = public_test_run_summary(&summary);
     let preview = serde_json::json!({
         "status": result.status,
         "effect_id": result.effect,
@@ -27077,15 +28059,7 @@ fn test_run_result_with_signal(
         }),
         "output": output,
         "output_adapter": summary.format,
-        "test_summary": {
-            "format": summary.format,
-            "counts": summary.counts,
-            "failing_tests": summary
-                .failures
-                .iter()
-                .map(|failure| failure.name.as_str())
-                .collect::<Vec<_>>(),
-        },
+        "test_summary": public_summary,
         "artifact": result.artifact,
         "capture": surface_capture_handle(&result),
         "limit_reached": result.limit_reached,
@@ -27096,7 +28070,6 @@ fn test_run_result_with_signal(
         "escalation_note": result.escalation_note,
     })
     .to_string();
-    let reason = process_failure_reason(&result);
     BoundedResult {
         preview,
         // The summary IS the complete intended result page; the full
@@ -27137,6 +28110,155 @@ struct PresentedProcessOutput<'a> {
     capture_bytes: usize,
 }
 
+fn process_truncation(
+    result: &ProcessResult,
+    payload_bytes: usize,
+) -> haider_protocol::tool::ToolTruncation {
+    haider_protocol::tool::ToolTruncation {
+        truncated: true,
+        original_bytes: result
+            .output_bytes
+            .saturating_add(result.source_output_elided_bytes_at_least)
+            as u64,
+        payload_bytes: payload_bytes as u64,
+        sha256: result.output_sha256.clone(),
+    }
+}
+
+// The baseline renderer is deliberately unbounded: savings compare against
+// the original capture. Apply this guard only to actual provider content.
+fn process_source_elision(
+    raw_output: &str,
+    budget: usize,
+    scope: &str,
+    prior_omitted_bytes: usize,
+    complete: bool,
+) -> haider_tools::RenderedOutput {
+    let mut source = haider_tools::OutputSource::complete(raw_output);
+    source.bytes = source.bytes.saturating_add(prior_omitted_bytes);
+    source.exact = complete;
+    let capped = source.cap(raw_output, budget, scope, true);
+    let source = source.after_cap(raw_output.len(), &capped);
+    haider_tools::RenderedOutput {
+        text: capped.text,
+        source,
+    }
+}
+
+fn bound_process_output_for_paging(
+    command: &str,
+    result: &ProcessResult,
+    presented: PresentedProcessOutput<'_>,
+    raw_output: &str,
+    output_source: &haider_tools::OutputSource,
+    output_elided_bytes_at_least: usize,
+    truncated: bool,
+) -> haider_tools::RenderedOutput {
+    let output = presented.text;
+    let capture_bytes = presented.capture_bytes;
+    let complete = presented.displayed_complete;
+    let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES;
+    let cost = haider_tools::provider_request_text_projection_bytes(output);
+    // The actor appends this terminal diagnosis after extracting `output`.
+    // Its quoted projection includes the possible newline separator.
+    let terminal_line = result
+        .exit_code
+        .filter(|code| *code != 0)
+        .map(|code| format!("[exit_code={code}]"))
+        .or_else(|| process_failure_reason(result));
+    let terminal_cost = terminal_line.as_deref().map_or(0, |line| {
+        haider_tools::provider_request_text_projection_bytes(line)
+    });
+    // The actor re-declares the typed footer after extracting this output and
+    // appending its terminal line. Its payload can be at most the whole cap;
+    // using that byte count conservatively reserves the footer's digits too.
+    let footer_cost = if truncated || cost.saturating_add(terminal_cost) > budget {
+        let marker = process_truncation(result, budget).marker();
+        haider_tools::provider_request_text_projection_bytes(&marker)
+    } else {
+        0
+    };
+    let hint_cost = if result.artifact.is_some()
+        && (!complete || cost.saturating_add(terminal_cost) > budget)
+    {
+        haider_tools::provider_request_text_projection_bytes(&process_capture_paging_hint(
+            result,
+            capture_bytes,
+        ))
+    } else {
+        0
+    };
+    // The escaped newline separator cancels the hint's projected quotes.
+    let content_budget = budget
+        .saturating_sub(hint_cost)
+        .saturating_sub(terminal_cost)
+        .saturating_sub(footer_cost);
+    if cost <= content_budget {
+        haider_tools::RenderedOutput {
+            text: output.to_owned(),
+            source: output_source.clone(),
+        }
+    } else {
+        // Re-select from the safe full capture, rather than clipping already
+        // selected bodies. This is at most one additional linear adapter pass.
+        let execution_limited = result.limit_reached.is_some() || output_elided_bytes_at_least > 0;
+        let reduced = haider_tools::reduce_command_output(
+            "process_exec",
+            command,
+            raw_output,
+            result.status != haider_protocol::item::ToolStatus::Completed,
+            content_budget.saturating_sub(if execution_limited { 256 } else { 0 }),
+        );
+        if matches!(
+            reduced.adapter,
+            haider_tools::OutputAdapter::RustCompiler | haider_tools::OutputAdapter::Test
+        ) {
+            let mut source = reduced.source;
+            let text = if execution_limited {
+                let elided = haider_protocol::context::mark_text_elision_preserving_content(
+                    &reduced.text,
+                    "process_output_execution_limit",
+                    output_elided_bytes_at_least,
+                    false,
+                );
+                source = source.after_cap(reduced.text.len(), &elided);
+                source.bytes = source.bytes.saturating_add(output_elided_bytes_at_least);
+                source.exact = false;
+                elided.text
+            } else {
+                reduced.text
+            };
+            if haider_tools::provider_request_text_projection_bytes(&text) <= content_budget {
+                return haider_tools::RenderedOutput { text, source };
+            }
+        }
+        // Rust selection already fits; generic or pathological content uses
+        // the actual escaped cost to retain as much head/tail as the cap allows.
+        process_source_elision(
+            raw_output,
+            content_budget,
+            "process_output_with_paging_byte_cap",
+            output_elided_bytes_at_least,
+            !execution_limited,
+        )
+    }
+}
+
+fn process_capture_paging_hint(result: &ProcessResult, capture_bytes: usize) -> String {
+    let hint = haider_tools::capture_paging_hint(
+        &result.call_id,
+        capture_bytes as u64,
+        result.source_output_elided_bytes_at_least as u64,
+    );
+    if haider_tools::provider_request_text_projection_bytes(&hint)
+        <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES / 4
+    {
+        hint
+    } else {
+        "[Shown above is a reduced view; call list_tools({\"filter\":\"task_output\"}) first, then page this call's retained capture with task_output; follow next_cursor until exhausted.]".into()
+    }
+}
+
 /// Appends the deterministic paging pointer to an incomplete model-facing
 /// output. A complete display gets no pointer: the model holds every byte, and
 /// provider content must stay byte-identical across sessions (AHRB row 63).
@@ -27149,11 +28271,7 @@ fn process_capture_preview(result: &ProcessResult, output: PresentedProcessOutpu
     format!(
         "{}\n{}",
         output.text,
-        haider_tools::capture_paging_hint(
-            &result.call_id,
-            u64::try_from(output.capture_bytes).unwrap_or(u64::MAX),
-            result.source_output_elided_bytes_at_least as u64,
-        )
+        process_capture_paging_hint(result, output.capture_bytes)
     )
 }
 
@@ -27238,31 +28356,27 @@ fn process_result_preview_json(
 /// output and without the detail. The actor later nests this detail in the one
 /// authoritative `context_savings_v1` event. The result length includes JSON
 /// escaping, the inline elision marker, and this detail's own overhead.
+/// Source omissions come exclusively from the renderer's original ranges.
 fn process_result_preview_with_savings(
     result: &ProcessResult,
     signal: Option<&ProcessSignalRecorded>,
     output_adapter: haider_tools::OutputAdapter,
     output: PresentedProcessOutput<'_>,
     baseline_input_bytes: usize,
-    baseline_source_bytes: usize,
-    omitted_bytes_exact: bool,
+    source: &haider_tools::OutputSource,
 ) -> (String, OutputSavings) {
-    let mut savings = OutputSavings::from_provider_request_bytes(
+    let mut savings = source.savings(
         "process_result_model_boundary",
         baseline_input_bytes,
         haider_tools::provider_request_text_projection_bytes(""),
-        baseline_source_bytes,
-        omitted_bytes_exact,
     );
     let mut preview =
         process_result_preview_json(result, signal, output_adapter, output, Some(&savings));
     for _ in 0..32 {
-        let next = OutputSavings::from_provider_request_bytes(
+        let next = source.savings(
             "process_result_model_boundary",
             baseline_input_bytes,
             haider_tools::provider_request_text_projection_bytes(&preview),
-            baseline_source_bytes.saturating_sub(preview.len()),
-            omitted_bytes_exact,
         );
         if next == savings {
             return (preview, savings);
@@ -27544,7 +28658,10 @@ impl HubCommandOutputContext {
     }
 }
 
-fn process_signal_from_result(run_id: &RunId, result: &ProcessResult) -> ProcessSignalRecorded {
+pub(crate) fn process_signal_from_result(
+    run_id: &RunId,
+    result: &ProcessResult,
+) -> ProcessSignalRecorded {
     let subject_digest = process_signal_subject_digest(
         &result.command_arg_digest,
         &result.transcript_digest,
@@ -28005,6 +29122,9 @@ fn computer_error(error: ComputerError) -> HaiderError {
 
 #[path = "provider_rebind.rs"]
 pub(crate) mod provider_rebind;
+
+#[path = "worker_usage_reset.rs"]
+mod usage_reset_tool;
 
 #[cfg(all(test, feature = "android-standalone"))]
 #[path = "android_inventory_tests.rs"]

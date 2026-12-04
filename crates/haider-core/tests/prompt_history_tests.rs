@@ -6177,7 +6177,9 @@ async fn task_facts_reach_the_next_turn_prompt_and_omit_is_the_off_switch() {
     ));
     assert!(text[2].contains("\"haider_elision_v1\""));
     assert!(text[2].contains("\"scope\":\"background_task_notice\""));
-    assert!(text[2].ends_with("result: ok\n"));
+    assert!(text[2].contains("result: ok\n"));
+    assert!(text[2].contains("list_tools({\"filter\":\"task_output\"}) first"));
+    assert!(text[2].contains("\"task_id\":\"task-11\""));
     assert_eq!(text[3], "how did it go");
     assert_eq!(
         text.len(),
@@ -7439,5 +7441,422 @@ async fn file_review_digests_never_reach_the_provider_prompt() {
     assert!(prompt.contains("Edit the answer."), "{prompt}");
     for digest in ["blake3:1111", "blake3:2222"] {
         assert!(!prompt.contains(digest), "{prompt}");
+    }
+}
+
+#[test]
+fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
+    use haider_protocol::ids::TaskId;
+    use haider_protocol::task::{
+        TASK_TAIL_BYTES, TaskCompleted, TaskCompletionDelivery, TaskEventPayload,
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../haider-tools/tests/fixtures/output_budget");
+    for (name, command) in [
+        ("n3-many-errors-8000.log", "cargo check"),
+        ("n2-many-fail-two-binaries.log", "cargo test"),
+        ("n11-many-snapshot-asserts.log", "cargo test"),
+    ] {
+        let raw = std::fs::read_to_string(root.join(name)).expect("Opus budget fixture");
+        let (digest, complete) =
+            haider_tools::task_completion_digest_with_segments(command, raw.as_bytes(), true, None)
+                .expect("Rust digest");
+        let selected_digest = digest;
+        let digest = selected_digest.text.clone();
+        let event = TaskCompleted {
+            completion_consumer: None,
+            task: TaskId::new("task-0123456789abcdef0123456789abcdef"),
+            name: "猫".repeat(80),
+            state: haider_protocol::task::TaskTerminalState::Completed {
+                exit_code: Some(101),
+            },
+            elapsed_ms: u64::MAX,
+            output_bytes: raw.len() as u64,
+            output_sha256: None,
+            tail: raw.clone(),
+            output_digest: Some(digest.clone()),
+            output_digest_complete: complete,
+            artifact: Some(ArtifactRef::new("blake3:fake-budget-capture")),
+            full_output_unavailable: false,
+            truncated: true,
+            delivery: TaskCompletionDelivery::DeliveredQueued,
+            workspace_mutation: None,
+        };
+        let notice =
+            haider_core::task_event_notice(&TaskEventPayload::TaskCompleted(event.clone()));
+        assert!(
+            notice.len() <= TASK_TAIL_BYTES,
+            "{name}: {} B notice",
+            notice.len()
+        );
+        assert!(
+            notice.contains(&digest),
+            "notice preserves the digest's source selection and disclosure"
+        );
+        haider_tools::output_source_test_support::assert_forwarded_source_counts(
+            &raw,
+            &notice,
+            &selected_digest,
+        );
+        assert!(haider_tools::provider_request_text_projection_bytes(&notice) <= TASK_TAIL_BYTES);
+        assert!(notice.contains("exited with code 101"));
+        assert!(notice.contains("list_tools({\"filter\":\"task_output\"}) first"));
+        assert!(notice.contains("task-0123456789abcdef0123456789abcdef"));
+        // Old over-cap digest and legacy tail facts must also obey the ceiling.
+        for legacy in [false, true] {
+            let mut old = event.clone();
+            old.output_digest = (!legacy).then(|| raw.clone());
+            let old_notice = haider_core::task_event_notice(&TaskEventPayload::TaskCompleted(old));
+            assert!(old_notice.len() <= TASK_TAIL_BYTES);
+        }
+    }
+}
+
+#[test]
+fn newly_clipped_complete_task_notices_always_reserve_working_paging() {
+    use haider_protocol::ids::TaskId;
+    use haider_protocol::task::{
+        TASK_TAIL_BYTES, TaskCompleted, TaskCompletionDelivery, TaskEventPayload, TaskTerminalState,
+    };
+    for legacy_tail in [false, true] {
+        for len in [100, 3900, 4000, 4096, 5000, 12000] {
+            for metadata in ["normal".to_owned(), "猫".repeat(2000)] {
+                for durable in [false, true] {
+                    let output = "x".repeat(len);
+                    let event = TaskCompleted {
+                        completion_consumer: None,
+                        task: TaskId::new("task-complete-old-fact"),
+                        name: metadata.clone(),
+                        state: TaskTerminalState::Completed { exit_code: Some(0) },
+                        elapsed_ms: 1234,
+                        output_bytes: len as u64,
+                        output_sha256: None,
+                        tail: output.clone(),
+                        output_digest: (!legacy_tail).then_some(output),
+                        output_digest_complete: true,
+                        artifact: durable.then(|| ArtifactRef::new("blake3:fake-old-fact")),
+                        full_output_unavailable: !durable,
+                        truncated: false,
+                        delivery: TaskCompletionDelivery::DeliveredQueued,
+                        workspace_mutation: None,
+                    };
+                    if durable && len == 4000 {
+                        let mut oversized_id = event.clone();
+                        oversized_id.task = TaskId::new("X".repeat(6000));
+                        let notice = haider_core::task_event_notice(
+                            &TaskEventPayload::TaskCompleted(oversized_id),
+                        );
+                        assert!(notice.len() <= TASK_TAIL_BYTES);
+                        assert!(notice.contains("list_tools({\"filter\":\"task_output\"}) first"));
+                    }
+                    let notice =
+                        haider_core::task_event_notice(&TaskEventPayload::TaskCompleted(event));
+                    assert!(notice.len() <= TASK_TAIL_BYTES);
+                    let clipped = notice.contains("haider_elision_v1");
+                    if clipped && durable {
+                        assert!(
+                            notice.contains("list_tools({\"filter\":\"task_output\"}) first"),
+                            "{notice}"
+                        );
+                        assert!(
+                            notice.contains("\"task_id\":\"task-complete-old-fact\""),
+                            "{notice}"
+                        );
+                    } else {
+                        assert!(
+                            !notice.contains("task_output("),
+                            "unearned paging: {notice}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn newly_clipped_complete_task_facts_replay_with_paging() {
+    use haider_protocol::task::{
+        TASK_TAIL_BYTES, TaskCompleted, TaskCompletionDelivery, TaskEventPayload, TaskTerminalState,
+    };
+    for legacy_tail in [false, true] {
+        for len in [4000, 5000] {
+            let store = MemoryStore::new();
+            let session = SessionId::new("clipped-complete-replay");
+            let previous = RunId::new("old-task-run");
+            let current = RunId::new("replay-run");
+            let output = "x".repeat(len);
+            let completed = TaskEventPayload::TaskCompleted(TaskCompleted {
+                completion_consumer: None,
+                task: haider_protocol::ids::TaskId::new("task-complete-replay"),
+                name: "metadata".repeat(40),
+                state: TaskTerminalState::Completed { exit_code: Some(0) },
+                elapsed_ms: 1000,
+                output_bytes: len as u64,
+                output_sha256: None,
+                tail: output.clone(),
+                output_digest: (!legacy_tail).then_some(output),
+                output_digest_complete: true,
+                artifact: Some(ArtifactRef::new("blake3:fake-replay-output")),
+                full_output_unavailable: false,
+                truncated: false,
+                delivery: TaskCompletionDelivery::DeliveredQueued,
+                workspace_mutation: None,
+            });
+            let mut fact = envelope(
+                &session,
+                &previous,
+                "complete-task-fact",
+                EventPayload::IdleDecayed,
+                PromptRender::Verbatim,
+            );
+            *fact.payload = completed.to_payload_value().expect("persisted task fact");
+            let request = envelope(
+                &session,
+                &current,
+                "replay-task-request",
+                EventPayload::UserMessage {
+                    text: "review the old task".into(),
+                    attachments: Vec::new(),
+                    mode: DeliveryMode::Queue,
+                },
+                PromptRender::Verbatim,
+            );
+            StoreHandle::append(&store, &mut [fact, request])
+                .await
+                .expect("journal old complete fact");
+            let messages = PromptHistoryCompiler::compile(&store, &session, None, None, &current)
+                .await
+                .expect("replay old fact");
+            let notices: Vec<_> = messages
+                .iter()
+                .flat_map(|message| &message.blocks)
+                .filter_map(|block| match block {
+                    Block::Text { text } if text.starts_with("[background task finished]") => {
+                        Some(text)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(notices.len(), 1);
+            assert_eq!(*notices[0], haider_core::task_event_notice(&completed));
+            assert!(notices[0].len() <= TASK_TAIL_BYTES);
+            assert!(notices[0].contains("haider_elision_v1"));
+            assert!(notices[0].contains("list_tools({\"filter\":\"task_output\"}) first"));
+            assert!(notices[0].contains("\"task_id\":\"task-complete-replay\""));
+        }
+    }
+}
+
+#[tokio::test]
+async fn clipped_legacy_process_envelopes_replay_with_their_capture_paging_hint() {
+    use haider_protocol::tool::ToolResultStatus;
+    let cap = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES;
+    let hint = haider_tools::capture_paging_hint("legacy-call", 99_999, 0);
+    for tool in ["process_exec", "exec"] {
+        for (label, output, exit, status, clipped) in [
+            (
+                "ascii",
+                "x".repeat(cap),
+                Some(0),
+                ToolResultStatus::Completed,
+                true,
+            ),
+            (
+                "exit",
+                "x".repeat(cap - 2),
+                Some(7),
+                ToolResultStatus::Completed,
+                true,
+            ),
+            (
+                "reason",
+                "x".repeat(cap - 2),
+                None,
+                ToolResultStatus::Failed,
+                true,
+            ),
+            (
+                "escaped",
+                "\"".repeat(cap / 2),
+                Some(0),
+                ToolResultStatus::Completed,
+                true,
+            ),
+            (
+                "existing",
+                format!("{}\n{hint}", "x".repeat(cap)),
+                Some(0),
+                ToolResultStatus::Completed,
+                true,
+            ),
+            (
+                "complete",
+                "small complete output".into(),
+                Some(0),
+                ToolResultStatus::Completed,
+                false,
+            ),
+        ] {
+            let store = MemoryStore::new();
+            let session = SessionId::new("legacy-process-session");
+            let prior = RunId::new("legacy-prior");
+            let current = RunId::new("legacy-current");
+            let raw = serde_json::json!({
+                "status": "completed", "effect_id": "effect-legacy",
+                "command_arg_digest": "blake3:args", "transcript_digest": "blake3:transcript",
+                "output_adapter": "generic", "output": output, "exit_code": exit,
+                "capture": "capture:effect-legacy",
+            })
+            .to_string();
+            let durable = BoundedResult {
+                preview: raw.clone(),
+                status,
+                reason: Some("terminal diagnosis".into()),
+                truncated: false,
+                truncation: None,
+                effects: Vec::new(),
+                data: None,
+                artifact: None,
+                images: Vec::new(),
+                cursor: None,
+                presentation: None,
+                orchestration: None,
+            };
+            let mut events = vec![
+                envelope(
+                    &session,
+                    &prior,
+                    "legacy-result",
+                    EventPayload::ToolResult {
+                        call_id: "legacy-call".into(),
+                        result: durable,
+                    },
+                    PromptRender::Verbatim,
+                ),
+                envelope(
+                    &session,
+                    &prior,
+                    "legacy-call",
+                    EventPayload::Item(ItemEvent::Completed {
+                        item_id: ItemId::new("legacy-item"),
+                        item: TurnItem::ToolCall {
+                            call_id: "legacy-call".into(),
+                            name: tool.into(),
+                            args: serde_json::json!({}),
+                            status: ToolStatus::Completed,
+                            activity: None,
+                        },
+                    }),
+                    PromptRender::Verbatim,
+                ),
+                envelope(
+                    &session,
+                    &prior,
+                    "legacy-done",
+                    EventPayload::RunState(RunState::Done),
+                    PromptRender::Omit,
+                ),
+                envelope(
+                    &session,
+                    &current,
+                    "legacy-next",
+                    EventPayload::UserMessage {
+                        text: "continue".into(),
+                        attachments: Vec::new(),
+                        mode: DeliveryMode::Queue,
+                    },
+                    PromptRender::Verbatim,
+                ),
+            ];
+            StoreHandle::append(&store, &mut events)
+                .await
+                .expect("append legacy journal");
+            let messages = PromptHistoryCompiler::compile(&store, &session, None, None, &current)
+                .await
+                .expect("replay legacy process");
+            let Block::ToolResult {
+                preview, truncated, ..
+            } = messages
+                .iter()
+                .find_map(|message| message.tool_result_for("legacy-call"))
+                .expect("legacy result")
+            else {
+                panic!("tool result")
+            };
+            assert_eq!(*truncated, clipped, "{tool} {label}");
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(preview) <= cap,
+                "{tool} {label}"
+            );
+            if clipped {
+                assert!(preview.contains("task_output("), "{tool} {label}");
+                assert!(
+                    preview.contains("cap:legacy-call"),
+                    "{tool} {label}: correct alias"
+                );
+                assert!(
+                    !preview.contains("capture:effect-legacy"),
+                    "volatile handle stays in journal"
+                );
+            } else {
+                assert_eq!(preview, &output);
+                assert!(!preview.contains("task_output("));
+            }
+            if label == "existing" {
+                assert!(preview.contains(&hint));
+            }
+            let stored = StoreHandle::read(&store, &session, 0, 64)
+                .await
+                .expect("read journal");
+            let stored = stored
+                .into_iter()
+                .filter_map(|event| {
+                    serde_json::from_value::<EventPayload>(event.payload.into()).ok()
+                })
+                .find_map(|payload| match payload {
+                    EventPayload::ToolResult { result, .. } => Some(result.preview),
+                    _ => None,
+                })
+                .expect("durable legacy envelope");
+            assert_eq!(stored, raw, "journal stays complete");
+            let replay = PromptHistoryCompiler::compile(&store, &session, None, None, &current)
+                .await
+                .expect("second replay");
+            assert_eq!(messages, replay, "deterministic replay");
+        }
+    }
+}
+
+#[test]
+fn shell_command_replay_retains_wave_compiler_diagnostics() {
+    let diagnostics = (0..80)
+        .map(|n| format!("error[E0308]: replay_{n}\n --> src/lib.rs:{n}:59\n"))
+        .collect::<String>();
+    // Each progress row is 64 bytes, so the replay buffer's 2 KiB stream
+    // boundary falls between rows rather than splitting a diagnostic.
+    let raw = format!(
+        "{}{}",
+        format!("{:<63}\n", "    Checking dependency v0.1.0").repeat(64),
+        diagnostics
+    );
+    assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+    for command in [
+        "cargo check; cargo test --lib",
+        "cargo bench",
+        "cargo nextest run",
+    ] {
+        let mut output = haider_core::UserCommandOutput::default();
+        output.push(haider_protocol::item::OutputStream::Stdout, raw.as_bytes());
+        let view = output.finish_for_command(command, true, 0, true);
+        assert!(
+            !view
+                .output_preview
+                .lines()
+                .any(|line| line.starts_with("rust:"))
+        );
+        for line in diagnostics.lines() {
+            assert!(view.output_preview.contains(line), "lost {line}");
+        }
     }
 }

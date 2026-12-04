@@ -40,14 +40,15 @@ pub(super) async fn resolve(
     let mut end = store.latest_seq(session).await?;
     while end > 0 {
         let start = end.saturating_sub(256);
-        let page = store
-            .read_for(
-                haider_platform::phase_trace::StoreReadCaller::Evidence,
-                session,
-                start,
-                256,
-            )
-            .await?;
+        let page = crate::sealed_read::read(
+            store,
+            haider_platform::phase_trace::StoreReadCaller::Evidence,
+            session,
+            start,
+            end,
+            256,
+        )
+        .await?;
         for envelope in page.into_iter().rev() {
             if envelope.seq > end || envelope.run_id.as_ref() != Some(run) {
                 continue;
@@ -247,5 +248,87 @@ mod tests {
             resolve(&store, &session, &run, &mut subject).await.is_err(),
             "never overwrite explicit claims"
         );
+    }
+
+    /// A head captured before another task appends seals the selection. The
+    /// stale-head adapter models that interleaving deterministically.
+    struct SealedHeadStore {
+        inner: MemoryStore,
+        head: u64,
+    }
+
+    #[async_trait::async_trait]
+    impl StoreHandle for SealedHeadStore {
+        async fn append(
+            &self,
+            envelopes: &mut [RawEnvelope],
+        ) -> Result<haider_core::CommittedRange, HaiderError> {
+            self.inner.append(envelopes).await
+        }
+
+        async fn read(
+            &self,
+            session_id: &SessionId,
+            since_seq: u64,
+            limit: usize,
+        ) -> Result<Vec<RawEnvelope>, HaiderError> {
+            self.inner.read(session_id, since_seq, limit).await
+        }
+
+        async fn latest_seq(&self, _session_id: &SessionId) -> Result<u64, HaiderError> {
+            Ok(self.head)
+        }
+
+        async fn branch_lineage(
+            &self,
+            session_id: &SessionId,
+            branch_id: Option<&haider_protocol::ids::BranchId>,
+        ) -> Result<Vec<haider_protocol::branch::BranchDescriptor>, HaiderError> {
+            self.inner.branch_lineage(session_id, branch_id).await
+        }
+    }
+
+    /// MUTATION CHECK: request a full 256-row page instead of the sealed
+    /// limit. Expected runtime failure: rows after the captured head are
+    /// fetched (`beyond_seal` > 0).
+    #[tokio::test]
+    async fn evidence_selection_reads_only_through_its_captured_head() {
+        let inner = MemoryStore::new();
+        let session = SessionId::new("sealed-evidence-session");
+        let run = RunId::new("sealed-evidence-run");
+        let mut events = vec![
+            fact(&session, &run, "sealed-old", signal(&run, "old")),
+            fact(&session, &run, "sealed-selected", signal(&run, "selected")),
+        ];
+        events.extend((3..=6).map(|n| {
+            fact(
+                &session,
+                &run,
+                &format!("sealed-future-{n}"),
+                signal(&run, &format!("future-{n}")),
+            )
+        }));
+        inner.append(&mut events).await.expect("journal facts");
+        let sealed = SealedHeadStore { inner, head: 2 };
+        let _ = crate::sealed_read::take_stats();
+        let mut old = request("latest_process");
+        resolve(&sealed, &session, &run, &mut old)
+            .await
+            .expect("sealed selection");
+        let stats = crate::sealed_read::take_stats();
+        assert_eq!(old.signal.as_ref().expect("signal").call_id, "selected");
+        assert_eq!((stats.rows, stats.beyond_seal), (2, 0), "{stats:?}");
+
+        let advanced = SealedHeadStore {
+            inner: sealed.inner,
+            head: 6,
+        };
+        let mut newer = request("latest_process");
+        resolve(&advanced, &session, &run, &mut newer)
+            .await
+            .expect("newer selection");
+        let stats = crate::sealed_read::take_stats();
+        assert_eq!(newer.signal.as_ref().expect("signal").call_id, "future-6");
+        assert_eq!(stats.beyond_seal, 0, "{stats:?}");
     }
 }

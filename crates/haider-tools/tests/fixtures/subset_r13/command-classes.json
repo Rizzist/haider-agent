@@ -1,0 +1,302 @@
+[
+  {
+    "command": "cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo t",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo bench",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo test --no-run",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo nextest run",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo nextest --color never --profile ci run",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo nextest --config-file nextest.toml run",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo +1.95.0 test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo --color never --config build.jobs=2 test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo -Z unstable-options test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo --manifest-path Cargo.toml test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo --target-dir target --lockfile-path Cargo.lock test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo -C . test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo test && cargo check",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo check; cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo check | cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "(cargo test)",
+    "expected": "Test"
+  },
+  {
+    "command": "false || cargo t",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo check && (cargo bench)",
+    "expected": "Test"
+  },
+  {
+    "command": "if cargo check; then cargo test; fi",
+    "expected": "Test"
+  },
+  {
+    "command": "while cargo test; do break; done",
+    "expected": "Test"
+  },
+  {
+    "command": "{ cargo test; }",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo check\ncargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo check; >out cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "env cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "env -u RUSTFLAGS cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "env -C . cargo t",
+    "expected": "Test"
+  },
+  {
+    "command": "env -S \"cargo test\"",
+    "expected": "Test"
+  },
+  {
+    "command": "env --unset=RUSTFLAGS -- cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "time cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "time -p cargo t",
+    "expected": "Test"
+  },
+  {
+    "command": "command -p cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "exec cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "timeout 30 cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "timeout -k 1 30 cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "sudo -n -u worker cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "sh -c \"cargo test\"",
+    "expected": "Test"
+  },
+  {
+    "command": "bash -lc \"cargo t\"",
+    "expected": "Test"
+  },
+  {
+    "command": "nice cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "nice -n 5 cargo t",
+    "expected": "Test"
+  },
+  {
+    "command": "/usr/bin/nice cargo bench",
+    "expected": "Test"
+  },
+  {
+    "command": "env nice cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "time nice cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "rustup run 1.95.0 cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "rustup run 1.95.0 cargo bench",
+    "expected": "Test"
+  },
+  {
+    "command": "rustup run 1.95.0 cargo nextest run",
+    "expected": "Test"
+  },
+  {
+    "command": "nohup cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "caffeinate -i cargo test",
+    "expected": "Test"
+  },
+  {
+    "command": "cargo build",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo b",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo clippy",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo fmt",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo nextest list",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo nextest --profile run list",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo nextest help run",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo --config test check",
+    "expected": "Compiler"
+  },
+  {
+    "command": "cargo --color \"\" check",
+    "expected": "Compiler"
+  },
+  {
+    "command": "echo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "command": "printf \"%s\" \"cargo test\"",
+    "expected": "Unknown"
+  },
+  {
+    "command": "cargo check # cargo test",
+    "expected": "Compiler"
+  },
+  {
+    "command": "env -u cargo echo test",
+    "expected": "Unknown"
+  },
+  {
+    "command": "command -v cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "command": "sudo -l cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "command": "time -f \"cargo test\" cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "command": "sh -c \"echo okay\" -c \"cargo test\"",
+    "expected": "Unknown"
+  },
+  {
+    "command": "cat <<'EOF'\ncargo test\nEOF",
+    "expected": "Unknown"
+  },
+  {
+    "command": "echo \"\" cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "command": "nice echo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "command": "rustup which cargo",
+    "expected": "Compiler"
+  },
+  {
+    "command": "env -S \"echo cargo test\"",
+    "expected": "Unknown"
+  },
+  {
+    "command": "cargo qa",
+    "expected": null
+  },
+  {
+    "command": "CARGO=cargo; \"$CARGO\" test",
+    "expected": null
+  },
+  {
+    "command": "printf \"%s\" \"$(cargo test)\"",
+    "expected": null
+  },
+  {
+    "command": "printf \"%s\" \"`cargo test`\"",
+    "expected": null
+  }
+]

@@ -1,0 +1,293 @@
+{
+  "kind": "Native env -S argv splitting using printf argument data; no Cargo invocation/build.",
+  "rows": [
+    {
+      "codepoint": "U+0020",
+      "command": "cargo test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo>\n<test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+0009",
+      "command": "cargo\ttest",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\ttest"
+      ],
+      "rc": 0,
+      "stdout": "<cargo>\n<test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+00A0",
+      "command": "cargo\u00a0test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u00a0test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u00a0test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+0085",
+      "command": "cargo\u0085test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u0085test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u0085test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+1680",
+      "command": "cargo\u1680test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u1680test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u1680test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2000",
+      "command": "cargo\u2000test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2000test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2000test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2001",
+      "command": "cargo\u2001test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2001test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2001test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2002",
+      "command": "cargo\u2002test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2002test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2002test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2003",
+      "command": "cargo\u2003test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2003test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2003test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2004",
+      "command": "cargo\u2004test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2004test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2004test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2005",
+      "command": "cargo\u2005test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2005test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2005test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2006",
+      "command": "cargo\u2006test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2006test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2006test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2007",
+      "command": "cargo\u2007test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2007test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2007test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2008",
+      "command": "cargo\u2008test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2008test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2008test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2009",
+      "command": "cargo\u2009test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2009test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2009test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+200A",
+      "command": "cargo\u200atest",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u200atest"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u200atest>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2028",
+      "command": "cargo\u2028test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2028test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2028test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+2029",
+      "command": "cargo\u2029test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u2029test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u2029test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+202F",
+      "command": "cargo\u202ftest",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u202ftest"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u202ftest>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+205F",
+      "command": "cargo\u205ftest",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u205ftest"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u205ftest>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+3000",
+      "command": "cargo\u3000test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u3000test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo\u3000test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+000B",
+      "command": "cargo\u000btest",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\u000btest"
+      ],
+      "rc": 0,
+      "stdout": "<cargo>\n<test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+000C",
+      "command": "cargo\ftest",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\ftest"
+      ],
+      "rc": 0,
+      "stdout": "<cargo>\n<test>\n",
+      "stderr": ""
+    },
+    {
+      "codepoint": "U+000D",
+      "command": "cargo\rtest",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\rtest"
+      ],
+      "rc": 0,
+      "stdout": "<cargo>\n<test>\n",
+      "stderr": ""
+    }
+  ]
+}

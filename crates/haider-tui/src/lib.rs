@@ -17,6 +17,7 @@ pub mod composer;
 pub mod context_meter;
 pub mod custom_commands;
 pub mod demo_store;
+pub mod display_order;
 pub mod fleet;
 pub mod format;
 pub mod graph;
@@ -50,6 +51,9 @@ pub mod theme;
 pub mod throughput;
 pub mod toolfold;
 pub mod toolview;
+pub mod usage_apply;
+pub mod usage_detail;
+pub mod usage_time;
 pub mod wordmark;
 
 /// Crate marker used by the workspace self-test.

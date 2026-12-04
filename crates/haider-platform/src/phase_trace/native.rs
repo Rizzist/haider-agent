@@ -10,7 +10,9 @@ use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
 use std::task::{Context, Poll};
 
-const MAX_RECORDS: usize = 100_000;
+// The additional turn, cache and event scopes must fit the fixed 100-turn
+// diagnostic without truncation. This remains a fixed opt-in memory bound.
+const MAX_RECORDS: usize = 160_000;
 static DIRECTORY: OnceLock<Option<PathBuf>> = OnceLock::new();
 static RECORDS: Mutex<Records> = Mutex::new(Records {
     rows: Vec::new(),

@@ -1,0 +1,43 @@
+   Compiling astra-r3-real v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r3/synthetic)
+    Finished `test` profile [unoptimized] target(s) in 0.36s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r3/wave-target/debug/deps/astra_r3_real-e111cf57f9c1030d)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (34332293) panicked at src/lib.rs:24:5:
+REAL_REPAIR_MARKER run1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r3/wave-target/debug/deps/astra_r3_real-e111cf57f9c1030d)
+
+running 1 test
+test second ... FAILED
+
+failures:
+
+---- second stdout ----
+
+thread 'second' (34332326) panicked at src/lib.rs:24:5:
+REAL_REPAIR_MARKER run2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    second
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

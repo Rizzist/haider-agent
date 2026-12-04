@@ -109,7 +109,7 @@
             "type": "integer"
           },
           "mode": {
-            "description": "Regex sources: at most 1024 UTF-8 bytes.",
+            "description": "Regex: max 1024 UTF-8 bytes.",
             "enum": [
               "literal",
               "simple",
@@ -118,7 +118,7 @@
             "type": "string"
           },
           "multiline": {
-            "description": "Make ^/$ match physical line boundaries.",
+            "description": "Let ^/$ match line boundaries.",
             "type": "boolean"
           },
           "path": {
@@ -200,7 +200,7 @@
     },
     {
       "name": "process_exec",
-      "description": "Run a shell command; foreground: 60 s / 1 MiB. Use background for durable work, task_output/task_kill to manage it. Call list_tools for teardown details.",
+      "description": "Run a shell command; 60 s / 1 MiB observation, then task_id. task_output/task_kill manage it; timeout_ms sets a hard wall. list_tools has teardown details.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -221,6 +221,11 @@
             "description": "Optional in-scope SSH profile target; remote output is untrusted and background mode is unavailable",
             "pattern": "^[a-z0-9._-]{1,32}$",
             "type": "string"
+          },
+          "timeout_ms": {
+            "maximum": 86400000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -246,7 +251,7 @@
     },
     {
       "name": "todo_write",
-      "description": "Replace the whole plan; keep stable ids and one processing item. dep blocks until its id completes; [] clears the plan.",
+      "description": "Replace the plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.",
       "input_schema": {
         "properties": {
           "items": {
@@ -406,7 +411,7 @@
             "type": "integer"
           },
           "mode": {
-            "description": "Regex sources: at most 1024 UTF-8 bytes.",
+            "description": "Regex: max 1024 UTF-8 bytes.",
             "enum": [
               "literal",
               "simple",
@@ -415,7 +420,7 @@
             "type": "string"
           },
           "multiline": {
-            "description": "Make ^/$ match physical line boundaries.",
+            "description": "Let ^/$ match line boundaries.",
             "type": "boolean"
           },
           "path": {
@@ -497,7 +502,7 @@
     },
     {
       "name": "process_exec",
-      "description": "Run a shell command; foreground: 60 s / 1 MiB. Use background for durable work, task_output/task_kill to manage it. Call list_tools for teardown details.",
+      "description": "Run a shell command; 60 s / 1 MiB observation, then task_id. task_output/task_kill manage it; timeout_ms sets a hard wall. list_tools has teardown details.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -518,6 +523,11 @@
             "description": "Optional in-scope SSH profile target; remote output is untrusted and background mode is unavailable",
             "pattern": "^[a-z0-9._-]{1,32}$",
             "type": "string"
+          },
+          "timeout_ms": {
+            "maximum": 86400000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -684,7 +694,7 @@
             "type": "integer"
           },
           "mode": {
-            "description": "Regex sources: at most 1024 UTF-8 bytes.",
+            "description": "Regex: max 1024 UTF-8 bytes.",
             "enum": [
               "literal",
               "simple",
@@ -693,7 +703,7 @@
             "type": "string"
           },
           "multiline": {
-            "description": "Make ^/$ match physical line boundaries.",
+            "description": "Let ^/$ match line boundaries.",
             "type": "boolean"
           },
           "path": {

@@ -417,6 +417,9 @@ pub const FEATURE_HOOKS_V1: &str = "hooks_v1";
 pub const FEATURE_HOOKS_SERVER_V1: &str = "hooks_server_v1";
 /// Daemon implements owned direct-child messaging for tools and chip composers.
 pub const FEATURE_AGENT_MESSAGE_V1: &str = "agent_message_v1";
+/// Exact durable direct-child lookup, including children awaiting spawn publication.
+pub const FEATURE_AGENT_RESOLVE_V1: &str = "agent_resolve_v1";
+
 /// Daemon implements receipt-backed cancellation of an owned direct child.
 /// The child remains visible and reaches a durable terminal run state.
 pub const FEATURE_AGENT_CANCEL_V1: &str = "agent_cancel_v1";
@@ -496,6 +499,9 @@ pub const FEATURE_TRANSCRIPTION_V1: &str = "transcription_v1";
 /// per-account OAuth meters (normalized 0–1 utilization) plus journal-derived
 /// local counters. Never carries secret material.
 pub const FEATURE_USAGE_REPORT_V1: &str = "usage_report_v1";
+/// Daemon supports the human-only, nonblocking deferred approval flow for a
+/// provider-issued usage reset credit.
+pub const FEATURE_USAGE_RESET_APPLY_V1: &str = "usage_reset_apply_v1";
 /// Daemon serves device-local append-only usage history by UTC day and a
 /// bounded, absence-preserving daily-total range.
 pub const FEATURE_USAGE_HISTORY_V1: &str = "usage_history_v1";
@@ -1631,6 +1637,19 @@ pub fn normalize_model_selector(selector: &str) -> String {
 }
 
 impl ProviderSummaryWire {
+    /// Whether fetched rows and their limits belong to one credential account.
+    #[must_use]
+    pub fn catalog_is_account_scoped(&self) -> bool {
+        self.catalog == ProviderCatalogKindWire::Authenticated
+            || (self.catalog == ProviderCatalogKindWire::Custom && !self.auth_methods.is_empty())
+            // Injecting the turn transport does not discard authenticated
+            // discovery's explicit account ownership.
+            || (self.catalog == ProviderCatalogKindWire::Adapter
+                && self.catalog_scope.as_ref().is_some_and(|scope| {
+                    scope.account_alias.is_some() || scope.account_incarnation.is_some()
+                }))
+    }
+
     /// Permanent names come from an unscoped public catalog or offline
     /// configuration. A custom profile or account-owned inventory may use
     /// a public provider namespace without inheriting that meaning.
@@ -2607,8 +2626,18 @@ pub struct SessionReadResult {
     /// independent of the requested envelope range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_context_footprint: Option<ContextFootprint>,
+    /// Bounded durable task projection at `head_seq`. Absence means an older
+    /// daemon, for which clients must retain journal replay semantics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_tasks: Option<Vec<SessionReadTaskWire>>,
     #[serde(default)]
     pub envelopes: Vec<RawEnvelope>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionReadTaskWire {
+    pub task_id: haider_protocol::ids::TaskId,
+    pub name: String,
 }
 
 /// Stable coarse state used by non-interactive observation clients.
@@ -2847,7 +2876,7 @@ pub struct SessionObserveDigest {
     pub pending_menus: Vec<ObserveMenuWire>,
     #[serde(default)]
     pub subagents: Vec<ObserveSubagentWire>,
-    /// Live supervised tasks (at most TASK_CONCURRENCY_CAP), sampled on this read.
+    /// Live supervised tasks, bounded by daemon admission and sampled on this read.
     /// This transient state is not journaled or fed into model context. Absent
     /// on older daemons and metadata-only reads; an empty list means none live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4319,6 +4348,14 @@ pub enum RequestBody {
         /// Digest of the complete source/name/description/proposal review.
         accepted_proposal_digest: Option<String>,
     },
+    /// Point lookup of a committed direct-child delegation. A present manifest
+    /// may precede the parent's AgentSpawned fact; observers must wait for that
+    /// fact within their existing observation bound. No fleet truncation applies.
+    #[serde(rename = "agent.resolve")]
+    AgentResolve {
+        session_id: SessionId,
+        agent: AgentId,
+    },
     /// Message one direct child of the named parent session. The daemon
     /// chooses current-round STEER versus an immediate fresh child turn.
     #[serde(rename = "agent.message")]
@@ -4872,6 +4909,14 @@ pub enum RequestBody {
     /// and parameterless in v1.
     #[serde(rename = "usage.report")]
     UsageReport,
+    /// Parks a sensitive reset-credit operation for an explicit human
+    /// decision. The response is immediate and never applies the reset.
+    #[serde(rename = "usage.reset_apply")]
+    UsageResetApply {
+        command_id: CommandId,
+        session_id: SessionId,
+        account: haider_protocol::ids::CredentialAlias,
+    },
     /// Reads one device-local UTC day. `YYYY-MM-DD` validation is performed
     /// by the store; a missing day is a successful `day: null` response.
     #[serde(rename = "usage.history_day")]
@@ -5224,11 +5269,13 @@ impl RequestBody {
                 close_session: true,
                 ..
             } => Some(FEATURE_SESSION_CLOSE_V1),
+            Self::AgentResolve { .. } => Some(FEATURE_AGENT_RESOLVE_V1),
             Self::TurnRetract { .. } => Some(FEATURE_TURN_RETRACT_V1),
             Self::HeadlessRunStart { spec, .. } if spec.agent_spawn.is_some() => {
                 Some(FEATURE_AGENT_CLI_V1)
             }
             Self::ProviderModelsProbe { .. } => Some(FEATURE_PROVIDER_MODELS_PROBE_V1),
+            Self::UsageResetApply { .. } => Some(FEATURE_USAGE_RESET_APPLY_V1),
             Self::PeerInject { .. } | Self::PeerNotifyWhenIdle { .. } => {
                 Some(FEATURE_PEER_AGENT_INJECTION_V1)
             }
@@ -5608,6 +5655,11 @@ pub enum ResponseBody {
     },
     #[serde(rename = "agent.message")]
     AgentMessage { receipt: AgentMessageReceipt },
+    /// None means absent or owned by another parent; Some includes pending spawn.
+    #[serde(rename = "agent.resolve")]
+    AgentResolve {
+        manifest: Option<haider_protocol::agent::AgentManifest>,
+    },
     /// Result of `agent.cancel_all`.
     #[serde(rename = "agent.cancel_all")]
     AgentCancelAll {
@@ -6015,6 +6067,13 @@ pub enum ResponseBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         availability: Option<SnapshotAvailabilityWire>,
     },
+    #[serde(rename = "usage.reset_apply")]
+    UsageResetApply {
+        result: haider_protocol::usage::UsageResetApplyResultV1,
+        menu_id: haider_protocol::ids::MenuId,
+        request_seq: u64,
+        worker_generation: u64,
+    },
     #[serde(rename = "usage.history_day")]
     UsageHistoryDay {
         date: String,
@@ -6111,6 +6170,8 @@ pub enum ResponseBody {
         worker_generation: u64,
         state: haider_protocol::state::RunState,
         head_seq: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        first_seq: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal_seq: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

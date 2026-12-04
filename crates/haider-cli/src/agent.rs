@@ -15,7 +15,7 @@ use haider_protocol::ids::{AgentId, SessionId};
 use haider_protocol::item::{ItemEvent, TurnItem};
 use haider_protocol::session::SessionInteractionModeV1;
 use haider_protocol::state::RunState;
-use haider_rpc::{AttachMode, CommandId, RequestBody, ResponseBody, SeqRange};
+use haider_rpc::{CommandId, RequestBody, ResponseBody, SeqRange};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
@@ -243,8 +243,8 @@ impl Connection {
         let mut events = client
             .take_events()
             .ok_or_else(|| Failure::protocol("event receiver unavailable"))?;
-        // Attach grants control only. Consume its replay continuously, keeping
-        // memory bounded; public results use independently paged session.read.
+        // Control attach starts at the committed head. Drain raced suffix
+        // events; public results use independently paged session.read.
         let drain = tokio::spawn(async move { while events.recv().await.is_some() {} });
         Ok(Self {
             client,
@@ -272,7 +272,16 @@ impl Connection {
         request: RequestBody,
         deadline: Instant,
     ) -> Result<ResponseBody, Failure> {
-        let response = tokio::time::timeout_at(deadline, self.client.request(request))
+        self.wait_response(self.client.request(request), deadline)
+            .await
+    }
+
+    async fn wait_response(
+        &self,
+        response: impl std::future::Future<Output = Result<ResponseBody, haider_client::ClientError>>,
+        deadline: Instant,
+    ) -> Result<ResponseBody, Failure> {
+        let response = tokio::time::timeout_at(deadline, response)
             .await
             .map_err(|_| Failure::timeout(Value::Null))?
             .map_err(|error| match error {
@@ -296,13 +305,8 @@ impl Connection {
 
     async fn control(&self, session_id: &SessionId, deadline: Instant) -> Result<u64, Failure> {
         match self
-            .request(
-                RequestBody::SessionAttach {
-                    session_id: session_id.clone(),
-                    after_seq: 0,
-                    mode: AttachMode::Control,
-                    sealed_replay: true,
-                },
+            .wait_response(
+                self.client.attach_control_at_head(session_id.clone()),
                 deadline,
             )
             .await?
@@ -800,8 +804,58 @@ async fn pause(deadline: Instant, result: Value) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Keep child ownership and journal observation on the same wait path. The
+/// durable lookup is only needed until the parent's spawn fact becomes visible.
+trait ChildObserver {
+    async fn read(
+        &self,
+        session: &SessionId,
+        cursor: u64,
+        deadline: Instant,
+    ) -> Result<haider_rpc::SessionReadResult, Failure>;
+    async fn child_registered(
+        &self,
+        parent: &SessionId,
+        agent: &AgentId,
+        deadline: Instant,
+    ) -> Result<bool, Failure>;
+}
+
+impl ChildObserver for Connection {
+    async fn read(
+        &self,
+        session: &SessionId,
+        cursor: u64,
+        deadline: Instant,
+    ) -> Result<haider_rpc::SessionReadResult, Failure> {
+        Connection::read(self, session, cursor, deadline).await
+    }
+
+    async fn child_registered(
+        &self,
+        parent: &SessionId,
+        agent: &AgentId,
+        deadline: Instant,
+    ) -> Result<bool, Failure> {
+        self.require(haider_rpc::FEATURE_AGENT_RESOLVE_V1)?;
+        match self
+            .request(
+                RequestBody::AgentResolve {
+                    session_id: parent.clone(),
+                    agent: agent.clone(),
+                },
+                deadline,
+            )
+            .await?
+        {
+            ResponseBody::AgentResolve { manifest } => Ok(manifest.is_some()),
+            _ => Err(Failure::protocol("agent.resolve response mismatch")),
+        }
+    }
+}
+
 async fn wait(
-    connection: &Connection,
+    connection: &impl ChildObserver,
     options: &Options,
     deadline: Instant,
 ) -> Result<(Value, u8), Failure> {
@@ -810,6 +864,7 @@ async fn wait(
     let mut parent_cursor = 0;
     let mut child_cursor = 0;
     let mut child_session_id = None;
+    let mut spawn_pending = false;
     let mut child_run_id = None;
     let mut original_run_id = None;
     let mut background_handle = false;
@@ -854,11 +909,26 @@ async fn wait(
             continue;
         }
         let Some(child_session) = child_session_id.as_ref() else {
-            return Err(Failure::new(
-                "not_found",
-                "agent is not a direct child of this session",
-                70,
-            ));
+            if !spawn_pending {
+                spawn_pending = connection
+                    .child_registered(&session_id, &agent_id, deadline)
+                    .await?;
+            }
+            if !spawn_pending {
+                return Err(Failure::new(
+                    "not_found",
+                    "agent is not a direct child of this session",
+                    70,
+                ));
+            }
+            // Delegation commits before the actor publishes AgentSpawned. Keep
+            // the original deadline and cursor while that fact is pending.
+            pause(
+                deadline,
+                json!({"session_id":session_id,"agent_id":agent_id}),
+            )
+            .await?;
+            continue;
         };
         let page = connection
             .read(child_session, child_cursor, deadline)

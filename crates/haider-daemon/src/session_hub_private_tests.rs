@@ -1033,6 +1033,7 @@ async fn delete_during_an_active_turn_waits_for_the_actor_fence() {
         .commands
         .send(ActorCommand::AcquireWorkerLease {
             lease_id: WorkerLeaseId("delete-barrier-lease".into()),
+            settings_save_live: Arc::new(AtomicBool::new(true)),
             cancellation_wake: None,
             completed: lease_completed,
         })
@@ -2843,6 +2844,376 @@ async fn session_create_resolves_provider_and_model_inside_admission() {
     store.close().await.expect("store close");
 }
 
+/// A provider-wide failed inventory must be retried through the account named
+/// by session creation. This pins the `haider run --account <live-alias>`
+/// path: admission may not silently substitute the provider default.
+#[tokio::test]
+async fn session_create_refreshes_unavailable_inventory_with_explicit_account() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let live_alias = haider_protocol::ids::CredentialAlias::new("live-openai");
+    let descriptor = haider_protocol::credential::CredentialDescriptor {
+        incarnation: 0,
+        credential_digest: None,
+
+        alias: live_alias.clone(),
+        provider: "openai-oauth".into(),
+        base_url: None,
+        auth_method: haider_protocol::credential::AuthMethod::OAuth,
+        identity: "live@example.invalid".into(),
+        status: haider_protocol::credential::CredentialStatus::Ok,
+        active: false,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    let mut unavailable = provider_summary("openai-oauth");
+    unavailable.inventory = haider_rpc::ModelInventoryWire::Unavailable {
+        reason: "dead default returned 403".into(),
+    };
+    unavailable.availability = haider_rpc::ProviderAvailabilityWire::Unavailable;
+    unavailable.availability_reason = Some("dead default returned 403".into());
+    let (commands, mut actor_mailbox) = mpsc::channel(2);
+    hub.install_accounts(crate::accounts::AccountsFacade {
+        login: Some(commands),
+        oauth: None,
+        snapshot: Arc::new(Mutex::new(vec![descriptor.clone()])),
+        management: crate::accounts::ManagementSnapshot::new(
+            0,
+            vec![descriptor],
+            vec![unavailable],
+        ),
+        vault_supported: true,
+        discovery_disabled: false,
+        device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(false),
+        sources: Arc::new(std::sync::Mutex::new(Vec::new())),
+        vault: Some(Arc::new(haider_accounts::MemoryVault::default())),
+    })
+    .expect("accounts install");
+    hub.install_creatable_providers(std::collections::BTreeSet::from(
+        ["openai-oauth".to_owned()],
+    ))
+    .expect("creatable providers");
+    let sink = Arc::new(CapturingFrameSink::default());
+    let connection = hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection");
+    let request = connection.request(
+        RequestId::new("explicit-account-create"),
+        RequestBody::SessionCreateWithPermissionOverrides {
+            expected_catalog_key: None,
+            command_id: haider_rpc::CommandId::new("explicit-account-create-command"),
+            cwd: std::env::current_dir()
+                .expect("cwd")
+                .to_string_lossy()
+                .into_owned(),
+            provider: "openai-oauth".into(),
+            model: "gpt-live".into(),
+            max_tokens: 4_096,
+            permission_overrides: None,
+            workspace_allocation: None,
+            cache_policy: None,
+            interaction_mode: haider_protocol::session::SessionInteractionModeV1::Autonomous,
+            ssh_scope: None,
+            account_alias: Some(live_alias.clone()),
+            resolve_provider: false,
+            resolve_model: false,
+            effort: None,
+            fast: None,
+        },
+    );
+    tokio::pin!(request);
+    let command = tokio::select! {
+        command = actor_mailbox.recv() => command.expect("model refresh command"),
+        result = &mut request => panic!("session admission completed before refresh: {result:?}"),
+    };
+    let crate::accounts::AccountCommand::RefreshProviderModels {
+        provider,
+        account_alias,
+        completed,
+    } = command
+    else {
+        panic!("unexpected account command");
+    };
+    assert_eq!(provider, "openai-oauth");
+    assert_eq!(account_alias.as_ref(), Some(&live_alias));
+    let crate::accounts::ProviderModelsRefreshCompletion::Internal(sender) = completed else {
+        panic!("session admission must use an internal completion");
+    };
+    let mut refreshed = provider_summary("openai-oauth");
+    refreshed.models = vec!["gpt-live".into()];
+    refreshed.default_model = Some("gpt-live".into());
+    refreshed.inventory = haider_rpc::ModelInventoryWire::Fetched { fetched_at_ms: 1 };
+    refreshed.availability = haider_rpc::ProviderAvailabilityWire::Available;
+    sender
+        .lock()
+        .expect("completion lock")
+        .take()
+        .expect("completion sender")
+        .send(Ok(refreshed))
+        .expect("refresh completion");
+    request.await.expect("session create completes");
+
+    assert!(sink.0.lock().expect("frames").iter().any(|frame| matches!(
+        frame,
+        WireFrame::Response {
+            request_id,
+            body: ResponseBody::SessionCreate { metadata, .. },
+        } if request_id.as_str() == "explicit-account-create"
+            && metadata.account_alias.as_deref() == Some("live-openai")
+    )));
+    connection.close().await.expect("connection close");
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("store close");
+}
+
+/// Refresh uses the explicit account from the speculative session snapshot,
+/// then retries with fresh coordinates if a concurrent writer moves it.
+#[tokio::test]
+async fn explicit_account_inventory_refresh_retries_after_concurrent_session_update() {
+    for (variant, moved_provider, requested_provider, stale_error) in [
+        ("unchanged", "fake", None, false),
+        ("account", "fake", None, false),
+        ("provider", "other", None, false),
+        ("explicit-provider", "other", Some("fake"), false),
+        ("account", "fake", None, true),
+        ("provider", "other", None, true),
+        ("explicit-provider", "other", Some("fake"), true),
+    ] {
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let session_id = SessionId::new(format!("inventory-race-{variant}"));
+        hub.create_internal_session(create_command(&session_id, variant))
+            .await
+            .expect("create");
+        let rebind = |suffix: &str, provider: &str, account: &str| {
+            haider_store::SessionProviderRebindCommand {
+                command_id: format!("inventory-{suffix}"),
+                request_digest: format!("inventory-digest-{suffix}"),
+                request_json: format!(r#"{{"fixture":"{suffix}"}}"#),
+                session_id: session_id.clone(),
+                worker_generation: store.worker_generation(),
+                provider: provider.into(),
+                base_url: None,
+                account: Some(account.into()),
+                max_tokens: 4096,
+                max_tokens_source:
+                    haider_protocol::output_budget::SessionOutputBudgetSourceV1::Derived,
+                clamped: None,
+                active_output_budget: None,
+                event_id: EventId::new(format!("inventory-{suffix}")),
+                device_id: DeviceId::new("inventory-race-device"),
+            }
+        };
+        hub.rebind_session_provider(rebind("initial", "fake", "old-pin"))
+            .await
+            .expect("initial account pin");
+        let descriptor =
+            |alias: &str, provider: &str| haider_protocol::credential::CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias: haider_protocol::ids::CredentialAlias::new(alias),
+                provider: provider.into(),
+                base_url: None,
+                auth_method: haider_protocol::credential::AuthMethod::ApiKey,
+                identity: "synthetic fixture".into(),
+                status: haider_protocol::credential::CredentialStatus::Ok,
+                active: false,
+                label: None,
+                account_identity: None,
+                created_at_ms: None,
+            };
+        let descriptors = vec![
+            descriptor("old-pin", "fake"),
+            descriptor("new-pin", moved_provider),
+        ];
+        let unavailable = |provider: &str| {
+            let mut summary = provider_summary(provider);
+            summary.inventory = haider_rpc::ModelInventoryWire::Unavailable {
+                reason: "synthetic default failed".into(),
+            };
+            summary.availability = haider_rpc::ProviderAvailabilityWire::Unavailable;
+            summary
+        };
+        let (commands, mut mailbox) = mpsc::channel(2);
+        hub.install_accounts(crate::accounts::AccountsFacade {
+            login: Some(commands),
+            oauth: None,
+            snapshot: Arc::new(Mutex::new(descriptors.clone())),
+            management: crate::accounts::ManagementSnapshot::new(
+                1,
+                descriptors,
+                vec![unavailable("fake"), unavailable("other")],
+            ),
+            vault_supported: false,
+            discovery_disabled: true,
+            device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
+            sources: Arc::new(Mutex::new(Vec::new())),
+            vault: None,
+        })
+        .expect("accounts");
+        hub.install_creatable_providers(std::collections::BTreeSet::from([
+            "fake".into(),
+            "other".into(),
+        ]))
+        .expect("providers");
+        let sink = Arc::new(CapturingFrameSink::default());
+        let connection = hub
+            .open_connection(
+                std::collections::BTreeSet::from([
+                    haider_rpc::Capability::View,
+                    haider_rpc::Capability::Control,
+                ]),
+                sink.clone(),
+                crate::accounts::ConnectionTransport::LocalSameUid,
+            )
+            .expect("connection");
+        connection
+            .request(
+                RequestId::new("inventory-attach"),
+                RequestBody::SessionAttach {
+                    session_id: session_id.clone(),
+                    after_seq: 0,
+                    mode: haider_rpc::AttachMode::Control,
+                    sealed_replay: false,
+                },
+            )
+            .await
+            .expect("attach");
+        let request = connection.request(
+            RequestId::new("inventory-select"),
+            RequestBody::SessionSelectModel {
+                expected_catalog_key: None,
+                command_id: haider_rpc::CommandId::new("inventory-select-command"),
+                session_id: session_id.clone(),
+                worker_generation: store.worker_generation(),
+                provider: requested_provider.map(str::to_owned),
+                model: "selected-model".into(),
+                confirm_new_epoch: true,
+                max_tokens: None,
+            },
+        );
+        tokio::pin!(request);
+        let attempts = if variant == "unchanged" { 1 } else { 2 };
+        for attempt in 0..attempts {
+            let command = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                tokio::select! {
+                    command = mailbox.recv() => command.expect("refresh command"),
+                    result = &mut request => panic!("selection completed before fresh account inventory: {variant}/{attempt}: {result:?}"),
+                }
+            })
+            .await
+            .expect("refresh requested");
+            let crate::accounts::AccountCommand::RefreshProviderModels {
+                provider,
+                account_alias,
+                completed,
+            } = command
+            else {
+                panic!("unexpected account command");
+            };
+            let expected_provider = if attempt == 0 || requested_provider.is_some() {
+                "fake"
+            } else {
+                moved_provider
+            };
+            let expected_alias = if attempt == 0 {
+                Some("old-pin")
+            } else if requested_provider.is_some() {
+                None // An alias from the new provider must never leak to the old one.
+            } else {
+                Some("new-pin")
+            };
+            assert_eq!(provider, expected_provider, "{variant}/{attempt}");
+            assert_eq!(
+                account_alias.as_ref().map(|alias| alias.as_str()),
+                expected_alias,
+                "{variant}/{attempt}: catalog must use the explicit account"
+            );
+            if attempt == 0 && variant != "unchanged" {
+                // This is the same fence used by the RPC writer. Network I/O
+                // must leave it available, and the selection must notice the
+                // account change even when the provider/model stay identical.
+                let fence = tokio::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    hub.lock_workflow_selection(&session_id),
+                )
+                .await
+                .expect("concurrent update is not blocked by network I/O");
+                hub.rebind_session_provider(rebind("concurrent", moved_provider, "new-pin"))
+                    .await
+                    .expect("concurrent session update");
+                drop(fence);
+            }
+            let mut refreshed = provider_summary(&provider);
+            refreshed.models = vec!["selected-model".into()];
+            refreshed.inventory = haider_rpc::ModelInventoryWire::Static;
+            refreshed.availability = haider_rpc::ProviderAvailabilityWire::Available;
+            let crate::accounts::ProviderModelsRefreshCompletion::Internal(sender) = completed
+            else {
+                panic!("internal completion required");
+            };
+            let result = if stale_error && attempt == 0 {
+                Err(crate::accounts::ProviderModelsRefreshFailure {
+                    code: "synthetic-stale-account".into(),
+                    message: "old account fetch failed after a concurrent update".into(),
+                    retryable: false,
+                    data: None,
+                })
+            } else {
+                Ok(refreshed)
+            };
+            sender
+                .lock()
+                .expect("completion")
+                .take()
+                .expect("sender")
+                .send(result)
+                .expect("refresh result");
+        }
+        request.await.expect("selection");
+        assert!(
+            sink.0.lock().expect("frames").iter().any(|frame| matches!(
+                frame,
+                WireFrame::Response { request_id, body: ResponseBody::SessionSelectModel { .. } }
+                    if request_id.as_str() == "inventory-select"
+            )),
+            "selection succeeds with the fresh catalog: {variant}"
+        );
+        let metadata = hub
+            .session_metadata(&session_id)
+            .await
+            .expect("metadata")
+            .expect("typed");
+        assert_eq!(
+            metadata.provider,
+            requested_provider.unwrap_or(moved_provider)
+        );
+        assert_eq!(metadata.model, "selected-model");
+        assert_eq!(
+            metadata.account_alias.as_deref(),
+            match variant {
+                "unchanged" => Some("old-pin"),
+                "explicit-provider" => None,
+                _ => Some("new-pin"),
+            }
+        );
+        connection.close().await.expect("connection close");
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+}
+
 #[tokio::test]
 async fn account_switch_preflight_does_not_pin_archived_or_child_sessions() {
     let root = tempfile::tempdir().expect("profile");
@@ -4137,6 +4508,1451 @@ async fn missing_snapshot_subsystems_publish_reasoned_unavailability() {
     store.close().await.expect("store closes");
 }
 
+/// The sensitive reset RPC commits a non-blocking human decision point and
+/// returns immediately. Merely requesting it must never reach the provider.
+#[tokio::test]
+async fn usage_reset_rpc_returns_pending_and_parks_a_nonblocking_approval() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let session = SessionId::new("usage-reset-rpc");
+    hub.create_internal_session(create_command(&session, "usage-reset-rpc"))
+        .await
+        .expect("session created");
+    let account = haider_protocol::ids::CredentialAlias::new("reset-capable");
+    let snapshot = Arc::new(std::sync::Mutex::new(vec![
+        haider_protocol::credential::CredentialDescriptor {
+            credential_digest: None,
+            alias: account.clone(),
+            provider: haider_provider::OPENAI_OAUTH_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: haider_protocol::credential::AuthMethod::OAuth,
+            identity: "redacted@example.invalid".into(),
+            status: haider_protocol::credential::CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: Some(haider_protocol::credential::AccountIdentity {
+                subject_hash: Some("synthetic-principal".into()),
+                email: Some("synthetic@example.test".into()),
+                display_name: None,
+                account_id: Some("synthetic-account".into()),
+                plan: None,
+                issuer: None,
+                captured_at: 1,
+                verified: false,
+            }),
+            incarnation: 1,
+            created_at_ms: None,
+        },
+    ]));
+    hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+        snapshot,
+        None,
+        Arc::new(crate::usage_report::ReqwestUsageMeterHttp::new()),
+    )))
+    .expect("usage service installs");
+    let sink = Arc::new(CapturingFrameSink::default());
+    let connection = hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection opens");
+    let head = store.latest_seq(&session).await.expect("session head");
+    connection
+        .request(
+            haider_rpc::RequestId::new("usage-reset-attach"),
+            haider_rpc::RequestBody::SessionAttach {
+                session_id: session.clone(),
+                after_seq: head,
+                mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            },
+        )
+        .await
+        .expect("control attachment opens");
+    sink.0.lock().expect("frames").clear();
+
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        connection.request(
+            haider_rpc::RequestId::new("usage-reset-request"),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new("usage-reset-command"),
+                session_id: session.clone(),
+                account: account.clone(),
+            },
+        ),
+    )
+    .await
+    .expect("request returns without awaiting a decision")
+    .expect("request routes");
+
+    let frames = sink.0.lock().expect("frames").clone();
+    let (approval_id, menu_id, request_seq, worker_generation) = frames
+        .iter()
+        .find_map(|frame| match frame {
+            WireFrame::Response {
+                request_id,
+                body:
+                    haider_rpc::ResponseBody::UsageResetApply {
+                        result,
+                        menu_id,
+                        request_seq,
+                        worker_generation,
+                    },
+            } if request_id.as_str() == "usage-reset-request"
+                && result.status
+                    == haider_protocol::usage::UsageResetApplyStatusV1::ApprovalPending =>
+            {
+                Some((
+                    result.approval_id.clone(),
+                    menu_id.clone(),
+                    *request_seq,
+                    *worker_generation,
+                ))
+            }
+            _ => None,
+        })
+        .expect("typed pending response");
+    let opened = store
+        .read(&session, request_seq.saturating_sub(1), 1)
+        .await
+        .expect("read parked menu")
+        .pop()
+        .expect("menu event");
+    let EventPayload::MenuOpened(menu) = opened.payload.decode_event().expect("decode menu") else {
+        panic!("request coordinate must identify MenuOpened");
+    };
+    assert_eq!(menu.id, menu_id);
+    assert!(!menu.blocking, "deferred approval cannot stop the run");
+    assert!(matches!(
+        menu.kind,
+        MenuKind::DeferredApproval {
+            approval_id: seen,
+            effect: EffectClass::UsageResetApply,
+            account: Some(seen_account),
+            ..
+        } if seen == approval_id && seen_account == account
+    ));
+    assert!(
+        store
+            .read(&session, 0, 32)
+            .await
+            .expect("read approval journal")
+            .iter()
+            .all(|event| !matches!(
+                event.payload.decode_event(),
+                Ok(EventPayload::Effect(
+                    EffectPhase::Dispatched { .. } | EffectPhase::Outcome { .. }
+                ))
+            )),
+        "request alone cannot dispatch or spend a credit"
+    );
+
+    connection
+        .menu_answer(
+            Some(haider_rpc::RequestId::new("usage-reset-deny")),
+            haider_rpc::CommandId::new("usage-reset-deny-command"),
+            session.clone(),
+            menu_id,
+            request_seq,
+            worker_generation,
+            "deny".into(),
+            0,
+            None,
+        )
+        .await
+        .expect("deny commits");
+    let events = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let events = store
+                .read(&session, 0, 64)
+                .await
+                .expect("read denied approval");
+            if events.iter().any(|event| {
+                matches!(
+                    event.payload.decode_event(),
+                    Ok(EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { ref kind, ref data },
+                        ..
+                    })) if kind == haider_protocol::usage::USAGE_RESET_APPLY_RESULT_EXTENSION
+                        && data["status"] == "denied"
+                )
+            }) {
+                break events;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("denial publishes a typed result without blocking the answer");
+    assert!(events.iter().any(|event| matches!(
+        event.payload.decode_event(),
+        Ok(EventPayload::Effect(EffectPhase::Authorized {
+            verdict: AuthorizationVerdict::Deny { .. },
+            ..
+        }))
+    )));
+    assert!(
+        events.iter().any(|event| matches!(
+            event.payload.decode_event(),
+            Ok(EventPayload::Item(ItemEvent::Completed {
+                item: TurnItem::Extension { ref kind, ref data },
+                ..
+            })) if kind == haider_protocol::usage::USAGE_RESET_APPLY_RESULT_EXTENSION
+                && data["status"] == "denied"
+        )),
+        "denial publishes the typed notification"
+    );
+    assert!(
+        events.iter().all(|event| !matches!(
+            event.payload.decode_event(),
+            Ok(EventPayload::Effect(EffectPhase::Dispatched { .. }))
+        )),
+        "denial cannot dispatch or spend a credit"
+    );
+
+    let head_after_denial = store.latest_seq(&session).await.expect("denied head");
+    sink.0.lock().expect("frames").clear();
+    connection
+        .request(
+            haider_rpc::RequestId::new("usage-reset-replay"),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new("usage-reset-command"),
+                session_id: session.clone(),
+                account: account.clone(),
+            },
+        )
+        .await
+        .expect("same command replays the original approval");
+    assert_eq!(
+        store.latest_seq(&session).await.expect("replay head"),
+        head_after_denial,
+        "an idempotent request cannot open a second menu"
+    );
+    assert!(sink.0.lock().expect("frames").iter().any(|frame| matches!(
+        frame,
+        WireFrame::Response {
+            request_id,
+            body: haider_rpc::ResponseBody::UsageResetApply { result, .. },
+        } if request_id.as_str() == "usage-reset-replay"
+            && result.approval_id == approval_id
+    )));
+
+    drop(connection);
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
+}
+
+#[tokio::test]
+async fn usage_reset_direct_rpc_obeys_read_only_deny_before_opening_menu() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let session = SessionId::new("usage-reset-read-only");
+    let mut create = create_command(&session, "usage-reset-read-only");
+    create.permission_overrides = Some(haider_protocol::session::SessionPermissionOverridesV1 {
+        read_only: true,
+        ..Default::default()
+    });
+    hub.create_internal_session(create)
+        .await
+        .expect("session created");
+    let account = haider_protocol::ids::CredentialAlias::new("reset-capable");
+    let snapshot = Arc::new(Mutex::new(vec![reset_test_descriptor(account.clone())]));
+    hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+        snapshot,
+        None,
+        Arc::new(crate::usage_report::ReqwestUsageMeterHttp::new()),
+    )))
+    .expect("usage service installs");
+    let sink = Arc::new(CapturingFrameSink::default());
+    let connection = hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection opens");
+    let head = store.latest_seq(&session).await.expect("head");
+    connection
+        .request(
+            haider_rpc::RequestId::new("deny-attach"),
+            haider_rpc::RequestBody::SessionAttach {
+                session_id: session.clone(),
+                after_seq: head,
+                mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            },
+        )
+        .await
+        .expect("attached");
+    connection
+        .request(
+            haider_rpc::RequestId::new("deny-reset"),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new("deny-command"),
+                session_id: session.clone(),
+                account,
+            },
+        )
+        .await
+        .expect("request answered");
+    assert!(sink.0.lock().expect("frames").iter().any(|frame| matches!(
+        frame,
+        WireFrame::Response {
+            request_id,
+            body: haider_rpc::ResponseBody::Error { code, .. },
+        } if request_id.as_str() == "deny-reset" && code == haider_rpc::ERROR_CODE_PERMISSION_DENIED
+    )));
+    assert_eq!(store.latest_seq(&session).await.expect("head"), head);
+    drop(connection);
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
+}
+
+/// LAW: the direct RPC applies the lockdown capability ceiling (the same
+/// shared policy check as the agent tool) before any approval menu opens.
+///
+/// MUTATION CHECK: disable the RPC's `policy_denial_reason` check; the RPC
+/// then parks a `DeferredApproval` menu for a lockdown provider and the
+/// journal head advances.
+#[tokio::test]
+async fn usage_reset_direct_rpc_obeys_lockdown_before_opening_menu() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let session = SessionId::new("usage-reset-lockdown");
+    hub.create_internal_session(create_command(&session, "usage-reset-lockdown"))
+        .await
+        .expect("session created");
+    let mut locked = provider_summary("fake");
+    locked.trust = haider_rpc::ProviderTrustWire::Lockdown;
+    hub.install_accounts(crate::accounts::AccountsFacade {
+        login: None,
+        oauth: None,
+        snapshot: Arc::new(Mutex::new(Vec::new())),
+        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), vec![locked]),
+        vault_supported: false,
+        discovery_disabled: true,
+        device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
+        sources: Arc::new(Mutex::new(Vec::new())),
+        vault: None,
+    })
+    .expect("install lockdown provider trust");
+    assert!(
+        hub.provider_lockdown_policy_detail("fake")
+            .expect("provider policy")
+            .is_lockdown()
+    );
+    let account = haider_protocol::ids::CredentialAlias::new("reset-capable");
+    let snapshot = Arc::new(Mutex::new(vec![reset_test_descriptor(account.clone())]));
+    hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+        snapshot,
+        None,
+        Arc::new(crate::usage_report::ReqwestUsageMeterHttp::new()),
+    )))
+    .expect("usage service installs");
+    let sink = Arc::new(CapturingFrameSink::default());
+    let connection = hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection opens");
+    let head = store.latest_seq(&session).await.expect("head");
+    connection
+        .request(
+            haider_rpc::RequestId::new("lockdown-attach"),
+            haider_rpc::RequestBody::SessionAttach {
+                session_id: session.clone(),
+                after_seq: head,
+                mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            },
+        )
+        .await
+        .expect("attached");
+    connection
+        .request(
+            haider_rpc::RequestId::new("lockdown-reset"),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new("lockdown-command"),
+                session_id: session.clone(),
+                account,
+            },
+        )
+        .await
+        .expect("request answered");
+    assert!(sink.0.lock().expect("frames").iter().any(|frame| matches!(
+        frame,
+        WireFrame::Response {
+            request_id,
+            body: haider_rpc::ResponseBody::Error { code, message, .. },
+        } if request_id.as_str() == "lockdown-reset"
+            && code == haider_rpc::ERROR_CODE_PERMISSION_DENIED
+            && message.contains("lockdown cannot be lifted by user approval")
+    )));
+    assert_eq!(store.latest_seq(&session).await.expect("head"), head);
+    let events = store.read(&session, 0, 128).await.expect("journal");
+    assert!(!events.iter().any(|event| matches!(
+        event.payload.decode_event(),
+        Ok(EventPayload::MenuOpened(_))
+    )));
+    drop(connection);
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
+}
+
+struct ResetTestTokens;
+
+fn reset_test_descriptor(
+    account: haider_protocol::ids::CredentialAlias,
+) -> haider_protocol::credential::CredentialDescriptor {
+    haider_protocol::credential::CredentialDescriptor {
+        credential_digest: None,
+        alias: account,
+        provider: haider_provider::OPENAI_OAUTH_PROVIDER_NAME.into(),
+        base_url: None,
+        auth_method: haider_protocol::credential::AuthMethod::OAuth,
+        identity: "fake@example.invalid".into(),
+        status: haider_protocol::credential::CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: Some(haider_protocol::credential::AccountIdentity {
+            subject_hash: Some("synthetic-principal".into()),
+            email: None,
+            display_name: None,
+            account_id: Some("synthetic-account".into()),
+            plan: None,
+            issuer: None,
+            captured_at: 1,
+            verified: false,
+        }),
+        incarnation: 1,
+        created_at_ms: None,
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::usage_report::MeterTokenSource for ResetTestTokens {
+    async fn bearer(
+        &self,
+        _descriptor: &haider_protocol::credential::CredentialDescriptor,
+    ) -> Result<haider_accounts::SecretHandle, haider_provider::MeterUnavailable> {
+        let vault = haider_accounts::MemoryVault::default();
+        let alias = haider_protocol::ids::CredentialAlias::new("fake-reset-token");
+        vault.put(&alias, b"fake-token").expect("mint fake token");
+        vault
+            .resolve(&alias)
+            .map_err(|_| haider_provider::MeterUnavailable::new("fake_token_unavailable"))
+    }
+}
+
+#[derive(Default)]
+struct SlowResetHttp {
+    started: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    posts: AtomicUsize,
+    request_ids: Mutex<Vec<String>>,
+    account_headers: Mutex<Vec<Option<String>>>,
+    fail: AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl crate::usage_report::UsageMeterHttp for SlowResetHttp {
+    async fn get(
+        &self,
+        _url: &str,
+        _bearer: &haider_accounts::SecretHandle,
+        _extra_headers: &[(&'static str, &'static str)],
+        _chatgpt_account_id: Option<&str>,
+    ) -> Result<crate::usage_report::UsageMeterHttpResponse, haider_provider::MeterUnavailable>
+    {
+        panic!("reset test must not fetch a meter");
+    }
+
+    async fn post_json(
+        &self,
+        url: &str,
+        _bearer: &haider_accounts::SecretHandle,
+        _extra_headers: &[(&'static str, &'static str)],
+        chatgpt_account_id: Option<&str>,
+        body: &serde_json::Value,
+    ) -> Result<crate::usage_report::UsageMeterHttpResponse, haider_provider::MeterUnavailable>
+    {
+        assert_eq!(url, haider_provider::OPENAI_OAUTH_RESET_CONSUME_URL);
+        self.account_headers
+            .lock()
+            .expect("account headers")
+            .push(chatgpt_account_id.map(str::to_owned));
+        self.request_ids.lock().expect("request ids").push(
+            body["redeem_request_id"]
+                .as_str()
+                .expect("idempotency key")
+                .to_owned(),
+        );
+        self.posts.fetch_add(1, Ordering::SeqCst);
+        self.started.notify_one();
+        self.release.notified().await;
+        let failed = self.fail.load(Ordering::SeqCst);
+        Ok(crate::usage_report::UsageMeterHttpResponse {
+            status: if failed { 500 } else { 200 },
+            body: if failed {
+                b"provider failure".to_vec()
+            } else {
+                br#"{"code":"reset","windows_reset":1}"#.to_vec()
+            },
+            retry_after: None,
+        })
+    }
+}
+
+/// MUTATION CHECK: awaiting the fake POST in `menu_answer` times out before
+/// the correlated response and blocks the replay request on that connection.
+#[tokio::test]
+async fn usage_reset_answer_replies_while_post_waits_and_crash_never_retries() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let session = SessionId::new("slow-usage-reset");
+    hub.create_internal_session(create_command(&session, "slow-usage-reset"))
+        .await
+        .expect("session created");
+    let account = haider_protocol::ids::CredentialAlias::new("reset-capable");
+    let snapshot = Arc::new(Mutex::new(vec![reset_test_descriptor(account.clone())]));
+    let http = Arc::new(SlowResetHttp::default());
+    hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+        snapshot,
+        Some(Arc::new(ResetTestTokens)),
+        http.clone(),
+    )))
+    .expect("usage service installs");
+    let sink = Arc::new(CapturingFrameSink::default());
+    let connection = hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection opens");
+    let head = store.latest_seq(&session).await.expect("head");
+    connection
+        .request(
+            haider_rpc::RequestId::new("slow-attach"),
+            haider_rpc::RequestBody::SessionAttach {
+                session_id: session.clone(),
+                after_seq: head,
+                mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            },
+        )
+        .await
+        .expect("attached");
+    connection
+        .request(
+            haider_rpc::RequestId::new("slow-open"),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new("slow-command"),
+                session_id: session.clone(),
+                account: account.clone(),
+            },
+        )
+        .await
+        .expect("approval opened");
+    let (approval_id, menu_id, request_seq, generation) = sink
+        .0
+        .lock()
+        .expect("frames")
+        .iter()
+        .find_map(|frame| match frame {
+            WireFrame::Response {
+                request_id,
+                body:
+                    haider_rpc::ResponseBody::UsageResetApply {
+                        result,
+                        menu_id,
+                        request_seq,
+                        worker_generation,
+                    },
+            } if request_id.as_str() == "slow-open" => Some((
+                result.approval_id.clone(),
+                menu_id.clone(),
+                *request_seq,
+                *worker_generation,
+            )),
+            _ => None,
+        })
+        .expect("pending response");
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        connection.menu_answer(
+            Some(haider_rpc::RequestId::new("slow-approve")),
+            haider_rpc::CommandId::new("slow-answer"),
+            session.clone(),
+            menu_id.clone(),
+            request_seq,
+            generation,
+            "approve".into(),
+            1,
+            None,
+        ),
+    )
+    .await
+    .expect("answer must not await provider")
+    .expect("answer committed");
+    tokio::time::timeout(Duration::from_secs(3), http.started.notified())
+        .await
+        .expect("fake POST started");
+    assert!(sink.0.lock().expect("frames").iter().any(|frame| matches!(
+        frame,
+        WireFrame::Response {
+            request_id,
+            body: haider_rpc::ResponseBody::MenuAnswer { .. },
+        } if request_id.as_str() == "slow-approve"
+    )));
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        connection.request(
+            haider_rpc::RequestId::new("slow-replay"),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new("slow-command"),
+                session_id: session.clone(),
+                account: account.clone(),
+            },
+        ),
+    )
+    .await
+    .expect("same connection remains responsive")
+    .expect("replay request answered");
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        connection.menu_answer(
+            Some(haider_rpc::RequestId::new("duplicate-approve")),
+            haider_rpc::CommandId::new("duplicate-answer"),
+            session.clone(),
+            menu_id,
+            request_seq,
+            generation,
+            "approve".into(),
+            1,
+            None,
+        ),
+    )
+    .await
+    .expect("duplicate answer is responsive")
+    .expect("duplicate gets typed refusal");
+    assert!(sink.0.lock().expect("frames").iter().any(|frame| matches!(
+        frame,
+        WireFrame::Response {
+            request_id,
+            body: haider_rpc::ResponseBody::Error { .. },
+        } if request_id.as_str() == "duplicate-approve"
+    )));
+    assert_eq!(http.posts.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        http.request_ids.lock().expect("ids").as_slice(),
+        std::slice::from_ref(&approval_id)
+    );
+
+    // Simulate a process dying while the provider request is in flight. The
+    // durable claim has already committed; no terminal outcome can be known.
+    let task = hub
+        .inner
+        .usage_reset_tasks
+        .lock()
+        .expect("tasks")
+        .pop()
+        .expect("reset task");
+    task.abort();
+    let _ = task.await;
+    let events = store.read(&session, 0, 128).await.expect("journal");
+    assert!(events.iter().any(|event| matches!(
+        event.payload.decode_event(),
+        Ok(EventPayload::Effect(EffectPhase::Dispatched { .. }))
+    )));
+    assert!(!events.iter().any(|event| matches!(
+        event.payload.decode_event(),
+        Ok(EventPayload::Effect(EffectPhase::Outcome { .. }))
+    )));
+    drop(connection);
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
+    let reopened = SqliteStoreHandle::open(root.path())
+        .await
+        .expect("reopen journal");
+    assert!(reopened.worker_generation() > generation);
+    let restarted_hub =
+        SessionHub::new(reopened.clone(), SessionHubConfig::default()).expect("restart hub");
+    let replay_snapshot = Arc::new(Mutex::new(vec![reset_test_descriptor(account.clone())]));
+    restarted_hub
+        .install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+            replay_snapshot,
+            Some(Arc::new(ResetTestTokens)),
+            http.clone(),
+        )))
+        .expect("restart service");
+    let replay_sink = Arc::new(CapturingFrameSink::default());
+    let replay_connection = restarted_hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            replay_sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("restart connection");
+    let head_before_replay = reopened.latest_seq(&session).await.expect("restart head");
+    replay_connection
+        .request(
+            haider_rpc::RequestId::new("after-crash-attach"),
+            haider_rpc::RequestBody::SessionAttach {
+                session_id: session.clone(),
+                after_seq: head_before_replay,
+                mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            },
+        )
+        .await
+        .expect("restart control attachment");
+    replay_connection
+        .request(
+            haider_rpc::RequestId::new("after-crash-replay"),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new("slow-command"),
+                session_id: session.clone(),
+                account: account.clone(),
+            },
+        )
+        .await
+        .expect("durable replay");
+    assert_eq!(
+        reopened
+            .latest_seq(&session)
+            .await
+            .expect("head after replay"),
+        head_before_replay,
+        "restart must not create another approval or dispatch"
+    );
+    assert!(
+        replay_sink
+            .0
+            .lock()
+            .expect("frames")
+            .iter()
+            .any(|frame| matches!(
+                frame,
+                WireFrame::Response {
+                    request_id,
+                    body: haider_rpc::ResponseBody::UsageResetApply { result, .. },
+                } if request_id.as_str() == "after-crash-replay"
+                    && result.approval_id == approval_id
+            ))
+    );
+    assert_eq!(
+        http.posts.load(Ordering::SeqCst),
+        1,
+        "restart cannot retry a POST"
+    );
+    let status = crate::usage_reset::unresolved_status(
+        &approval_id,
+        &account,
+        &crate::usage_reset::UnresolvedApproval {
+            answer: Some("approve".into()),
+            answer_generation: Some(generation),
+            dispatched_generation: Some(generation),
+        },
+        reopened.worker_generation(),
+    );
+    assert_eq!(
+        status.reason.as_deref(),
+        Some("provider_outcome_unconfirmed")
+    );
+    drop(replay_connection);
+    restarted_hub.shutdown().await.expect("restarted hub stops");
+    reopened.close().await.expect("reopened store closes");
+}
+
+#[tokio::test]
+async fn usage_reset_finishes_durably_when_post_completes_during_graceful_drain() {
+    for failed in [false, true] {
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let session = SessionId::new("graceful-usage-reset");
+        hub.create_internal_session(create_command(&session, "graceful-usage-reset"))
+            .await
+            .expect("session created");
+        let account = haider_protocol::ids::CredentialAlias::new("reset-capable");
+        let http = Arc::new(SlowResetHttp::default());
+        http.fail.store(failed, Ordering::SeqCst);
+        hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+            Arc::new(Mutex::new(vec![reset_test_descriptor(account.clone())])),
+            Some(Arc::new(ResetTestTokens)),
+            http.clone(),
+        )))
+        .expect("usage service installs");
+        let sink = Arc::new(CapturingFrameSink::default());
+        let connection = hub
+            .open_connection(
+                std::collections::BTreeSet::from([
+                    haider_rpc::Capability::Control,
+                    haider_rpc::Capability::View,
+                ]),
+                sink.clone(),
+                crate::accounts::ConnectionTransport::LocalSameUid,
+            )
+            .expect("connection opens");
+        let head = store.latest_seq(&session).await.expect("head");
+        connection
+            .request(
+                haider_rpc::RequestId::new("grace-attach"),
+                haider_rpc::RequestBody::SessionAttach {
+                    session_id: session.clone(),
+                    after_seq: head,
+                    mode: haider_rpc::AttachMode::Control,
+                    sealed_replay: false,
+                },
+            )
+            .await
+            .expect("attached");
+        connection
+            .request(
+                haider_rpc::RequestId::new("grace-open"),
+                haider_rpc::RequestBody::UsageResetApply {
+                    command_id: haider_rpc::CommandId::new("grace-command"),
+                    session_id: session.clone(),
+                    account,
+                },
+            )
+            .await
+            .expect("approval opened");
+        let (menu_id, request_seq, generation) = sink
+            .0
+            .lock()
+            .expect("frames")
+            .iter()
+            .find_map(|frame| match frame {
+                WireFrame::Response {
+                    request_id,
+                    body:
+                        haider_rpc::ResponseBody::UsageResetApply {
+                            menu_id,
+                            request_seq,
+                            worker_generation,
+                            ..
+                        },
+                } if request_id.as_str() == "grace-open" => {
+                    Some((menu_id.clone(), *request_seq, *worker_generation))
+                }
+                _ => None,
+            })
+            .expect("pending response");
+        connection
+            .menu_answer(
+                Some(haider_rpc::RequestId::new("grace-approve")),
+                haider_rpc::CommandId::new("grace-answer"),
+                session.clone(),
+                menu_id,
+                request_seq,
+                generation,
+                "approve".into(),
+                1,
+                None,
+            )
+            .await
+            .expect("approved");
+        tokio::time::timeout(Duration::from_secs(3), http.started.notified())
+            .await
+            .expect("fake POST started");
+        drop(connection);
+        let closing_hub = hub.clone();
+        let shutdown = tokio::spawn(async move { closing_hub.shutdown().await });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !hub.inner.draining.load(Ordering::Acquire) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("drain began");
+        http.release.notify_one();
+        tokio::time::timeout(Duration::from_secs(5), shutdown)
+            .await
+            .expect("shutdown finished")
+            .expect("shutdown joined")
+            .expect("hub shut down");
+        store.close().await.expect("store closes");
+        let reopened = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+        let events = reopened.read(&session, 0, 128).await.expect("journal");
+        assert!(events.iter().any(|event| matches!(
+            event.payload.decode_event(),
+            Ok(EventPayload::Effect(EffectPhase::Outcome { outcome, .. }))
+                if if failed {
+                    matches!(outcome, EffectOutcome::Failed { .. })
+                } else {
+                    outcome == EffectOutcome::Ok
+                }
+        )));
+        assert!(events.iter().any(|event| matches!(
+            event.payload.decode_event(),
+            Ok(EventPayload::Item(ItemEvent::Completed {
+                item: TurnItem::Extension { ref kind, ref data },
+                ..
+            })) if kind == haider_protocol::usage::USAGE_RESET_APPLY_RESULT_EXTENSION
+                && data["status"] == (if failed { "failed" } else { "applied" })
+                && data["reason"] != "provider_outcome_unconfirmed"
+        )));
+        assert_eq!(http.posts.load(Ordering::SeqCst), 1);
+        reopened.close().await.expect("reopened store closes");
+    }
+}
+
+/// Opens one parked reset approval and returns its menu coordinates.
+async fn open_reset_approval(
+    connection: &HubConnection,
+    sink: &CapturingFrameSink,
+    session: &SessionId,
+    account: &haider_protocol::ids::CredentialAlias,
+    command: &str,
+) -> (MenuId, u64, u64) {
+    let request_id = format!("{command}-open");
+    connection
+        .request(
+            haider_rpc::RequestId::new(request_id.clone()),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new(command),
+                session_id: session.clone(),
+                account: account.clone(),
+            },
+        )
+        .await
+        .expect("approval opened");
+    sink.0
+        .lock()
+        .expect("frames")
+        .iter()
+        .find_map(|frame| match frame {
+            WireFrame::Response {
+                request_id: seen,
+                body:
+                    haider_rpc::ResponseBody::UsageResetApply {
+                        menu_id,
+                        request_seq,
+                        worker_generation,
+                        ..
+                    },
+            } if seen.as_str() == request_id => {
+                Some((menu_id.clone(), *request_seq, *worker_generation))
+            }
+            _ => None,
+        })
+        .expect("pending response")
+}
+
+/// LAW (credit safety): the card's default answer — option 0, which Enter
+/// or a `1` selects — is `deny` and never reaches the provider; only the
+/// explicit `approve` key consumes, exactly once.
+///
+/// MUTATION CHECK: put `approve` back at option 0 (the default answer then
+/// consumes), or approve on a keyless/positional answer.
+#[tokio::test]
+async fn usage_reset_default_card_answer_never_consumes_and_explicit_approve_consumes_once() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let session = SessionId::new("default-answer-usage-reset");
+    hub.create_internal_session(create_command(&session, "default-answer-usage-reset"))
+        .await
+        .expect("session created");
+    let account = haider_protocol::ids::CredentialAlias::new("reset-capable");
+    let http = Arc::new(SlowResetHttp::default());
+    // The accounts-ux user/workspace coordinate form: the consume header must
+    // still carry only the raw workspace id.
+    let mut descriptor = reset_test_descriptor(account.clone());
+    descriptor
+        .account_identity
+        .as_mut()
+        .expect("identity")
+        .account_id = Some("user:4:u-01;workspace:17:synthetic-account".into());
+    hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+        Arc::new(Mutex::new(vec![descriptor])),
+        Some(Arc::new(ResetTestTokens)),
+        http.clone(),
+    )))
+    .expect("usage service installs");
+    let sink = Arc::new(CapturingFrameSink::default());
+    let connection = hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection opens");
+    let head = store.latest_seq(&session).await.expect("head");
+    connection
+        .request(
+            haider_rpc::RequestId::new("default-attach"),
+            haider_rpc::RequestBody::SessionAttach {
+                session_id: session.clone(),
+                after_seq: head,
+                mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            },
+        )
+        .await
+        .expect("attached");
+
+    // The card's default answer: option 0 with the key the TUI sends for it.
+    let (menu_id, request_seq, generation) =
+        open_reset_approval(&connection, &sink, &session, &account, "default-command").await;
+    let menu = store
+        .read(&session, 0, 64)
+        .await
+        .expect("journal")
+        .into_iter()
+        .find_map(|event| match event.payload.decode_event() {
+            Ok(EventPayload::MenuOpened(menu)) if menu.id == menu_id => Some(menu),
+            _ => None,
+        })
+        .expect("approval menu");
+    let default_key = menu.options[0].key.clone();
+    assert_eq!(default_key, crate::usage_reset::DENY_OPTION_KEY);
+    connection
+        .menu_answer(
+            Some(haider_rpc::RequestId::new("default-answer")),
+            haider_rpc::CommandId::new("default-answer-command"),
+            session.clone(),
+            menu_id,
+            request_seq,
+            generation,
+            default_key,
+            0,
+            None,
+        )
+        .await
+        .expect("default answer commits");
+    let denied = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let events = store.read(&session, 0, 128).await.expect("journal");
+            if events.iter().any(|event| {
+                matches!(
+                    event.payload.decode_event(),
+                    Ok(EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { ref kind, ref data },
+                        ..
+                    })) if kind == haider_protocol::usage::USAGE_RESET_APPLY_RESULT_EXTENSION
+                        && data["status"] == "denied"
+                )
+            }) {
+                break true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("default answer settles as denied");
+    assert!(denied);
+    assert_eq!(
+        http.posts.load(Ordering::SeqCst),
+        0,
+        "default answer never consumes"
+    );
+
+    // Explicit approve (option key `approve`, index 1) consumes exactly once.
+    let (menu_id, request_seq, generation) =
+        open_reset_approval(&connection, &sink, &session, &account, "approve-command").await;
+    connection
+        .menu_answer(
+            Some(haider_rpc::RequestId::new("approve-answer")),
+            haider_rpc::CommandId::new("approve-answer-command"),
+            session.clone(),
+            menu_id,
+            request_seq,
+            generation,
+            crate::usage_reset::APPROVE_OPTION_KEY.into(),
+            1,
+            None,
+        )
+        .await
+        .expect("approve commits");
+    tokio::time::timeout(Duration::from_secs(3), http.started.notified())
+        .await
+        .expect("explicit approve reaches the provider");
+    http.release.notify_one();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let events = store.read(&session, 0, 256).await.expect("journal");
+            if events.iter().any(|event| {
+                matches!(
+                    event.payload.decode_event(),
+                    Ok(EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { ref kind, ref data },
+                        ..
+                    })) if kind == haider_protocol::usage::USAGE_RESET_APPLY_RESULT_EXTENSION
+                        && data["status"] == "applied"
+                )
+            }) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("explicit approve applies");
+    assert_eq!(http.posts.load(Ordering::SeqCst), 1, "exactly one consume");
+    assert_eq!(
+        *http.account_headers.lock().expect("account headers"),
+        vec![Some("synthetic-account".to_owned())],
+        "the consume header carries the raw workspace id, never the coordinate"
+    );
+    drop(connection);
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
+}
+
+/// Swapping the descriptor under the same display alias after the menu opens
+/// must fail at the hub answer boundary, before any provider task is queued.
+#[tokio::test]
+async fn usage_reset_answer_rejects_descriptor_swap_under_the_same_alias() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let session = SessionId::new("reset-descriptor-swap");
+    hub.create_internal_session(create_command(&session, "reset-descriptor-swap"))
+        .await
+        .expect("session created");
+    let account = haider_protocol::ids::CredentialAlias::new("reset-capable");
+    let descriptors = Arc::new(Mutex::new(vec![reset_test_descriptor(account.clone())]));
+    let http = Arc::new(SlowResetHttp::default());
+    hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+        descriptors.clone(),
+        Some(Arc::new(ResetTestTokens)),
+        http.clone(),
+    )))
+    .expect("usage service installs");
+    let sink = Arc::new(CapturingFrameSink::default());
+    let connection = hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection opens");
+    let head = store.latest_seq(&session).await.expect("head");
+    connection
+        .request(
+            haider_rpc::RequestId::new("swap-attach"),
+            haider_rpc::RequestBody::SessionAttach {
+                session_id: session.clone(),
+                after_seq: head,
+                mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            },
+        )
+        .await
+        .expect("attached");
+    let (menu_id, request_seq, generation) =
+        open_reset_approval(&connection, &sink, &session, &account, "swap-command").await;
+    {
+        let mut rows = descriptors.lock().expect("descriptors");
+        rows[0].incarnation += 1;
+        rows[0]
+            .account_identity
+            .as_mut()
+            .expect("identity")
+            .account_id = Some("different-workspace".into());
+    }
+    connection
+        .menu_answer(
+            Some(haider_rpc::RequestId::new("swap-answer")),
+            haider_rpc::CommandId::new("swap-answer-command"),
+            session.clone(),
+            menu_id,
+            request_seq,
+            generation,
+            crate::usage_reset::APPROVE_OPTION_KEY.into(),
+            1,
+            None,
+        )
+        .await
+        .expect("answer resolves to a typed failure");
+    let events = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let events = store.read(&session, 0, 128).await.expect("journal");
+            if events.iter().any(|event| {
+                matches!(
+                    event.payload.decode_event(),
+                    Ok(EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { ref kind, ref data },
+                        ..
+                    })) if kind == haider_protocol::usage::USAGE_RESET_APPLY_RESULT_EXTENSION
+                        && data["reason"] == crate::usage_reset::ACCOUNT_CHANGED_REASON
+                )
+            }) {
+                break events;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("account change settles");
+    assert!(events.iter().all(|event| !matches!(
+        event.payload.decode_event(),
+        Ok(EventPayload::Effect(EffectPhase::Dispatched { .. }))
+    )));
+    assert_eq!(http.posts.load(Ordering::SeqCst), 0);
+
+    // A service disappearing after a second card was opened is a subsystem
+    // failure, not evidence that its bound account changed.
+    let (menu_id, request_seq, generation) = open_reset_approval(
+        &connection,
+        &sink,
+        &session,
+        &account,
+        "service-missing-command",
+    )
+    .await;
+    *hub.inner.usage_report.lock().expect("usage service lock") = None;
+    connection
+        .menu_answer(
+            Some(haider_rpc::RequestId::new("service-missing-answer")),
+            haider_rpc::CommandId::new("service-missing-answer-command"),
+            session.clone(),
+            menu_id,
+            request_seq,
+            generation,
+            crate::usage_reset::APPROVE_OPTION_KEY.into(),
+            1,
+            None,
+        )
+        .await
+        .expect("missing service resolves to a typed failure");
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let events = store.read(&session, 0, 256).await.expect("journal");
+            if events.iter().any(|event| {
+                matches!(
+                    event.payload.decode_event(),
+                    Ok(EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { ref kind, ref data },
+                        ..
+                    })) if kind == haider_protocol::usage::USAGE_RESET_APPLY_RESULT_EXTENSION
+                        && data["reason"] == "usage_subsystem_unavailable"
+                )
+            }) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("missing service settles with its own reason");
+    assert_eq!(http.posts.load(Ordering::SeqCst), 0);
+    drop(connection);
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
+}
+
+/// Raises the drain fence synchronously when the reset authorization batch
+/// (answer + `Authorized` + `Dispatched`) persists, i.e. after the durable
+/// dispatch claim and before the provider task can be registered.
+struct ResetDispatchFence {
+    hub: std::sync::OnceLock<SessionHub>,
+    fence_at: std::sync::atomic::AtomicU64,
+}
+
+impl SessionHubObserver for ResetDispatchFence {
+    fn observe(&self, observation: HubObservation) {
+        let HubObservation::Persisted { through_seq, .. } = observation else {
+            return;
+        };
+        let fence_at = self.fence_at.load(Ordering::SeqCst);
+        if fence_at == 0 || through_seq < fence_at {
+            return;
+        }
+        self.fence_at.store(0, Ordering::SeqCst);
+        if let Some(hub) = self.hub.get() {
+            hub.inner.draining.store(true, Ordering::Release);
+        }
+    }
+}
+
+/// LAW: a durable `Dispatched` claim whose provider task lost the drain
+/// registration fence records the exact terminal fact (provider not called)
+/// instead of staying `provider_outcome_unconfirmed` forever.
+///
+/// MUTATION CHECK: return the drain error without recording the terminal
+/// result; the journal keeps `Dispatched` with no outcome and the assertions
+/// on the failed outcome/result fail.
+#[tokio::test]
+async fn usage_reset_claim_fenced_by_drain_records_provider_not_called() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let observer = Arc::new(ResetDispatchFence {
+        hub: std::sync::OnceLock::new(),
+        fence_at: std::sync::atomic::AtomicU64::new(0),
+    });
+    let hub =
+        SessionHub::with_observer(store.clone(), SessionHubConfig::default(), observer.clone())
+            .expect("hub");
+    let _ = observer.hub.set(hub.clone());
+    let session = SessionId::new("fenced-usage-reset");
+    hub.create_internal_session(create_command(&session, "fenced-usage-reset"))
+        .await
+        .expect("session created");
+    let account = haider_protocol::ids::CredentialAlias::new("reset-capable");
+    let http = Arc::new(SlowResetHttp::default());
+    hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+        Arc::new(Mutex::new(vec![reset_test_descriptor(account.clone())])),
+        Some(Arc::new(ResetTestTokens)),
+        http.clone(),
+    )))
+    .expect("usage service installs");
+    let sink = Arc::new(CapturingFrameSink::default());
+    let connection = hub
+        .open_connection(
+            std::collections::BTreeSet::from([
+                haider_rpc::Capability::Control,
+                haider_rpc::Capability::View,
+            ]),
+            sink.clone(),
+            crate::accounts::ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection opens");
+    let head = store.latest_seq(&session).await.expect("head");
+    connection
+        .request(
+            haider_rpc::RequestId::new("fence-attach"),
+            haider_rpc::RequestBody::SessionAttach {
+                session_id: session.clone(),
+                after_seq: head,
+                mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            },
+        )
+        .await
+        .expect("attached");
+    connection
+        .request(
+            haider_rpc::RequestId::new("fence-open"),
+            haider_rpc::RequestBody::UsageResetApply {
+                command_id: haider_rpc::CommandId::new("fence-command"),
+                session_id: session.clone(),
+                account,
+            },
+        )
+        .await
+        .expect("approval opened");
+    let (menu_id, request_seq, generation) = sink
+        .0
+        .lock()
+        .expect("frames")
+        .iter()
+        .find_map(|frame| match frame {
+            WireFrame::Response {
+                request_id,
+                body:
+                    haider_rpc::ResponseBody::UsageResetApply {
+                        menu_id,
+                        request_seq,
+                        worker_generation,
+                        ..
+                    },
+            } if request_id.as_str() == "fence-open" => {
+                Some((menu_id.clone(), *request_seq, *worker_generation))
+            }
+            _ => None,
+        })
+        .expect("pending response");
+    let answer_head = store.latest_seq(&session).await.expect("head");
+    // Answer at +1, authorization batch (`Authorized`, `Dispatched`) at +2..+3.
+    observer.fence_at.store(answer_head + 3, Ordering::SeqCst);
+    connection
+        .menu_answer(
+            Some(haider_rpc::RequestId::new("fence-approve")),
+            haider_rpc::CommandId::new("fence-answer"),
+            session.clone(),
+            menu_id,
+            request_seq,
+            generation,
+            "approve".into(),
+            1,
+            None,
+        )
+        .await
+        .expect("answer replied");
+    assert!(
+        hub.inner.draining.load(Ordering::Acquire),
+        "fence was raised after the dispatch claim persisted"
+    );
+    assert!(sink.0.lock().expect("frames").iter().any(|frame| matches!(
+        frame,
+        WireFrame::Response {
+            request_id,
+            body: haider_rpc::ResponseBody::Error { code, .. },
+        } if request_id.as_str() == "fence-approve" && code == "usage_reset_dispatch_failed"
+    )));
+    assert!(
+        hub.inner
+            .usage_reset_tasks
+            .lock()
+            .expect("tasks")
+            .is_empty()
+    );
+    assert_eq!(http.posts.load(Ordering::SeqCst), 0);
+    drop(connection);
+    hub.inner.draining.store(false, Ordering::Release);
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
+
+    let reopened = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+    let events = reopened.read(&session, 0, 128).await.expect("journal");
+    assert!(events.iter().any(|event| matches!(
+        event.payload.decode_event(),
+        Ok(EventPayload::Effect(EffectPhase::Dispatched { .. }))
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event.payload.decode_event(),
+        Ok(EventPayload::Effect(EffectPhase::Outcome {
+            outcome: EffectOutcome::Failed { ref error },
+            ..
+        })) if error == crate::usage_reset::DRAIN_FENCED_REASON
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event.payload.decode_event(),
+        Ok(EventPayload::Item(ItemEvent::Completed {
+            item: TurnItem::Extension { ref kind, ref data },
+            ..
+        })) if kind == haider_protocol::usage::USAGE_RESET_APPLY_RESULT_EXTENSION
+            && data["status"] == "failed"
+            && data["reason"] == crate::usage_reset::DRAIN_FENCED_REASON
+    )));
+    assert_eq!(http.posts.load(Ordering::SeqCst), 0);
+    reopened.close().await.expect("reopened store closes");
+}
+
 /// An available empty history read is successful absence, not subsystem
 /// unavailability. Store errors take the correlated error path in the router
 /// and therefore cannot be flattened into this response shape.
@@ -4584,6 +6400,7 @@ async fn metafork_rejects_range_beyond_copied_lineage() {
         }],
     };
 
+    let _ = crate::sealed_read::take_stats();
     let error = connection
         .canonical_metafork_proposal(
             &source,
@@ -4601,6 +6418,16 @@ async fn metafork_rejects_range_beyond_copied_lineage() {
             if error.code == haider_protocol::error::ErrorCode::InvalidArgument
                 && error.message.contains("contained")
     ));
+
+    // The historical fork node is before the terminal fact already in the
+    // journal. Review must reject the overrun without decoding that later
+    // fact, even though a full page would include it.
+    let stats = crate::sealed_read::take_stats();
+    assert_eq!(
+        stats.rows as u64, fork_seq,
+        "historical fork seal: {stats:?}"
+    );
+    assert_eq!(stats.beyond_seal, 0, "historical fork seal: {stats:?}");
 
     connection.close().await.expect("connection closes");
     hub.shutdown().await.expect("hub stops");
@@ -5919,12 +7746,14 @@ async fn provider_models_refresh_requires_control_and_hands_off_correlation() {
     let command = actor_mailbox.recv().await.expect("owned actor job");
     let crate::accounts::AccountCommand::RefreshProviderModels {
         provider,
+        account_alias,
         completed,
     } = command
     else {
         panic!("unexpected actor command");
     };
     assert_eq!(provider, "openai-oauth");
+    assert_eq!(account_alias, None);
     let crate::accounts::ProviderModelsRefreshCompletion::Wire(completed) = completed else {
         panic!("RPC refresh must carry a wire completion");
     };
@@ -8997,4 +10826,202 @@ async fn r7_check_stop_lookup_epoch(finish_while_waiting: bool, wait_on_admissio
         after, before,
         "stop of the completed original run changed the successor session's monitor epoch; a report that captured the old epoch is now durably dismissed"
     );
+}
+
+#[tokio::test]
+async fn autobackground_full_shutdown_cancellation_aborts_unmoved_session_actors() {
+    let root = tempfile::tempdir().expect("temp store");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let sessions: Vec<_> = (0..3)
+        .map(|index| SessionId::new(format!("auto-shutdown-idle-actor-{index}")))
+        .collect();
+    let mut actor_owners = Vec::new();
+    let mut actor_states = Vec::new();
+    for (index, session) in sessions.iter().enumerate() {
+        hub.create_internal_session(create_command(session, &format!("auto-idle-{index}")))
+            .await
+            .expect("create session");
+        actor_owners.push(hub.actor_for(session.clone()).await.expect("session actor"));
+        actor_states.push(
+            lock(&hub.inner.session_actor_tasks)
+                .expect("actor registry")
+                .get(session)
+                .expect("registered actor")
+                .abort_handle(),
+        );
+    }
+    let actors_were_live = actor_states.iter().all(|actor| !actor.is_finished());
+    let facade = crate::tasks::TaskFacade::new(hub.clone());
+    let reservation = facade
+        .reserve_foreground(&sessions[0])
+        .await
+        .expect("reservation")
+        .expect("capacity");
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let cohort = tokio::spawn({
+        let entered = Arc::clone(&entered);
+        let release = Arc::clone(&release);
+        let owned_store = store.clone();
+        async move {
+            entered.notify_one();
+            release.notified().await;
+            drop(reservation);
+            drop(owned_store);
+        }
+    });
+    hub.task_registry().track_pipeline(&sessions[0], cohort);
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .expect("reserved cohort entered");
+    let mut shutdown = tokio::spawn({
+        let hub = hub.clone();
+        async move { hub.shutdown().await }
+    });
+    let admission_closed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match facade.reserve_foreground(&sessions[0]).await {
+                Ok(reservation) => drop(reservation),
+                Err(_) => break,
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .is_ok();
+    let was_pending = !shutdown.is_finished();
+    shutdown.abort();
+    let cancelled = matches!((&mut shutdown).await, Err(error) if error.is_cancelled());
+    let actors_stopped_before_cleanup = tokio::time::timeout(Duration::from_secs(5), async {
+        while actor_states.iter().any(|actor| !actor.is_finished()) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .is_ok();
+    let forced_fence_before_cleanup = hub.inner.force_stop.load(Ordering::Acquire);
+    // Cleanup must not make the captured forced-path ownership assertion pass.
+    release.notify_one();
+    let _ = hub.task_registry().join_session(&sessions[0]).await;
+    let _ = hub.shutdown().await;
+    drop(actor_owners);
+    store.close().await.expect("store close");
+    assert!(
+        actors_were_live && admission_closed && was_pending && cancelled,
+        "cancel an active full drain with three live session actors"
+    );
+    assert!(
+        actors_stopped_before_cleanup,
+        "cancelled full shutdown left unmoved session actors owning the store"
+    );
+    assert!(
+        forced_fence_before_cleanup,
+        "cancelled full shutdown must raise the forced-stop fence"
+    );
+}
+
+struct ConcurrentShutdownObserver {
+    guarded: Arc<tokio::sync::Notify>,
+}
+
+impl SessionHubObserver for ConcurrentShutdownObserver {
+    fn observe(&self, observation: HubObservation) {
+        if matches!(observation, HubObservation::ShutdownGuarded) {
+            self.guarded.notify_one();
+        }
+    }
+}
+
+async fn verify_concurrent_full_shutdown_owner(cancel_waiter: bool) {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let guarded = Arc::new(tokio::sync::Notify::new());
+    let hub = SessionHub::with_observer(
+        store.clone(),
+        SessionHubConfig::default(),
+        Arc::new(ConcurrentShutdownObserver {
+            guarded: Arc::clone(&guarded),
+        }),
+    )
+    .expect("hub");
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::clone(&entered);
+    let gate = Arc::clone(&release);
+    let retained_store = store.clone();
+    let actor = tokio::spawn(async move {
+        started.notify_one();
+        gate.notified().await;
+        drop(retained_store);
+    });
+    let actor_state = actor.abort_handle();
+    hub.inner
+        .actor_tasks
+        .lock()
+        .expect("actor owners")
+        .push(actor);
+    entered.notified().await;
+    let first_hub = hub.clone();
+    let first = tokio::spawn(async move { first_hub.shutdown().await });
+    let owner_join_started = tokio::time::timeout(Duration::from_secs(5), guarded.notified()).await;
+    let first_pending = !first.is_finished() && !actor_state.is_finished();
+    let second_hub = hub.clone();
+    let mut second = tokio::spawn(async move { second_hub.shutdown().await });
+    let second_returned_before_release = tokio::time::timeout(Duration::from_secs(1), async {
+        while !second.is_finished() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .is_ok();
+    let waiter_cancelled = if cancel_waiter {
+        second.abort();
+        (&mut second).await.is_err_and(|error| error.is_cancelled())
+    } else {
+        true
+    };
+    let owner_stayed_live = !first.is_finished() && !actor_state.is_finished();
+    let fence_before_release = hub.inner.force_stop.load(Ordering::Acquire);
+    // Always settle the actual store-retaining actor before assertions,
+    // including the broken path where a second caller returned early.
+    release.notify_one();
+    let first_outcome = first.await.expect("first shutdown joins");
+    let second_outcome = if cancel_waiter {
+        None
+    } else {
+        Some(second.await.expect("second shutdown joins"))
+    };
+    let _ = hub.shutdown().await;
+    store.close().await.expect("store close");
+    owner_join_started.expect("first caller owns the actor drain");
+    assert!(first_pending, "the first caller must have live actor work");
+    assert!(
+        !second_returned_before_release,
+        "second full shutdown returned while the first owned a store-retaining actor"
+    );
+    assert!(
+        waiter_cancelled && owner_stayed_live && !fence_before_release,
+        "a waiting shutdown reader must not cancel or force the active owner"
+    );
+    assert_eq!(
+        first_outcome.expect("first shutdown"),
+        SessionHubShutdownOutcome::Graceful
+    );
+    if let Some(outcome) = second_outcome {
+        assert_eq!(
+            outcome.expect("second shutdown"),
+            SessionHubShutdownOutcome::Graceful
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn autobackground_full_shutdown_serializes_actor_drain_owners() {
+    verify_concurrent_full_shutdown_owner(false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn autobackground_full_shutdown_cancelled_waiter_preserves_actor_drain_owner() {
+    verify_concurrent_full_shutdown_owner(true).await;
 }

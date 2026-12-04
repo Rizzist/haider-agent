@@ -1,0 +1,8 @@
+   Compiling r11_extended_output v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r11/extended-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.43s
+     Running unittests src/lib.rs (target/debug/deps/r11_extended_output-06280c3df7bcf596)
+
+running 1 test
+test printed ... 
+error[E0999]: R11_PRINTED_CODE
+ --> printed.rs:99:1

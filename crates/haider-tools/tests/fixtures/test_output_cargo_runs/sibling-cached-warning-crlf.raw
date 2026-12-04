@@ -1,0 +1,61 @@
+   Compiling sol-r16-real v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/synthetic)
+warning: function `unused_warning` is never used
+  --> src/lib.rs:28:4
+   |
+28 | fn unused_warning() {}
+   |    ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sol-r16-real` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.41s
+     Running unittests src/lib.rs (target/debug/deps/sol_r16_real-bf8dea5e6fed82ab)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (34457024) panicked at src/lib.rs:25:5:
+REAL_REPAIR_MARKER run1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+warning: function `unused_warning` is never used
+  --> src/lib.rs:28:4
+   |
+28 | fn unused_warning() {}
+   |    ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sol-r16-real` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/deps/sol_r16_real-bf8dea5e6fed82ab)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (34457042) panicked at src/lib.rs:25:5:
+REAL_REPAIR_MARKER run2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

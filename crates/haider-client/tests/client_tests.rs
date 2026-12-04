@@ -30,6 +30,227 @@ use tokio::net::{UnixListener, UnixStream};
 const LIMIT: usize = DEFAULT_FRAME_LIMIT;
 const DESCRIPTOR_HYGIENE_HELPER_ROOT_ENV: &str = "HAIDER_DESCRIPTOR_HYGIENE_HELPER_ROOT";
 
+/// MUTATION: attaching from zero must fail the requested cursor assertion.
+/// The daemon's newer attach head leaves a raced append in the suffix.
+#[tokio::test]
+async fn control_attach_uses_one_snapshot_row_and_preserves_raced_suffix() {
+    for head in [1_u64, 1000, u64::MAX] {
+        let dir = short_dir();
+        let endpoint = dir.path().join("control-head.sock");
+        let reads = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&reads);
+        let daemon = spawn_fake_daemon(
+            &endpoint,
+            Arc::new(AtomicUsize::new(0)),
+            HelloReply::Welcome(welcome("profile-x", BTreeSet::new())),
+            move |mut stream, mut decoder| {
+                let reads = Arc::clone(&observed);
+                async move {
+                    loop {
+                        let frames = read_frames(&mut stream, &mut decoder).await;
+                        if frames.is_empty() {
+                            return;
+                        }
+                        for frame in frames {
+                            match frame {
+                                WireFrame::Request {
+                                    request_id,
+                                    body: RequestBody::SessionRead { session_id, range },
+                                } => {
+                                    assert_eq!(
+                                        range,
+                                        haider_rpc::SeqRange {
+                                            start_seq: 1,
+                                            end_seq: 1
+                                        },
+                                        "control grant requested terminal history"
+                                    );
+                                    reads.fetch_add(1, Ordering::SeqCst);
+                                    write_frame(
+                                        &mut stream,
+                                        &WireFrame::Response {
+                                            request_id,
+                                            body: ResponseBody::SessionRead {
+                                                result: haider_rpc::SessionReadResult {
+                                                    session_id,
+                                                    range,
+                                                    head_seq: head,
+                                                    metadata: None,
+                                                    latest_context_footprint: None,
+                                                    running_tasks: None,
+                                                    envelopes: vec![],
+                                                },
+                                            },
+                                        },
+                                    )
+                                    .await;
+                                }
+                                WireFrame::Request {
+                                    request_id,
+                                    body:
+                                        RequestBody::SessionAttachWithOrigin {
+                                            session_id,
+                                            after_seq,
+                                            mode,
+                                            sealed_replay,
+                                            launch_origin,
+                                        },
+                                } => {
+                                    assert_eq!(mode, haider_rpc::AttachMode::Control);
+                                    assert!(!sealed_replay);
+                                    assert!(launch_origin.is_none());
+                                    write_frame(
+                                        &mut stream,
+                                        &WireFrame::Response {
+                                            request_id,
+                                            body: ResponseBody::SessionAttach {
+                                                attachment_id: haider_rpc::AttachmentId::new(
+                                                    "control-head-attachment",
+                                                ),
+                                                attach_state: haider_rpc::AttachState {
+                                                    session_id,
+                                                    requested_after_seq: after_seq,
+                                                    replay_through_seq: head.saturating_add(1),
+                                                    worker_generation: 7,
+                                                    authority_epoch: 9,
+                                                },
+                                                launch_origin: None,
+                                            },
+                                        },
+                                    )
+                                    .await;
+                                }
+                                WireFrame::Ping { nonce } => {
+                                    write_frame(&mut stream, &WireFrame::Pong { nonce }).await
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            },
+        );
+        let connected = connect(&endpoint, ClientConfig::default())
+            .await
+            .expect("control snapshot client");
+        let response = connected
+            .client
+            .attach_control_at_head(SessionId::new("control-head-session"))
+            .await
+            .expect("bounded control grant");
+        let ResponseBody::SessionAttach { attach_state, .. } = response else {
+            panic!("control response: {response:?}");
+        };
+        assert_eq!(
+            attach_state.requested_after_seq, head,
+            "control attach replayed unrelated history"
+        );
+        assert_eq!(attach_state.replay_through_seq, head.saturating_add(1));
+        assert_eq!(attach_state.worker_generation, 7);
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert_live_peer_notified(connected.client.close());
+        daemon.abort();
+    }
+}
+
+#[tokio::test]
+async fn control_attach_refusal_and_invalid_snapshot_never_grant_control() {
+    let expected_session = SessionId::new("control-head-session");
+    let snapshot = |session_id, range, head_seq| ResponseBody::SessionRead {
+        result: haider_rpc::SessionReadResult {
+            session_id,
+            range,
+            head_seq,
+            metadata: None,
+            latest_context_footprint: None,
+            running_tasks: None,
+            envelopes: vec![],
+        },
+    };
+    let one = haider_rpc::SeqRange {
+        start_seq: 1,
+        end_seq: 1,
+    };
+    for refused in [
+        ResponseBody::Error {
+            code: "not_found".into(),
+            message: "session absent".into(),
+            retryable: true,
+            data: None,
+        },
+        snapshot(SessionId::new("other-session"), one, 1000),
+        snapshot(
+            expected_session.clone(),
+            haider_rpc::SeqRange {
+                start_seq: 2,
+                end_seq: 2,
+            },
+            1000,
+        ),
+        snapshot(expected_session.clone(), one, 0),
+    ] {
+        let dir = short_dir();
+        let endpoint = dir.path().join("control-refusal.sock");
+        let attachments = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&attachments);
+        let reply = refused.clone();
+        let daemon = spawn_fake_daemon(
+            &endpoint,
+            Arc::new(AtomicUsize::new(0)),
+            HelloReply::Welcome(welcome("profile-x", BTreeSet::new())),
+            move |mut stream, mut decoder| {
+                let attachments = Arc::clone(&observed);
+                let reply = reply.clone();
+                async move {
+                    loop {
+                        let frames = read_frames(&mut stream, &mut decoder).await;
+                        if frames.is_empty() {
+                            return;
+                        }
+                        for frame in frames {
+                            match frame {
+                                WireFrame::Request { request_id, body } => {
+                                    if matches!(body, RequestBody::SessionAttachWithOrigin { .. }) {
+                                        attachments.fetch_add(1, Ordering::SeqCst);
+                                    }
+                                    write_frame(
+                                        &mut stream,
+                                        &WireFrame::Response {
+                                            request_id,
+                                            body: reply.clone(),
+                                        },
+                                    )
+                                    .await;
+                                }
+                                WireFrame::Ping { nonce } => {
+                                    write_frame(&mut stream, &WireFrame::Pong { nonce }).await
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            },
+        );
+        let connected = connect(&endpoint, ClientConfig::default())
+            .await
+            .expect("control refusal client");
+        let response = connected
+            .client
+            .attach_control_at_head(expected_session.clone())
+            .await
+            .expect("snapshot refusal");
+        assert_eq!(response, refused);
+        assert_eq!(
+            attachments.load(Ordering::SeqCst),
+            0,
+            "invalid snapshot granted control"
+        );
+        assert_live_peer_notified(connected.client.close());
+        daemon.abort();
+    }
+}
+
 /// These fixtures keep their serving loop alive until client EOF, so the peer
 /// is controlled and must still be present when close synchronously notifies it.
 fn assert_live_peer_notified(outcome: ClientCloseOutcome) {

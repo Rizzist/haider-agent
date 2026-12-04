@@ -1,0 +1,3287 @@
+[
+  {
+    "name": "fresh/class-compiler-after-ending-crlf",
+    "raw": "test_output_ambiguity/class-compiler-after-ending-crlf.raw",
+    "sha256": "9d46e446067bbbe735523e778f92a29d71d98a9375a88fb7cedb0b07e9494b4b",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296550) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-compiler-after-ending",
+    "raw": "test_output_ambiguity/class-compiler-after-ending.raw",
+    "sha256": "4dd2ec672c28241977ded3ab4f7840c58cf6f165dc7f2112ee00dd896d22cf7a",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296550) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-custom-profile-crlf",
+    "raw": "test_output_ambiguity/class-custom-profile-crlf.raw",
+    "sha256": "9674e45a25dde93929f98c635a0071fa978b385b12dfc4d15a5ebe8081ec143d",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296084) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-custom-profile",
+    "raw": "test_output_ambiguity/class-custom-profile.raw",
+    "sha256": "78e1dca90882f44898344aca9206c65ce11d6d575398cf463aa1dc429c5c6917",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296084) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-different-binary-crlf",
+    "raw": "test_output_ambiguity/class-different-binary-crlf.raw",
+    "sha256": "980e86873634df508fdfcf82c013d030a366db04294afb197b43187ea738c886",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296234) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-different-binary",
+    "raw": "test_output_ambiguity/class-different-binary.raw",
+    "sha256": "61cbc8379594924f3b5c3d08898f37a87248036d311abfaa2bae9b6d56db11bc",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296234) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-large-message-panics-crlf",
+    "raw": "test_output_ambiguity/class-large-message-panics-crlf.raw",
+    "sha256": "5218410c3339995de38dc18e777ad9990bbbe868b1653f6cfc0c89797527ab96",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": true
+  },
+  {
+    "name": "fresh/class-large-message-panics",
+    "raw": "test_output_ambiguity/class-large-message-panics.raw",
+    "sha256": "b23e0cc613453b73bab151433bf11afc6320a16153d60a8afbf66e0e2690e77a",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": true
+  },
+  {
+    "name": "fresh/class-mixed-loop-crlf",
+    "raw": "test_output_ambiguity/class-mixed-loop-crlf.raw",
+    "sha256": "4c87e2f6c141b3585cda9280ee23e9cd6061dfc4c2ea5ad1fffc700c5c27a079",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44297360) panicked at src/lib.rs:5:29:",
+      "REAL_REPAIR_MARKER ordinary"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-mixed-loop",
+    "raw": "test_output_ambiguity/class-mixed-loop.raw",
+    "sha256": "665f5d66810d076e30f7d1283d472a6a5e6ad538b4cf7a4c2b1af93df93e75c8",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44297360) panicked at src/lib.rs:5:29:",
+      "REAL_REPAIR_MARKER ordinary"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-ordinary-large-crlf",
+    "raw": "test_output_ambiguity/class-ordinary-large-crlf.raw",
+    "sha256": "a9077bb7e6f267bc2d83962f62d8f41cac3558a8b6c2318f8ebcec9c095fdb1c",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44297272) panicked at src/lib.rs:6:119:",
+      "REAL_REPAIR_MARKER ordinary"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-ordinary-large",
+    "raw": "test_output_ambiguity/class-ordinary-large.raw",
+    "sha256": "fe488895feae041b809f2a200a8a0b159f3e74721ec3a4ae8ff7b186e2ffef73",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44297272) panicked at src/lib.rs:6:119:",
+      "REAL_REPAIR_MARKER ordinary"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-owner-mismatch-crlf",
+    "raw": "test_output_ambiguity/class-owner-mismatch-crlf.raw",
+    "sha256": "91c7b60e742b41cfc46148a77212801296ff459656aacd9800af7700c4fad01a",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296843) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-owner-mismatch",
+    "raw": "test_output_ambiguity/class-owner-mismatch.raw",
+    "sha256": "b89be526bf2ee4c62d7b0a2c091e69d4bb14dbef2bffc078b98e6ee0be02e79d",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296843) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-panic-message-crlf",
+    "raw": "test_output_ambiguity/class-panic-message-crlf.raw",
+    "sha256": "1e108b31418183ae611e6cad6cc4b04f2d5eb81b4f7e46fbffec6534604707fa",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296624) panicked at src/lib.rs:27:32:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-panic-message",
+    "raw": "test_output_ambiguity/class-panic-message.raw",
+    "sha256": "c66708b8933aa22e1dd5d96883f5749b8ca4379ef6b29a22dad8f2f69df1289c",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296624) panicked at src/lib.rs:27:32:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-plural-target-one-blank-crlf",
+    "raw": "test_output_ambiguity/class-plural-target-one-blank-crlf.raw",
+    "sha256": "368747b8b4a6dbcc1887c9ec5f953893719b15a0264bb5edff775cae77dbed19",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296466) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-plural-target-one-blank",
+    "raw": "test_output_ambiguity/class-plural-target-one-blank.raw",
+    "sha256": "82c4ac354ef3c7293443618712ca46d6fd3ddc84550977b9493af5462b0a2c15",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296466) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-printed-pass-crlf",
+    "raw": "test_output_ambiguity/class-printed-pass-crlf.raw",
+    "sha256": "82e6ccab2af49a8b9dcf21dd8917085edfa51fcd35c11e800ee41a805b2fb93e",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296766) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-printed-pass",
+    "raw": "test_output_ambiguity/class-printed-pass.raw",
+    "sha256": "6e3fc248e0c8f31a92a11a6f6550841eeeca9b3f2e931971bde069aa214d8a35",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296766) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-printed-then-real-crlf",
+    "raw": "test_output_ambiguity/class-printed-then-real-crlf.raw",
+    "sha256": "507ca1318a6c1a863591d2f1dfcee2298215a49bed8667d8c239d0ab05cc4d7b",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44297498) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-printed-then-real",
+    "raw": "test_output_ambiguity/class-printed-then-real.raw",
+    "sha256": "91ffc0dc8ba5157761f61dad94ed28fd49d064878565ad37362f0ffaef50678d",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44297498) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-quoted-message-crlf",
+    "raw": "test_output_ambiguity/class-quoted-message-crlf.raw",
+    "sha256": "43ece29ba1426c1b151b0ea1416a34ed89c3fd28ec7522aa4a4ccb9e22cc1052",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296693) panicked at src/lib.rs:28:33:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-quoted-message",
+    "raw": "test_output_ambiguity/class-quoted-message.raw",
+    "sha256": "b854ad70cc2c810d62f31ca6dd86f93bfa74b40d1ea5254f090059ff216d628c",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296693) panicked at src/lib.rs:28:33:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-real-tally-mismatch-crlf",
+    "raw": "test_output_ambiguity/class-real-tally-mismatch-crlf.raw",
+    "sha256": "0b31b8553f43f9b6f7a5b2441e5379bc74e8054c0ad5340eadce958c79d96b24",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296918) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-real-tally-mismatch",
+    "raw": "test_output_ambiguity/class-real-tally-mismatch.raw",
+    "sha256": "68a7e418cd3078a74d534ba037c08bd3e848b6d73c3599754cc70b9f502ec788",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296918) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-release-profile-crlf",
+    "raw": "test_output_ambiguity/class-release-profile-crlf.raw",
+    "sha256": "bf4e61d071c50f34736b69e663f7768656fc8891585bd7dde18247a56e522aec",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296158) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-release-profile",
+    "raw": "test_output_ambiguity/class-release-profile.raw",
+    "sha256": "f44d8505c6d2ad90e873c2efb6f1af2c1a705a77fc59618b7b8306d4f2811968",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296158) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-same-banner-crlf",
+    "raw": "test_output_ambiguity/class-same-banner-crlf.raw",
+    "sha256": "3db0528eff97bbae6410ca248d5e338fb2c8575fee3e7746221812d732e332d7",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44295991) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-same-banner",
+    "raw": "test_output_ambiguity/class-same-banner.raw",
+    "sha256": "314f908e99aa030cd612509c39ca91da7344b562e9f29d685e65830af789ddeb",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44295991) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-same-target-different-name-crlf",
+    "raw": "test_output_ambiguity/class-same-target-different-name-crlf.raw",
+    "sha256": "bd471521655aca9c6f65e56378fcd10fc9e6c09805445871ba72d63fcc41c048",
+    "wave_names": [
+      "actual",
+      "example"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296993) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-same-target-different-name",
+    "raw": "test_output_ambiguity/class-same-target-different-name.raw",
+    "sha256": "966ad0244cacb2514861c8ffb8d7974ce8167894b71f5b8b51f4c89ba403e7de",
+    "wave_names": [
+      "actual",
+      "example"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296993) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-single-target-no-blank-crlf",
+    "raw": "test_output_ambiguity/class-single-target-no-blank-crlf.raw",
+    "sha256": "0cab15dc49216641832c7c33ab9201cceeebe2dc832f84cd6cf300248749afb1",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296384) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-single-target-no-blank",
+    "raw": "test_output_ambiguity/class-single-target-no-blank.raw",
+    "sha256": "117d0d07ab1a9db02e030af95353b2a2141f282f258d622f580061e085346e35",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296384) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-single-target-one-blank-crlf",
+    "raw": "test_output_ambiguity/class-single-target-one-blank-crlf.raw",
+    "sha256": "5f53ee55e62809a54b262239f2a100afd40b47e69891e7199bfcc8b9f6d6ac29",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296309) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-single-target-one-blank",
+    "raw": "test_output_ambiguity/class-single-target-one-blank.raw",
+    "sha256": "f1e023332dfba8974a05026e79267115758a94c620134ae90bdcff6bb40f6665",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44296309) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-space-blanks-crlf",
+    "raw": "test_output_ambiguity/class-space-blanks-crlf.raw",
+    "sha256": "625dbe04bff6436c7ff506c49709244a8bf2eaeb10ece204882501d85bd8cb8a",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44295911) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-space-blanks",
+    "raw": "test_output_ambiguity/class-space-blanks.raw",
+    "sha256": "d2e5196c5942f72c6840dc4355c8aa4d7e3b7eb7d68065903fde4a2bbab8f4e9",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44295911) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-stderr-crlf",
+    "raw": "test_output_ambiguity/class-stderr-crlf.raw",
+    "sha256": "ba43cd133004ad901ba4d666c16c33a8e4aa429bf666d43a9ab0cf1217aebcc1",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44295710) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-stderr",
+    "raw": "test_output_ambiguity/class-stderr.raw",
+    "sha256": "003e5ee64bc68dc551747026071da01d1c076efe651181c5ce9b61b743f1d970",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44295710) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-three-blanks-crlf",
+    "raw": "test_output_ambiguity/class-three-blanks-crlf.raw",
+    "sha256": "3ead80a9279f63664c45764b9bafb23278dadfb7e0bfcbc3c3f0df050c745da8",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44295794) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/class-three-blanks",
+    "raw": "test_output_ambiguity/class-three-blanks.raw",
+    "sha256": "9f7333c0c545c86fea3073a687733abb17b3071b5c3116dc772fd7dafc5fe523",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (44295794) panicked at src/lib.rs:30:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/collision-shell-one-real-run-crlf",
+    "raw": "test_output_ambiguity/collision-shell-one-real-run-crlf.raw",
+    "sha256": "e043448e37259285d88bd0f78ce43efb5a58fa61e0ac20061bce0a88d1e53923",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/collision-shell-one-real-run",
+    "raw": "test_output_ambiguity/collision-shell-one-real-run.raw",
+    "sha256": "cffc89874b6696cee9d7a10600e990075da8debb05e64e687cd251a2537e2ad9",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/collision-shell-two-real-runs-crlf",
+    "raw": "test_output_ambiguity/collision-shell-two-real-runs-crlf.raw",
+    "sha256": "e043448e37259285d88bd0f78ce43efb5a58fa61e0ac20061bce0a88d1e53923",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/collision-shell-two-real-runs",
+    "raw": "test_output_ambiguity/collision-shell-two-real-runs.raw",
+    "sha256": "cffc89874b6696cee9d7a10600e990075da8debb05e64e687cd251a2537e2ad9",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/control-crlf",
+    "raw": "test_output_ambiguity/control-crlf.raw",
+    "sha256": "07cf44de3b200c2aa4c94ab2cc9fe53dc60020d8dd5774736f549ef5191a11e4",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42696818) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/control",
+    "raw": "test_output_ambiguity/control.raw",
+    "sha256": "8e397ae13eb8f0c5ece049c3d81f067499e93e0a5b8842b3b7562c75d0dda4ac",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42696818) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-doc-loop-crlf",
+    "raw": "test_output_ambiguity/final-doc-loop-crlf.raw",
+    "sha256": "b2d39a034d62becd50df456b3807445e06892349c9f017296afe61f2786340a5",
+    "wave_names": [
+      "src/lib.rs - example (line 1)"
+    ],
+    "wave_repairs": [
+      "thread 'main' (44324095) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestfmUCUt/doctest_bundle_2024.rs:10:1:",
+      "REAL_REPAIR_MARKER doctest"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-doc-loop",
+    "raw": "test_output_ambiguity/final-doc-loop.raw",
+    "sha256": "5d59259f2aea1bf4a10091dec236d21bff893bfabbb64c92c69e930f80aaefaa",
+    "wave_names": [
+      "src/lib.rs - example (line 1)"
+    ],
+    "wave_repairs": [
+      "thread 'main' (44324095) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestfmUCUt/doctest_bundle_2024.rs:10:1:",
+      "REAL_REPAIR_MARKER doctest"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-doc-printed-crlf",
+    "raw": "test_output_ambiguity/final-doc-printed-crlf.raw",
+    "sha256": "774c74e3919bb55ac2396548222c1fd1245caa87ceb0f75be93e7007b559e169",
+    "wave_names": [
+      "src/lib.rs - example (line 1)"
+    ],
+    "wave_repairs": [
+      "thread 'main' (44323767) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestt4v4J0/doctest_bundle_2024.rs:10:1:",
+      "REAL_REPAIR_MARKER doctest"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-doc-printed-quiet-crlf",
+    "raw": "test_output_ambiguity/final-doc-printed-quiet-crlf.raw",
+    "sha256": "57524098e6b5f5ca5bc50466cce2238d0b8563302a8b708c844579cf4361ceb7",
+    "wave_names": [
+      "src/lib.rs - example (line 1)"
+    ],
+    "wave_repairs": [
+      "thread 'main' (44323899) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestpMJW9h/doctest_bundle_2024.rs:10:1:",
+      "REAL_REPAIR_MARKER doctest"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-doc-printed-quiet",
+    "raw": "test_output_ambiguity/final-doc-printed-quiet.raw",
+    "sha256": "3f788e830d68ac0208996bcb00794d08d71ec6e3fbbe4412c8ee06988447ff9d",
+    "wave_names": [
+      "src/lib.rs - example (line 1)"
+    ],
+    "wave_repairs": [
+      "thread 'main' (44323899) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestpMJW9h/doctest_bundle_2024.rs:10:1:",
+      "REAL_REPAIR_MARKER doctest"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-doc-printed",
+    "raw": "test_output_ambiguity/final-doc-printed.raw",
+    "sha256": "c81a1cb8517a70de46d789f00992e405a0f5b309dc9099e22392c63c869c6187",
+    "wave_names": [
+      "src/lib.rs - example (line 1)"
+    ],
+    "wave_repairs": [
+      "thread 'main' (44323767) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestt4v4J0/doctest_bundle_2024.rs:10:1:",
+      "REAL_REPAIR_MARKER doctest"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-numeric-panic-crlf",
+    "raw": "test_output_ambiguity/final-numeric-panic-crlf.raw",
+    "sha256": "f661a268e3717874c9f8646be37616b02dfdd75ba1f864f682ad9dbbc1fd9511",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": true
+  },
+  {
+    "name": "fresh/final-numeric-panic",
+    "raw": "test_output_ambiguity/final-numeric-panic.raw",
+    "sha256": "edee1bafacb980f23dc1fda22f7ad6b2c464fb2870f7eeeafff4a824ae604467",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": true
+  },
+  {
+    "name": "fresh/final-other-name-control-crlf",
+    "raw": "test_output_ambiguity/final-other-name-control-crlf.raw",
+    "sha256": "adefaf797ce0c38d56d6653b5b5efae6c8b1ff6ef4532f2c0a87db97740b0cb8",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-other-name-control",
+    "raw": "test_output_ambiguity/final-other-name-control.raw",
+    "sha256": "edf7ef458a2fabd430f1d6fd658f03a0311c2b7d0c78aa5101671eaf897c1256",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/final-stderr-prefix-crlf",
+    "raw": "test_output_ambiguity/final-stderr-prefix-crlf.raw",
+    "sha256": "cf10db6579ac2a4141cda85ac320d0a89a027480f73a8ccd5728bab6ba543daa",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": true
+  },
+  {
+    "name": "fresh/final-stderr-prefix",
+    "raw": "test_output_ambiguity/final-stderr-prefix.raw",
+    "sha256": "ce955aa0010258dc24c93a372913f55aae795d78e5a97a1f08b8d15c05692465",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": true
+  },
+  {
+    "name": "fresh/framed-normal-one-attempt-1",
+    "raw": "test_output_ambiguity/framed-normal-one-attempt-1.raw",
+    "sha256": "b6b71a6aa5a284142d8c306008ed8554b73a2a70e00cd19eb9a0f8800c0570b0",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-normal-one-real-run-crlf",
+    "raw": "test_output_ambiguity/framed-normal-one-real-run-crlf.raw",
+    "sha256": "53665d31e6dc1b4e0f9ffaeb5962bcc5b5ed7ff229b5c2a256ee470ed83be4bc",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-normal-one-real-run",
+    "raw": "test_output_ambiguity/framed-normal-one-real-run.raw",
+    "sha256": "b6b71a6aa5a284142d8c306008ed8554b73a2a70e00cd19eb9a0f8800c0570b0",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-normal-two-attempt-1",
+    "raw": "test_output_ambiguity/framed-normal-two-attempt-1.raw",
+    "sha256": "b6b71a6aa5a284142d8c306008ed8554b73a2a70e00cd19eb9a0f8800c0570b0",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-normal-two-real-runs-crlf",
+    "raw": "test_output_ambiguity/framed-normal-two-real-runs-crlf.raw",
+    "sha256": "53665d31e6dc1b4e0f9ffaeb5962bcc5b5ed7ff229b5c2a256ee470ed83be4bc",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-normal-two-real-runs",
+    "raw": "test_output_ambiguity/framed-normal-two-real-runs.raw",
+    "sha256": "b6b71a6aa5a284142d8c306008ed8554b73a2a70e00cd19eb9a0f8800c0570b0",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-one-attempt-1",
+    "raw": "test_output_ambiguity/framed-quiet-second-one-attempt-1.raw",
+    "sha256": "650e236e39e5e029aae808bb389ee4f7345a911f15ce4d22364a7654299ff589",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-one-attempt-2",
+    "raw": "test_output_ambiguity/framed-quiet-second-one-attempt-2.raw",
+    "sha256": "f21d2bd7b30638cfe740542ec9de499bce324dd24fc4ac04ccd76017e1e26e57",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-one-attempt-3",
+    "raw": "test_output_ambiguity/framed-quiet-second-one-attempt-3.raw",
+    "sha256": "f21d2bd7b30638cfe740542ec9de499bce324dd24fc4ac04ccd76017e1e26e57",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-one-real-run-crlf",
+    "raw": "test_output_ambiguity/framed-quiet-second-one-real-run-crlf.raw",
+    "sha256": "6e881599b8a0782735128a67ebb4f18731f4bfbaa7e73fefe29dfa75df6fa691",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-one-real-run",
+    "raw": "test_output_ambiguity/framed-quiet-second-one-real-run.raw",
+    "sha256": "f21d2bd7b30638cfe740542ec9de499bce324dd24fc4ac04ccd76017e1e26e57",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-two-attempt-1",
+    "raw": "test_output_ambiguity/framed-quiet-second-two-attempt-1.raw",
+    "sha256": "8689e09f01343e7bc6a10c3b8b3f31f8960dc9f65f692f022e4babdbe351d68c",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-two-attempt-2",
+    "raw": "test_output_ambiguity/framed-quiet-second-two-attempt-2.raw",
+    "sha256": "90f7c53d6251347bc7df79a94ada1b0b7edb91849dfd978a653b2c73a7eea378",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-two-attempt-3",
+    "raw": "test_output_ambiguity/framed-quiet-second-two-attempt-3.raw",
+    "sha256": "f21d2bd7b30638cfe740542ec9de499bce324dd24fc4ac04ccd76017e1e26e57",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-two-real-runs-crlf",
+    "raw": "test_output_ambiguity/framed-quiet-second-two-real-runs-crlf.raw",
+    "sha256": "6e881599b8a0782735128a67ebb4f18731f4bfbaa7e73fefe29dfa75df6fa691",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/framed-quiet-second-two-real-runs",
+    "raw": "test_output_ambiguity/framed-quiet-second-two-real-runs.raw",
+    "sha256": "f21d2bd7b30638cfe740542ec9de499bce324dd24fc4ac04ccd76017e1e26e57",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/message-panics-large-crlf",
+    "raw": "test_output_ambiguity/message-panics-large-crlf.raw",
+    "sha256": "07fb7d5f21f287358ddbf9b9dea0026ab6a7db6db87f682302c7794fa41e07e4",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42697264) panicked at src/lib.rs:18:9:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/message-panics-large",
+    "raw": "test_output_ambiguity/message-panics-large.raw",
+    "sha256": "ac6fc8207e3414cd118777467c9c6cd518f3851c47205324d306bbb6ac7cec38",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42697264) panicked at src/lib.rs:18:9:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-one-blank-finished-crlf",
+    "raw": "test_output_ambiguity/printed-one-blank-finished-crlf.raw",
+    "sha256": "fad56bf564f4809e546d8dcb368f68e90d58dc66e0e7f5f181914e6f1eff5724",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42696875) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-one-blank-finished",
+    "raw": "test_output_ambiguity/printed-one-blank-finished.raw",
+    "sha256": "5a72098024250ad5819689a36115a2d2f3db3ea287d2bf653d147e054cfbf993",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42696875) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-two-blank-compiling-crlf",
+    "raw": "test_output_ambiguity/printed-two-blank-compiling-crlf.raw",
+    "sha256": "83e42f4676975d68ca79d076fb64bc4ae1d62aeebbb5bb146f7e5c8e0861dde3",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42697174) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-two-blank-compiling",
+    "raw": "test_output_ambiguity/printed-two-blank-compiling.raw",
+    "sha256": "a131a157e944fb3b5759f019811e579f1650ab75b846ce6d355f4da6d3915da1",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42697174) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-two-blank-finished-crlf",
+    "raw": "test_output_ambiguity/printed-two-blank-finished-crlf.raw",
+    "sha256": "c5842f35de0aa39f341863b856e968b8a7567c0e227a4e06b38a3d29e40b9f81",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42696943) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-two-blank-finished-large-crlf",
+    "raw": "test_output_ambiguity/printed-two-blank-finished-large-crlf.raw",
+    "sha256": "7731345ae3bc5fdabdb9353a378f0e3d678fb9d43db817aeb3087f9bff5f5459",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42696993) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-two-blank-finished-large",
+    "raw": "test_output_ambiguity/printed-two-blank-finished-large.raw",
+    "sha256": "b978feb2dffcc78a4c176e7127514c32f70ba593b16b9f351ca7f519ca4ced96",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42696993) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-two-blank-finished",
+    "raw": "test_output_ambiguity/printed-two-blank-finished.raw",
+    "sha256": "88233d6844c63eba2deedca73eabf57663e2c8e02487203816c7f8d1d5ae1556",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42696943) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-two-blank-quiet-crlf",
+    "raw": "test_output_ambiguity/printed-two-blank-quiet-crlf.raw",
+    "sha256": "d41cc7d0435320cd3bc49ff17646af269d4b2e4959a60657c500c2d9557df817",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42697218) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/printed-two-blank-quiet",
+    "raw": "test_output_ambiguity/printed-two-blank-quiet.raw",
+    "sha256": "60428dbd4e5585f68383b38e576c23b886cdeed3afceac9f4609beee37f90097",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (42697218) panicked at src/lib.rs:20:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": true,
+    "F2": false
+  },
+  {
+    "name": "fresh/shell-collision-compile",
+    "raw": "test_output_ambiguity/shell-collision-compile.raw",
+    "sha256": "43b00f3ad4cfead745de6de224d501031d3b6f194260d1b9a63dc006b543e804",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-compiler-large.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error-compiler-large.crlf.raw",
+    "sha256": "fe2f52d7d29e885a7510a05bf3f9df218713d27b68c294c52a4b9c51af9aa9fd",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-compiler-large",
+    "raw": "test_output_ownership_extensions/extension-early-error-compiler-large.raw",
+    "sha256": "dae860013fff4d15826738538dc2ec7ad2cafdef99520fb5dd2fbbcb28a92570",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-container.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error-container.crlf.raw",
+    "sha256": "09df13a5e5bd57442c097fbe9c195af7a9641b96e1f888f8134fd532c05bc2e8",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-container",
+    "raw": "test_output_ownership_extensions/extension-early-error-container.raw",
+    "sha256": "1d9020c21eb971edcde6a87c5a9c6fe047e2c7420bfa771449fd6840e6dc6c92",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26347395) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-doc.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error-doc.crlf.raw",
+    "sha256": "8a58b79d147eb3014bf3ce17af21ae21ef023148d3ff977fa4f0691a90791d3c",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-doc",
+    "raw": "test_output_ownership_extensions/extension-early-error-doc.raw",
+    "sha256": "f7dbd9dc936c1f1fe7d736d954eac92c11c32bd19ba22512b4b7d5837cfed238",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346425) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-incomplete.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error-incomplete.crlf.raw",
+    "sha256": "87cbd6a1858b0c1b88a3625fcbc76bf867ee041f1e3e0f9715f0f38b780d06e2",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-incomplete",
+    "raw": "test_output_ownership_extensions/extension-early-error-incomplete.raw",
+    "sha256": "0a2fa3319d9cc3b4644abb8fd4e1a9320525986d3756bb6b22f6809c568cfaf2",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26347472) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-large.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error-large.crlf.raw",
+    "sha256": "102139387f6c837d3191d251898630b299a99a69bba7a0c50bdc5c5584b7cfaf",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-large",
+    "raw": "test_output_ownership_extensions/extension-early-error-large.raw",
+    "sha256": "bdda8d4db0e700fd4d7b39ee22c01618658d40d86658862d523bf43e304917c0",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346073) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-quoted.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error-quoted.crlf.raw",
+    "sha256": "260541522528c4078384476c77b7f4f3e5c14f898c9026ae9a050eb5c9b42df7",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-quoted",
+    "raw": "test_output_ownership_extensions/extension-early-error-quoted.raw",
+    "sha256": "5c4c6093b04bfeff8d6b71527594632fc97e8b022bf349ba06e7cf18dca32e20",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346581) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-sibling.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error-sibling.crlf.raw",
+    "sha256": "3899a09fcaad0f522b281535d63fe2835465feb27becefbcd5f1a23e0916493b",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-sibling",
+    "raw": "test_output_ownership_extensions/extension-early-error-sibling.raw",
+    "sha256": "e2ac520d6641249cc72fb462b4041248366fdbbbe72551220b458c0a32939cba",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346482) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-stderr.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error-stderr.crlf.raw",
+    "sha256": "3fb658e44b3a1b360ae18bec2214323e43aa7da7ca4b1c35c353b7c70f84da1b",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error-stderr",
+    "raw": "test_output_ownership_extensions/extension-early-error-stderr.raw",
+    "sha256": "ef77118d55fc9fcc2bb4f15b1519f011c7ae86c73af40b436b3659935cc4a3c2",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346374) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-error.crlf.raw",
+    "sha256": "19dc7459816a4a72901c4860e3084fadb9bb2c4f424d598fc03ed117154ff5a7",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-error",
+    "raw": "test_output_ownership_extensions/extension-early-error.raw",
+    "sha256": "39a545f754bceb1c2ffbac45d5178609cd7e8999532b093d1f09e3f7de7652eb",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346002) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-panic.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-panic.crlf.raw",
+    "sha256": "d8d42195b42edf4643a052c1cff6661e62e5bc0599d950c4574a777e8f6fc671",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-panic",
+    "raw": "test_output_ownership_extensions/extension-early-panic.raw",
+    "sha256": "7bcaf98b279892cd529e2ecf8f4cffe4458ddbf0d3b8ea090854f62208e1d61b",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed.rs:10:5:",
+      "printed panic example"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-should.crlf",
+    "raw": "test_output_ownership_extensions/extension-early-should.crlf.raw",
+    "sha256": "9397d3e0fec5c1dd0a1b87037c7b2cc66bc28a996d16ab5b37cdf35280d70484",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-early-should",
+    "raw": "test_output_ownership_extensions/extension-early-should.raw",
+    "sha256": "88b3bdbbf91f14d5deedb8c6db62a299b37d8f1c85bf2d25188da251639d33a4",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346223) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-ordinary-large.crlf",
+    "raw": "test_output_ownership_extensions/extension-ordinary-large.crlf.raw",
+    "sha256": "c8ff92fe189c96e08566630580aa185d9142db99475f83b832141c591ede03da",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-ordinary-large",
+    "raw": "test_output_ownership_extensions/extension-ordinary-large.raw",
+    "sha256": "191a8cfe5f1b0b5609cffcad0c0beb151998300fb4824b1f3613f2eb8d71cd6b",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26347031) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-ordinary.crlf",
+    "raw": "test_output_ownership_extensions/extension-ordinary.crlf.raw",
+    "sha256": "efaad97e1592f7113c24f53832e6cef9ad86fb668d1cd5acee19712c0cf3b66a",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-ordinary",
+    "raw": "test_output_ownership_extensions/extension-ordinary.raw",
+    "sha256": "78df8829815f406532ebb8e2edfad07e82e26ebf7ceab3621b08a9bc5e3adbac",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346920) panicked at src/lib.rs:23:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-banner-only.crlf",
+    "raw": "test_output_ownership_extensions/extension-panic-body-banner-only.crlf.raw",
+    "sha256": "cedb536a40f1d9f240e48c3d19fcc99f09cad0458e1d9c3af1f9f447fe97bce4",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-banner-only",
+    "raw": "test_output_ownership_extensions/extension-panic-body-banner-only.raw",
+    "sha256": "53bcf7e07cb783339e059d7700e5cef6fe4a3e9900926aabc1ae09a7cb984122",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26347603) panicked at src/lib.rs:21:38:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-compiler-large.crlf",
+    "raw": "test_output_ownership_extensions/extension-panic-body-compiler-large.crlf.raw",
+    "sha256": "7ff06764b6df847cc4df940e75c535200466df5815dbdf3b8bf36edcffcb4157",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-compiler-large",
+    "raw": "test_output_ownership_extensions/extension-panic-body-compiler-large.raw",
+    "sha256": "f31badb3fa02e6975fc21c3d6a9c7e92b3e5521c77c4d846f21d2b450c37231c",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26347298) panicked at src/lib.rs:21:38:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-doc.crlf",
+    "raw": "test_output_ownership_extensions/extension-panic-body-doc.crlf.raw",
+    "sha256": "7442c32baa6fc34744fbf956534c9333270956fe7373a1414f7c223497fd1713",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-doc",
+    "raw": "test_output_ownership_extensions/extension-panic-body-doc.raw",
+    "sha256": "f757e31f9f5444b87030c0e540516f3dbbce18a14afcd94a6c3e484fe10461a5",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346857) panicked at src/lib.rs:21:38:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-large.crlf",
+    "raw": "test_output_ownership_extensions/extension-panic-body-large.crlf.raw",
+    "sha256": "b24a4299e5e8e48f200a9285c0fd21066777445d0b9444356ee9e63316248564",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-large",
+    "raw": "test_output_ownership_extensions/extension-panic-body-large.raw",
+    "sha256": "fee0ce5e7075801681925aca591fc3e579c1c239ada4fe29419151a0413485a7",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346721) panicked at src/lib.rs:21:38:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-quoted.crlf",
+    "raw": "test_output_ownership_extensions/extension-panic-body-quoted.crlf.raw",
+    "sha256": "8176de880d7d013a55d6c74e3d195d5e8f6f3a9c91818bb06c2ba52c2eeec577",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-quoted",
+    "raw": "test_output_ownership_extensions/extension-panic-body-quoted.raw",
+    "sha256": "37d842ae95d392e162563a7d8667d8be6bd2a4ffc3fb23b6821611fc793cd17f",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26347529) panicked at src/lib.rs:21:38:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-sibling.crlf",
+    "raw": "test_output_ownership_extensions/extension-panic-body-sibling.crlf.raw",
+    "sha256": "02e4dc8352800e9bdb1a1fd1a59c5118f486f5dfd3867b78be807a673e8bc2ea",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body-sibling",
+    "raw": "test_output_ownership_extensions/extension-panic-body-sibling.raw",
+    "sha256": "228ba0241bb85e737ff0698ffb81cf6e06bed3e655192c7a750d586f61fe7d34",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346797) panicked at src/lib.rs:21:38:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body.crlf",
+    "raw": "test_output_ownership_extensions/extension-panic-body.crlf.raw",
+    "sha256": "6966d32f62a965b846c35cf08d797228017b138f9042e9f0a4327568a8c44e4f",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/extension-panic-body",
+    "raw": "test_output_ownership_extensions/extension-panic-body.raw",
+    "sha256": "12c6f67282af083104efa60b5b658fc250276c87b1ca31c0ab9f289ea237c6c7",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (26346638) panicked at src/lib.rs:21:38:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/followup-different-names-crlf",
+    "raw": "test_output_cargo_runs/followup-different-names-crlf.raw",
+    "sha256": "68d5f3032d31e19ed35c256f66a0e50342ff291cc79358eea1a85daf54e66616",
+    "wave_names": [
+      "actual",
+      "second"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34332293) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/followup-different-names",
+    "raw": "test_output_cargo_runs/followup-different-names.raw",
+    "sha256": "82d354cb9a7735eb092209fc33d07e2639d48fa8b1fbb5ee1da97253b1a374ed",
+    "wave_names": [
+      "actual",
+      "second"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34332293) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/followup-different-targets-crlf",
+    "raw": "test_output_cargo_runs/followup-different-targets-crlf.raw",
+    "sha256": "33f2359a26d41185a3f281187cbb12099b6f9dec45fbd1f24aed7c05a239d653",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34332537) panicked at tests/first.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/followup-different-targets",
+    "raw": "test_output_cargo_runs/followup-different-targets.raw",
+    "sha256": "56d98a140cdd83b6663fec2535e21b9b9abeda18743592dea8b887440efb91bb",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34332537) panicked at tests/first.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/followup-single-multi-target-crlf",
+    "raw": "test_output_cargo_runs/followup-single-multi-target-crlf.raw",
+    "sha256": "27d5860ba172f4674dc960758d9ac77f833e22db08f9be29f4180a88320f7f2a",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34332793) panicked at tests/first.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/followup-single-multi-target",
+    "raw": "test_output_cargo_runs/followup-single-multi-target.raw",
+    "sha256": "20323a93100362ee450c54d308f95ab951ebe57f4efd27324d7ee51f899b910c",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34332793) panicked at tests/first.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/followup-three-runs-crlf",
+    "raw": "test_output_cargo_runs/followup-three-runs-crlf.raw",
+    "sha256": "f3036bd803c3ea1f85f8d1a0078033d60d0276cc401dc0bce1e171dad5fa9006",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34332673) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/followup-three-runs",
+    "raw": "test_output_cargo_runs/followup-three-runs.raw",
+    "sha256": "89a389cf1d80cb8dd75aedec5c1c1c3c4db8b39b1910ee9d04f01b262795514a",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34332673) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-doctest-crlf",
+    "raw": "test_output_cargo_runs/fresh-doctest-crlf.raw",
+    "sha256": "8ab6dc71e448fa6792c3e62f3ddcf0e9a50fda350a7c3b6fac6b6f4e38c9200a",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274324) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-doctest",
+    "raw": "test_output_cargo_runs/fresh-doctest.raw",
+    "sha256": "a41337e5289a47bdc6e6780033bc87e577ac2af15df9cdb5006524198b696a34",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274324) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-embedded-should-crlf",
+    "raw": "test_output_cargo_runs/fresh-embedded-should-crlf.raw",
+    "sha256": "7c16f63ba00cb5fe46cd3de48206508dfdf6864d298b008b95537d71991af882",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274595) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-embedded-should",
+    "raw": "test_output_cargo_runs/fresh-embedded-should.raw",
+    "sha256": "41b4c1b6b5b451d9dc8d5cc6f142ca4cdc0ff65f5e7dca60a769f5230b03d843",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274595) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-exit-status-crlf",
+    "raw": "test_output_cargo_runs/fresh-exit-status-crlf.raw",
+    "sha256": "6c34c60fb626e627cc214aa516b15bc13833a39e64da9f441056e8dd3559321c",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274385) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-exit-status",
+    "raw": "test_output_cargo_runs/fresh-exit-status.raw",
+    "sha256": "c96ef1df985f8a14e18152d4fa672c491c16fa62638634671417777481cc2b78",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274385) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-indented-crlf",
+    "raw": "test_output_cargo_runs/fresh-indented-crlf.raw",
+    "sha256": "27bf510da950bac50eeb42de1d107df5e30bb68f25b7f2762c68a736a6dffff1",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274512) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-indented",
+    "raw": "test_output_cargo_runs/fresh-indented.raw",
+    "sha256": "c102fc3ddadc254b1acc824054ec4bc9a4cb7766d9cd67f09b83e242d170273f",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274512) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-large-crlf",
+    "raw": "test_output_cargo_runs/fresh-large-crlf.raw",
+    "sha256": "77d58870ea1c1971d5aa16ae9c1a7252279f96bcbe91d998e0fec01828a7de6e",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274784) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-large",
+    "raw": "test_output_cargo_runs/fresh-large.raw",
+    "sha256": "3fe1fd15c2f9a2d8cdcf574e91b278a2317357c2fd39b021affb452aa2e5ff26",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274784) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-many-panics-large-crlf",
+    "raw": "test_output_cargo_runs/fresh-many-panics-large-crlf.raw",
+    "sha256": "b1d3e48bdafe077f9dbeb4926827f6fe0d4861f2efaa234bd2a35a40375b0712",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed.rs:0:5:",
+      "printed panic example 0"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-many-panics-large",
+    "raw": "test_output_cargo_runs/fresh-many-panics-large.raw",
+    "sha256": "aa14e6c7c98b2d92096b4247c45f99a4bb18509dbe66f98d4b087c2b48aa222f",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' panicked at printed.rs:0:5:",
+      "printed panic example 0"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-many-sibling-panics-large-crlf",
+    "raw": "test_output_cargo_runs/fresh-many-sibling-panics-large-crlf.raw",
+    "sha256": "eabd00ebc98a1412d3ae962406dc540fda7d51bd565879a4a7b5aec34b6bbe32",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'other' panicked at printed.rs:0:5:",
+      "printed panic example 0"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-many-sibling-panics-large",
+    "raw": "test_output_cargo_runs/fresh-many-sibling-panics-large.raw",
+    "sha256": "c85bf183c36d467fc2c73768f90350dc0796c6e131e3a2a0f7ca3c8ddcacd48c",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'other' panicked at printed.rs:0:5:",
+      "printed panic example 0"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-panic-plain-compiler-crlf",
+    "raw": "test_output_cargo_runs/fresh-panic-plain-compiler-crlf.raw",
+    "sha256": "57ad3327d04fda14c401272a5f03a6fb79ae799d0876fd93eb0a0e507981cfde",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274666) panicked at src/lib.rs:19:37:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-panic-plain-compiler",
+    "raw": "test_output_cargo_runs/fresh-panic-plain-compiler.raw",
+    "sha256": "6bd28e56d5662b81d06a4e8295ffb3ed725c894b198732498ac13fff9ab42cad",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274666) panicked at src/lib.rs:19:37:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-plain-crlf",
+    "raw": "test_output_cargo_runs/fresh-plain-crlf.raw",
+    "sha256": "5eb8e6357cfc183d4ff8d6224f90530ad5e1c4f50f0a327f3af3781791628824",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274728) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-plain",
+    "raw": "test_output_cargo_runs/fresh-plain.raw",
+    "sha256": "696c18d6ba27028966a88f80cbb147c302b3943b0f7c718da5465982cb974474",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274728) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-different-feature-crlf",
+    "raw": "test_output_cargo_runs/fresh-repeat-different-feature-crlf.raw",
+    "sha256": "dec8d01960bf6532232e5d0cf50cd6d1e328c4835a16776e4770136d584ba0a9",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275596) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-different-feature",
+    "raw": "test_output_cargo_runs/fresh-repeat-different-feature.raw",
+    "sha256": "152f160259801b8eb681fd8df1a6f537b1d3815c8b3b530145f99e6fcd911fd7",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275596) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-fail-fail-crlf",
+    "raw": "test_output_cargo_runs/fresh-repeat-fail-fail-crlf.raw",
+    "sha256": "da2e5444ecbdc718a51c62afabb6778f70c8eba960b7ad68f3749312fd72eaed",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275234) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-fail-fail",
+    "raw": "test_output_cargo_runs/fresh-repeat-fail-fail.raw",
+    "sha256": "a5dcfab5b0cc73b8b90636427905b08974acad54a0fc8b2b52ee882899de942f",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275234) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-fail-pass-crlf",
+    "raw": "test_output_cargo_runs/fresh-repeat-fail-pass-crlf.raw",
+    "sha256": "783d72d2459c8d34890c97071f436ac8b0dcf625cd29fdce047e649f662a7eb0",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275362) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-fail-pass",
+    "raw": "test_output_cargo_runs/fresh-repeat-fail-pass.raw",
+    "sha256": "03d8e821c68b75ed0aad8fd71a247f7213dce8de9142e51365adf174aa0469d1",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275362) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-large-crlf",
+    "raw": "test_output_cargo_runs/fresh-repeat-large-crlf.raw",
+    "sha256": "1f06225fa849950ff8a96a39876eaef8ae60496562aff34223a32444980442a9",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275478) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-large",
+    "raw": "test_output_cargo_runs/fresh-repeat-large.raw",
+    "sha256": "7ad3d9adeda6b4111f428ded8b120dc4a541dd151de2a452a5239aace9d7708d",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275478) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-pass-fail-crlf",
+    "raw": "test_output_cargo_runs/fresh-repeat-pass-fail-crlf.raw",
+    "sha256": "ec7e5979f3417d5db51b9f88505affe5738e67f3b91aa2806d44c14012e74eac",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275434) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-pass-fail",
+    "raw": "test_output_cargo_runs/fresh-repeat-pass-fail.raw",
+    "sha256": "700323c9127c4884030a48b9f0bcde948065f599cc53a77be8a5d6e55e7da885",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275434) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-quiet-crlf",
+    "raw": "test_output_cargo_runs/fresh-repeat-quiet-crlf.raw",
+    "sha256": "6af2a4e19ff91e5ffbecc29b96c6a0798e77516b73dde2cd31bef463381f430b",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275713) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-repeat-quiet",
+    "raw": "test_output_cargo_runs/fresh-repeat-quiet.raw",
+    "sha256": "2a97bcd5abcba9f9c7165b8784d3e68f96c7ed3ade961bebca4d87632970492f",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34275713) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-stderr-crlf",
+    "raw": "test_output_cargo_runs/fresh-stderr-crlf.raw",
+    "sha256": "12792641a3dbd6b08246abd11f1f695857fa5e9341d2554632266e1bda9b3a50",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274459) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/fresh-stderr",
+    "raw": "test_output_cargo_runs/fresh-stderr.raw",
+    "sha256": "715e1a63ed488904ddf6a58d309b3dfe4749d8b944632d57a1653e7ffb0fff60",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (34274459) panicked at src/lib.rs:24:5:",
+      "REAL_REPAIR_MARKER run1"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/new-same-binary-twice",
+    "raw": "test_output_ambiguity/new-same-binary-twice.raw",
+    "sha256": "8094062024e4223a8c3d096d2957f0106d7b05bd1af9b59c95503a881e1b9ca5",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22123410) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/new-trailing-note",
+    "raw": "test_output_ambiguity/new-trailing-note.raw",
+    "sha256": "6bc690fb7b659be6dadaddbc39ce685acde22caa8adf295f7e8ff15ae3e7037f",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22123410) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-compiler-large.crlf",
+    "raw": "test_output_ownership/compiler-large.crlf.raw",
+    "sha256": "3e802f02265924d8401d7d2054baef6eb3e35bca3c3be07811a28239c5aa5efa",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-compiler-large",
+    "raw": "test_output_ownership/compiler-large.raw",
+    "sha256": "afb4c33b1744523f0eb7ee24925281433af8ee7f28e1f0e3deb6751c5a5d64d4",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22126552) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-compiler-quoted-large.crlf",
+    "raw": "test_output_ownership/compiler-quoted-large.crlf.raw",
+    "sha256": "dba57ee72dbcc71ffdc1e55bdc3321cf34dff27bb66513420f8ace74da7385ad",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-compiler-quoted-large",
+    "raw": "test_output_ownership/compiler-quoted-large.raw",
+    "sha256": "236f03e8e4d7e5591905d642e92a1259bdf346b1cb11646a389f4a714bf9e363",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22126740) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-banner-only-large.crlf",
+    "raw": "test_output_ownership/complete-banner-only-large.crlf.raw",
+    "sha256": "5002877815159acad2d877024d8e3b0538ef3af4d1c85d6f15cbacdedada52c6",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-banner-only-large",
+    "raw": "test_output_ownership/complete-banner-only-large.raw",
+    "sha256": "826d3bb5dd47e25ee043b08743f9a6ec2d532e6e2c44b12b4967c4891838223c",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22125350) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-banner-only.crlf",
+    "raw": "test_output_ownership/complete-banner-only.crlf.raw",
+    "sha256": "5c1c60c2dafa02ba1949f2952a6a0457e222961f629a3ee1d2ce8070de58c438",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-banner-only",
+    "raw": "test_output_ownership/complete-banner-only.raw",
+    "sha256": "09f7e528a95cacc3acbec6e3b5514fc3416638f9bac02632d6011f8859ca7bee",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22125131) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-doc.crlf",
+    "raw": "test_output_ownership/complete-doc.crlf.raw",
+    "sha256": "ffa8d99d039846deef80097f065863ce38fde0a4689ad3fa130ceabc559cfc81",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-doc",
+    "raw": "test_output_ownership/complete-doc.raw",
+    "sha256": "310394ff78db2097ffe9cdcc8f85922939f5b83c243b05c212056fbdca335e3d",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22124172) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-large.crlf",
+    "raw": "test_output_ownership/complete-large.crlf.raw",
+    "sha256": "2c595cbf0a28a17c9cd35736a54ab649aeae329163abac3e20316e4a186ecbcc",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-large",
+    "raw": "test_output_ownership/complete-large.raw",
+    "sha256": "edda78659959e251ddec2fb3bc3efd3ddc08a87097a97f29d3df8323fd9b8304",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22124872) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-stderr.crlf",
+    "raw": "test_output_ownership/complete-stderr.crlf.raw",
+    "sha256": "091eca26df8501282849df46d715e0f1887bad6128e93b94f6ebb89340c5df63",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete-stderr",
+    "raw": "test_output_ownership/complete-stderr.raw",
+    "sha256": "da6b6c2f1673e6c8e3f0b470aff820bf35e18c75c00c78c88f23223fff498830",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22124541) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete.crlf",
+    "raw": "test_output_ownership/complete.crlf.raw",
+    "sha256": "99e31f3f3127ed9ee30832a3263a216ad1ffc5b24e5eec4805b7973225ee4367",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-complete",
+    "raw": "test_output_ownership/complete.raw",
+    "sha256": "1def7e8660a7e2984610d342fcea8fea72a56ff67a9267e2ec9b64f796ebdf07",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22123788) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-container.crlf",
+    "raw": "test_output_ownership/container.crlf.raw",
+    "sha256": "849f55d3be473c221a2aad0b0a6889e725a8fe77c3314d45cc3b655f75fc6984",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-container",
+    "raw": "test_output_ownership/container.raw",
+    "sha256": "e40aa390b33f849ba9be3d46e5f6091574a6ed1f554cb90cbb51505311473f2d",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22125545) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-control.crlf",
+    "raw": "test_output_ownership/control.crlf.raw",
+    "sha256": "da2ccee82f7c0819d8b67d61de33cb608093af35cd7f8027d524ad1595c02241",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-control",
+    "raw": "test_output_ownership/control.raw",
+    "sha256": "beab1470340f937744e78c76238ca722945635ef133de16a62c78368048c84cb",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22123410) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-incomplete.crlf",
+    "raw": "test_output_ownership/incomplete.crlf.raw",
+    "sha256": "acd3bbbe853c74a76d38fce381e1076517f0c123d4b2247c9f335ba4a62cca6c",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-incomplete",
+    "raw": "test_output_ownership/incomplete.raw",
+    "sha256": "a84f53d208e421348ed80d233d4e5d4ca9ba38ccbbf6254a79823193e4e82dd1",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22126188) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-quoted.crlf",
+    "raw": "test_output_ownership/quoted.crlf.raw",
+    "sha256": "b37434d4c408a1acd4af856357584898bba1b83d30fcfebf9da9496512b65558",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-quoted",
+    "raw": "test_output_ownership/quoted.raw",
+    "sha256": "a82cd872de7c8bc7106f69b22c4b5b59c12e895c08e6f98af9ce5c201abcecdf",
+    "wave_names": [
+      "actual",
+      "invented"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22125913) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-unclosed-quote-large.crlf",
+    "raw": "test_output_ownership/unclosed-quote-large.crlf.raw",
+    "sha256": "43d2177be5a51dd773b3e6418703342c8ddd841c19c06944d4d156d742caac3b",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-unclosed-quote-large",
+    "raw": "test_output_ownership/unclosed-quote-large.raw",
+    "sha256": "dad9bb18af7cdd233523136b8664e3194c45d25195766e946cef293015e5b375",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22127429) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-unclosed-quote.crlf",
+    "raw": "test_output_ownership/unclosed-quote.crlf.raw",
+    "sha256": "d13a746231874911cccec87b6f2ca1d56c0cb862440c5fe5ae3fbd390c2de202",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "inputs/real-unclosed-quote",
+    "raw": "test_output_ownership/unclosed-quote.raw",
+    "sha256": "631ffc86db983b9818fd9564b99f8ae2556c4727a9b591db8aabcb05db27fd29",
+    "wave_names": [
+      "actual"
+    ],
+    "wave_repairs": [
+      "thread 'actual' (22126971) panicked at src/lib.rs:26:5:",
+      "REAL_REPAIR_MARKER"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-cached-custom-features-crlf",
+    "raw": "test_output_cargo_runs/sibling-cached-custom-features-crlf.raw",
+    "sha256": "0047c897c2c23f7097df918aacd7961f3a6338f0e7e9435c9d3e94daa7d9440c",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-cached-custom-features",
+    "raw": "test_output_cargo_runs/sibling-cached-custom-features.raw",
+    "sha256": "cdc95dd2cffd6a49c7534927fee27463962abe21efc1e3209a005d590852353e",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-cached-release-features-crlf",
+    "raw": "test_output_cargo_runs/sibling-cached-release-features-crlf.raw",
+    "sha256": "c399ad46b6d206507f9fe55ad819662fd8c1a13061a5c608613bd57377a3d007",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-cached-release-features",
+    "raw": "test_output_cargo_runs/sibling-cached-release-features.raw",
+    "sha256": "2ddbacbfd37c0cca2e966fca8a17770195496892a477bee547c3743089a67488",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-cached-warning-crlf",
+    "raw": "test_output_cargo_runs/sibling-cached-warning-crlf.raw",
+    "sha256": "a31a63fcf114d49890509f045f8a70edbbc889231700e344d74bdf58aec7d49d",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-cached-warning",
+    "raw": "test_output_cargo_runs/sibling-cached-warning.raw",
+    "sha256": "849d68274764bfc3372e84cf85edfa565dff86e56065d638cda8ccd38d08340d",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-doctest-loop-crlf",
+    "raw": "test_output_cargo_runs/sibling-doctest-loop-crlf.raw",
+    "sha256": "29d672537c5dccc8621869c1c6f7aec4128766c9062f7e1482b300715868f2a9",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-doctest-loop",
+    "raw": "test_output_cargo_runs/sibling-doctest-loop.raw",
+    "sha256": "945dc530205f0b0070f40479f403e4a1070a388614c9ea426e4573629182b40f",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-doctest-missing-panic-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-doctest-missing-panic-large-crlf.raw",
+    "sha256": "5164129a618470f3d5b7cb6b2de6bd2f632ccdd05c0cc35d052a5e8f371e08db",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-doctest-missing-panic-large",
+    "raw": "test_output_cargo_runs/sibling-doctest-missing-panic-large.raw",
+    "sha256": "97978ce72e1d7306ff10e32ee9f45a996027039e31a340edb024da164c626f63",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-doctest-panics-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-doctest-panics-large-crlf.raw",
+    "sha256": "4e3ef8d1442ef7aa9ddfe285f3281d697e8310d6e5625e6bae7081760200344f",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-doctest-panics-large",
+    "raw": "test_output_cargo_runs/sibling-doctest-panics-large.raw",
+    "sha256": "ddfb69cdb6a5e0e0f83b5a5b893a4d2294bbf08cf6b67aea85d1e2b93b964c2a",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-many-errors-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-many-errors-large-crlf.raw",
+    "sha256": "64db6488a05375dce9572abc31f9341c36d514e8b7b9df55ec89f46bf908fd4a",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-many-errors-large",
+    "raw": "test_output_cargo_runs/sibling-many-errors-large.raw",
+    "sha256": "5080c3a150e7bc63e94f597b9b46f8bd4d6839113e4de0c30ee3439a276168c7",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-many-panics-numeric-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-many-panics-numeric-large-crlf.raw",
+    "sha256": "4cc3a25f7929d502667b4e5023f20f4e26f6c4041a01a14d18e2285805df4ea7",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-many-panics-numeric-large",
+    "raw": "test_output_cargo_runs/sibling-many-panics-numeric-large.raw",
+    "sha256": "088dbd7a2c06454244abbed4309834301f6e6032e115384e79076574b6cab3a5",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-many-panics-stderr-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-many-panics-stderr-large-crlf.raw",
+    "sha256": "2d3d1899873dca4609c02bc122991e8e1bc38282076eab503af5c26828c19931",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-many-panics-stderr-large",
+    "raw": "test_output_cargo_runs/sibling-many-panics-stderr-large.raw",
+    "sha256": "4ef763ed528e23b5bc72af534ff5ffc12c08c004c54524fef559a3ac2789b014",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-missing-panic-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-missing-panic-large-crlf.raw",
+    "sha256": "b53b1c596e886fe569b2c67a975dff05abc6b279f3855f31df7b68fd1e426f51",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-missing-panic-large",
+    "raw": "test_output_cargo_runs/sibling-missing-panic-large.raw",
+    "sha256": "b9f50e0bffc8076a1169f54ebeec7046eff0e738911e85f1955d2621730b768a",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-package-loop-crlf",
+    "raw": "test_output_cargo_runs/sibling-package-loop-crlf.raw",
+    "sha256": "3165e6f8ec71bd6c02467d659357f4f81af075c33ac694d327bcb89593b79ac1",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-package-loop",
+    "raw": "test_output_cargo_runs/sibling-package-loop.raw",
+    "sha256": "5a81e7f0f5e0cb1bf56b24471cd1b04b157e6f2f8c1f8c867ab26171a8ee9fa8",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-panic-message-error-crlf",
+    "raw": "test_output_cargo_runs/sibling-panic-message-error-crlf.raw",
+    "sha256": "a481a62b10f7c02c65af76b3b6ea99af068318a5229d8196df740ba437926740",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-panic-message-error",
+    "raw": "test_output_cargo_runs/sibling-panic-message-error.raw",
+    "sha256": "d6f342a9b8a6c67b4f6678e602e22660ec6b356621ec830e293da7db15ec8901",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-panic-message-other-crlf",
+    "raw": "test_output_cargo_runs/sibling-panic-message-other-crlf.raw",
+    "sha256": "23b662c6eec6cbeb936d587a731f85c44c5f9482510b8a816eaeda27fe47a087",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-panic-message-other",
+    "raw": "test_output_cargo_runs/sibling-panic-message-other.raw",
+    "sha256": "ce9625c83c20337bd64a04f87b5ff4cb62e6ee457d532baba156740ba2b93848",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-passing-between-crlf",
+    "raw": "test_output_cargo_runs/sibling-passing-between-crlf.raw",
+    "sha256": "69bd78c97d75365502ea134f50aeed14b2d7420915b7bbec203af1cd768ee12a",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-passing-between",
+    "raw": "test_output_cargo_runs/sibling-passing-between.raw",
+    "sha256": "5aefefc4f78c085b694cfab1b22ad9ca2db17d0de885cbd7eb363311ce5b45a0",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-printed-blank-completed-run-crlf",
+    "raw": "test_output_cargo_runs/sibling-printed-blank-completed-run-crlf.raw",
+    "sha256": "9cf32ac0a0317beceda31bd6b12ae5dd3d5483d4316a2913614e7d0d037477a2",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-printed-blank-completed-run",
+    "raw": "test_output_cargo_runs/sibling-printed-blank-completed-run.raw",
+    "sha256": "1ed49ad8717634203e727e51d5190cd9c3000b8b02a6877f177149b6cad4569d",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-printed-completed-run-crlf",
+    "raw": "test_output_cargo_runs/sibling-printed-completed-run-crlf.raw",
+    "sha256": "d0f82ff4bf5475a52a35ad678cc36039ef922a5989b2e1bddc93ee037ab20c34",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-printed-completed-run",
+    "raw": "test_output_cargo_runs/sibling-printed-completed-run.raw",
+    "sha256": "0c794474e7b7bc598bb6eb195d256f90b1cc9c9ec7fcf6385c4a02731210ab2b",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-quiet-doctest-panics-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-quiet-doctest-panics-large-crlf.raw",
+    "sha256": "f761e96187188476f5470c66fdff3b6f91cb66ed2ed0d402304d8bacae293f27",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-quiet-doctest-panics-large",
+    "raw": "test_output_cargo_runs/sibling-quiet-doctest-panics-large.raw",
+    "sha256": "2215a7320209e76ce9ff4c7e66c9bc9b751cf09e20305729f100d8dc369bfad6",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-quoted-panic-after-owner-crlf",
+    "raw": "test_output_cargo_runs/sibling-quoted-panic-after-owner-crlf.raw",
+    "sha256": "693bacea887a71f669678851284272050d442bf001ec3ab2c17b5e53bc7777de",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-quoted-panic-after-owner",
+    "raw": "test_output_cargo_runs/sibling-quoted-panic-after-owner.raw",
+    "sha256": "6521442f24edb463ebac4ffcaeae7ef49a2dba0a35ad941664a4f0699e28c883",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-result-error-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-result-error-large-crlf.raw",
+    "sha256": "c6033cdf20625f14aec61c4cbd816651bf0239349a39658bbd1217830739af1b",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-result-error-large",
+    "raw": "test_output_cargo_runs/sibling-result-error-large.raw",
+    "sha256": "0d366a400f2ca119fef713f3f8fb42edd7c3acb1f3f13e18154881317d86c209",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-result-error-partial-footer-crlf",
+    "raw": "test_output_cargo_runs/sibling-result-error-partial-footer-crlf.raw",
+    "sha256": "18a3decc65a3838b00c6c31dd81b80e22cb567aeafa53b5b4e0bca1dce29e82b",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-result-error-partial-footer",
+    "raw": "test_output_cargo_runs/sibling-result-error-partial-footer.raw",
+    "sha256": "41d77bc82ff32f00226492f9dab091f1e9cfeab3d06740f3cef6b294ec74201b",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-shell-loop-crlf",
+    "raw": "test_output_cargo_runs/sibling-shell-loop-crlf.raw",
+    "sha256": "06fb772b996a03c4f7446645b8986ceb526a0aeaaba58f60dbb0adb696fdd623",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-shell-loop",
+    "raw": "test_output_cargo_runs/sibling-shell-loop.raw",
+    "sha256": "eca87d061d2bb295fc08ac349e994d41529dd92c3ceb4b5e78db5327e1f78bbd",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-shell-preamble-crlf",
+    "raw": "test_output_cargo_runs/sibling-shell-preamble-crlf.raw",
+    "sha256": "853de7ad84dc199645f06cab4879eb2a7c0abd307e1524741ffd16485a3d14a2",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-shell-preamble",
+    "raw": "test_output_cargo_runs/sibling-shell-preamble.raw",
+    "sha256": "f5794f960d57d3974a7c5cd512aafac063a4ff57ff6393bb493264b13c58676e",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-single-target-report-crlf",
+    "raw": "test_output_cargo_runs/sibling-single-target-report-crlf.raw",
+    "sha256": "45fac72a11a799773eb081d75ae7d50a9ea65c43bb53504ed4b0bbc92187080f",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-single-target-report",
+    "raw": "test_output_cargo_runs/sibling-single-target-report.raw",
+    "sha256": "d36740eb59302fc90e5768fc595796acdb623868d5b5978d0da07c5f66ef4458",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-suppressed-panic-loop-crlf",
+    "raw": "test_output_cargo_runs/sibling-suppressed-panic-loop-crlf.raw",
+    "sha256": "a32c9068486eef885dbce5d5320392aa032b25e74c1f2e5fe29e0d0a57946599",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-suppressed-panic-loop",
+    "raw": "test_output_cargo_runs/sibling-suppressed-panic-loop.raw",
+    "sha256": "9d49bea1bfd01908e48aaca621ca468b9da1030c1592bd6c7baa6393dca5911e",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-target-row-noise-crlf",
+    "raw": "test_output_cargo_runs/sibling-target-row-noise-crlf.raw",
+    "sha256": "a5303ec95cb2e94f35d700b05cd1d2d37b7361bf56569cac24d8e0dc35ff8fe3",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-target-row-noise",
+    "raw": "test_output_cargo_runs/sibling-target-row-noise.raw",
+    "sha256": "d1ac560e2ad58eaf0ec6f40847ca8f0cbe92a2d0c6e0a74cca72b1178db7790d",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-workspace-blank-ending-crlf",
+    "raw": "test_output_cargo_runs/sibling-workspace-blank-ending-crlf.raw",
+    "sha256": "c84c1e0c0ee14b5e23a659578a1aa83db7ae558409c8734649ef4d9c52d25cc4",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-workspace-blank-ending",
+    "raw": "test_output_cargo_runs/sibling-workspace-blank-ending.raw",
+    "sha256": "38d7fdeb3ffa7289265d17e2b47c5151b2461319a6b91f3690152f7e0ac83108",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-workspace-loop-crlf",
+    "raw": "test_output_cargo_runs/sibling-workspace-loop-crlf.raw",
+    "sha256": "2303a61489d87b496cd9630ed9e9a98d8c7d6e2b2d528dd9d51fd8dff4913ac6",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-workspace-loop",
+    "raw": "test_output_cargo_runs/sibling-workspace-loop.raw",
+    "sha256": "e9d0e8b612a2c1de920219db0e80c7a17f040230073b3daa6aef92c0707257c1",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-workspace-printed-libraries-crlf",
+    "raw": "test_output_cargo_runs/sibling-workspace-printed-libraries-crlf.raw",
+    "sha256": "e338a401a486fd50741f769ff0b8bebb85b26666901fc136d558b7b3a2480bff",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-workspace-printed-libraries",
+    "raw": "test_output_cargo_runs/sibling-workspace-printed-libraries.raw",
+    "sha256": "71629c0a12e8a2bf314dc35f23ac04d7d662e960aad1e7a1afb8672891775ec1",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-wrong-panic-large-crlf",
+    "raw": "test_output_cargo_runs/sibling-wrong-panic-large-crlf.raw",
+    "sha256": "0bd19f59e3e6d16d0077d3b6f5a35671713758e7560530b49326e9e8f4bc7add",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "siblings/sibling-wrong-panic-large",
+    "raw": "test_output_cargo_runs/sibling-wrong-panic-large.raw",
+    "sha256": "72648c9b7a3b3ba89610123a751ec06270b78e38cd148071ba7bea0f44b0d788",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-between-real-runs-crlf",
+    "raw": "test_output_ambiguity/own-between-real-runs-crlf.raw",
+    "sha256": "22202891721e33cad933b15c0b661e0c935edd17da70ce2c1a5101e61431f1e8",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-between-real-runs",
+    "raw": "test_output_ambiguity/own-between-real-runs.raw",
+    "sha256": "afcebc1821ab398507c550f8593a92de393793adfb253e3e57fdd5899173c5b3",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-doctest-crlf",
+    "raw": "test_output_ambiguity/own-doctest-crlf.raw",
+    "sha256": "60d706179220d6bc62ab56c889a68aff44ca170e2590b18535f2f4facff9ae84",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-doctest-quiet-crlf",
+    "raw": "test_output_ambiguity/own-doctest-quiet-crlf.raw",
+    "sha256": "c39850a04db8971fc3378116cb586dcf27ff9f3b28e67b3b6e7fffae88ae0b76",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-doctest-quiet",
+    "raw": "test_output_ambiguity/own-doctest-quiet.raw",
+    "sha256": "97d0e2ef19666f98eb0d72089bd7bf2c3e8da8dbcccfcb4e8455109111e2f620",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-doctest",
+    "raw": "test_output_ambiguity/own-doctest.raw",
+    "sha256": "68aed743433e7066e194d45c4fb9b8773696cf1ac5a49582013bd91550026782",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-end-crlf",
+    "raw": "test_output_ambiguity/own-end-crlf.raw",
+    "sha256": "e957e97b940dd0188d16336cc4133a3751ca5ac0b7bb0753d1bbf16456ff5d9b",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-end",
+    "raw": "test_output_ambiguity/own-end.raw",
+    "sha256": "22e44fe64954d697a6f2030ffd71c759cd2321557c9ec1be3c1594b5ce0bee4c",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-middle-crlf",
+    "raw": "test_output_ambiguity/own-middle-crlf.raw",
+    "sha256": "3296f1bea6b1d3d3e890db8aa89e1cade3265da63c4ae34a02e62b13874e4e14",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-middle",
+    "raw": "test_output_ambiguity/own-middle.raw",
+    "sha256": "d8749d010dd2ccbd0f0dad7753c6e715dd700b6272d78f12e41948c7da7c07f9",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-nested-crlf",
+    "raw": "test_output_ambiguity/own-nested-crlf.raw",
+    "sha256": "3f1c99d5cd7977b75c5b703f6c28a96302460392e11827bdaa225f7306b08e63",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-nested",
+    "raw": "test_output_ambiguity/own-nested.raw",
+    "sha256": "7ed0ca25a85b56c513b9f9aa44326dd00eb172fb5705311fd93a2343666d9b00",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-start-crlf",
+    "raw": "test_output_ambiguity/own-start-crlf.raw",
+    "sha256": "ad52f47f148dd1c68904f0c8d0c86cac6daa3d977629cd05fa7fa75dcc8a9a5f",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-start",
+    "raw": "test_output_ambiguity/own-start.raw",
+    "sha256": "4b1a89e02622ade6f464f344aebd9b32a2e326d2bdd1720096eabcba8f0afc23",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-stderr-start-crlf",
+    "raw": "test_output_ambiguity/own-stderr-start-crlf.raw",
+    "sha256": "cb7ec224d547775a2692aed3d7942eccb2c34cb04c8ed4aea5e6f28d53559413",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-stderr-start",
+    "raw": "test_output_ambiguity/own-stderr-start.raw",
+    "sha256": "39825323e6063693247a2d5e7653975b27abfb796a612a17ed39a8055aa11490",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-unidentifiable-crlf",
+    "raw": "test_output_ambiguity/own-unidentifiable-crlf.raw",
+    "sha256": "e3762db1355262f29046342fe9df9a4497a9a77dcb9ac27f2595d724d13285b4",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "own/own-unidentifiable",
+    "raw": "test_output_ambiguity/own-unidentifiable.raw",
+    "sha256": "f719ab4ec358c65c7a1cbf8bf20d093de31422d2463376707b9afbe381688956",
+    "wave_names": [],
+    "wave_repairs": [],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "r18/own-native-doctest-name",
+    "raw": "test_output_ambiguity/own-native-doctest-name.raw",
+    "sha256": "c1b1926e70fb384e650897f8b9c48373fd6f1f640d3430978334b5d9cb3178cd",
+    "wave_names": [
+      "src/lib.rs - review (line 7)"
+    ],
+    "wave_repairs": [
+      "thread 'src/lib.rs - review (line 7)' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "r18/own-native-doctest-name-crlf",
+    "raw": "test_output_ambiguity/own-native-doctest-name-crlf.raw",
+    "sha256": "9f46705986e10c090783381f6929003253457f310ac39db548daf0763d0b14eb",
+    "wave_names": [
+      "src/lib.rs - review (line 7)"
+    ],
+    "wave_repairs": [
+      "thread 'src/lib.rs - review (line 7)' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "r18/own-overlap-cargo",
+    "raw": "test_output_ambiguity/own-overlap-cargo.raw",
+    "sha256": "d00df1d21109c8a21be7a08e35f717827562c4670bd63bae1761650eaa2be9df",
+    "wave_names": [
+      "a",
+      "b",
+      "c"
+    ],
+    "wave_repairs": [
+      "thread 'a' (48066036) panicked at src/lib.rs:11:10:",
+      "REAL_A_REPAIR",
+      "thread 'b' (48066053) panicked at src/lib.rs:15:5:",
+      "REAL_B_REPAIR ",
+      "thread 'c' panicked at printed-c1.rs:7:5:",
+      "printed repair c1",
+      "thread 'a' panicked at printed-a2.rs:7:5:",
+      "printed repair a2",
+      "thread 'c' panicked at printed-c2.rs:7:5:",
+      "printed repair c2",
+      "thread 'b' panicked at printed-b2.rs:7:5:",
+      "printed repair b2"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "r18/own-overlap-cargo-crlf",
+    "raw": "test_output_ambiguity/own-overlap-cargo-crlf.raw",
+    "sha256": "14e7834e1262d09e586034ebb5ed555af050095ec55ca580f5a04aa5e638a636",
+    "wave_names": [
+      "a",
+      "b",
+      "c"
+    ],
+    "wave_repairs": [
+      "thread 'a' (48066036) panicked at src/lib.rs:11:10:",
+      "REAL_A_REPAIR",
+      "thread 'b' (48066053) panicked at src/lib.rs:15:5:",
+      "REAL_B_REPAIR ",
+      "thread 'c' panicked at printed-c1.rs:7:5:",
+      "printed repair c1",
+      "thread 'a' panicked at printed-a2.rs:7:5:",
+      "printed repair a2",
+      "thread 'c' panicked at printed-c2.rs:7:5:",
+      "printed repair c2",
+      "thread 'b' panicked at printed-b2.rs:7:5:",
+      "printed repair b2"
+    ],
+    "F1": false,
+    "F2": false
+  }
+]

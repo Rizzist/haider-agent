@@ -75,12 +75,14 @@ pub enum TranscriptEntry {
     /// A turn item and its streaming accumulation state.
     Item(ItemBlock),
     /// A display-only UI note (sim `NoteRow`): auto-title, interrupt, and
-    /// mid-turn echoes. The ONLY non-envelope entry source besides Shell.
+    /// mid-turn echoes. Workspace receipts remain structured until rendering.
     Note {
         text: String,
         /// Stable identity for a selection warning echoed by reply and journal.
         selection_notice_epoch: Option<u64>,
     },
+    /// Keep workspace facts structured until the renderer has session homes.
+    Workspace { event: WorkspaceEventPayload },
     /// A daemon-enforced provider capability refusal. This is deliberately
     /// neither a failed run nor a generic note: the model can adapt and the
     /// turn remains healthy.
@@ -600,6 +602,12 @@ fn is_foldable_tool_item(item: &TurnItem) -> bool {
     )
 }
 
+#[derive(Debug)]
+struct PendingMenu {
+    menu: Menu,
+    instance: u64,
+}
+
 /// Session display state, reduced from the envelope stream.
 #[derive(Debug, Default)]
 pub struct SessionProjection {
@@ -641,7 +649,7 @@ pub struct SessionProjection {
     /// the first `computer`/`mobile` screen action of the current run,
     /// refreshed by every later one, and retired at run end or after
     /// `CU_PRESENCE_IDLE_SECS` without one (mirroring the daemon's overlay).
-    cu_presence: Option<(CuPresenceSurface, std::time::Instant)>,
+    cu_presence: Option<CuPresenceActivity>,
     /// Unique append authorities for live assistant/reasoning rows. Completed
     /// transcript items retain only their shared reply range.
     reply_writers: std::collections::HashMap<ItemId, haider_protocol::reply::ReplyArenaWriter>,
@@ -660,7 +668,13 @@ pub struct SessionProjection {
     /// fallback row until the call-id join proves whether the inline row owns
     /// the same failure.
     pending_effect_failures: Vec<PendingEffectFailure>,
-    menu: Option<Menu>,
+    /// Unresolved decisions in arrival order. A blocking question owns input
+    /// ahead of a deferred approval, while the newest decision of equal
+    /// priority is shown until it is resolved.
+    menus: Vec<PendingMenu>,
+    /// Answered locally and hidden at once, retained only until the daemon
+    /// acknowledges so permission outcome notes still use the original row.
+    retired_menus: std::collections::HashMap<haider_protocol::ids::MenuId, Menu>,
     pending_menus: std::collections::HashSet<haider_protocol::ids::MenuId>,
     menu_instance: u64,
     permission_instance: u64,
@@ -731,22 +745,30 @@ pub struct SessionProjection {
     duplicate_items: u64,
 }
 
-/// What a live computer-use session is controlling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CuPresenceSurface {
-    Screen,
-    Phone,
+#[derive(Debug, Clone, Copy)]
+struct CuPresenceActivity {
+    surface: CuPresenceSurface,
+    received_at: std::time::Instant,
+    event_age: std::time::Duration,
+    event_at_ms: Option<u64>,
 }
 
-impl CuPresenceSurface {
-    #[must_use]
-    pub const fn noun(self) -> &'static str {
-        match self {
-            Self::Screen => "screen",
-            Self::Phone => "phone",
+impl CuPresenceActivity {
+    fn age_at(self, now: std::time::Instant) -> std::time::Duration {
+        self.event_age
+            .saturating_add(now.saturating_duration_since(self.received_at))
+    }
+
+    fn is_at_least_as_recent_as(self, previous: Self) -> bool {
+        match (self.event_at_ms, previous.event_at_ms) {
+            (Some(current), Some(previous)) => current >= previous,
+            _ => self.event_age <= previous.age_at(self.received_at),
         }
     }
 }
+
+// Compatibility name for existing TUI consumers; the type is shared.
+pub use haider_protocol::presence::PresenceSurface as CuPresenceSurface;
 
 /// The presence surface a tool call operates, if any. Every `computer`
 /// action counts (the daemon overlay appears for observation too); SMS reads
@@ -869,7 +891,10 @@ impl SessionProjection {
             screen_control_items,
             has_tool_entries,
             pending_menus: menu.iter().map(|menu| menu.id.clone()).collect(),
-            menu,
+            menus: menu
+                .into_iter()
+                .map(|menu| PendingMenu { menu, instance: 0 })
+                .collect(),
             todos,
             usage,
             interrupted,
@@ -894,7 +919,7 @@ impl SessionProjection {
     pub fn apply_raw(&mut self, envelope: &RawEnvelope) -> RawOutcome {
         match self.admit(envelope) {
             Admission::Apply => {
-                self.apply_payload_json(&envelope.payload);
+                self.apply_payload_json_at(&envelope.payload, Some(envelope.committed_at_ms));
                 RawOutcome::Applied
             }
             Admission::Skip => RawOutcome::Applied,
@@ -929,6 +954,10 @@ impl SessionProjection {
     /// Decode one admitted payload into this projection; an undecodable kind
     /// is counted, never fatal (forward-compat law).
     pub fn apply_payload_json(&mut self, payload: &serde_json::Value) {
+        self.apply_payload_json_at(payload, None);
+    }
+
+    fn apply_payload_json_at(&mut self, payload: &serde_json::Value, at_ms: Option<u64>) {
         if self.apply_prompt_retraction(payload) {
             return;
         }
@@ -937,7 +966,10 @@ impl SessionProjection {
             return;
         }
         match serde_json::from_value::<EventPayload>(payload.clone()) {
-            Ok(payload) => self.apply(&payload),
+            Ok(payload) => match at_ms {
+                Some(at_ms) => self.apply_at(&payload, at_ms),
+                None => self.apply(&payload),
+            },
             Err(_)
                 if payload
                     .get("type")
@@ -996,18 +1028,15 @@ impl SessionProjection {
         match payload {
             WorkspaceEventPayload::WorkspaceUnavailable(unavailable) => {
                 self.workspace_unavailable = Some(unavailable.clone());
-                self.push_note(format!(
-                    "⚠ workspace unavailable — {} · {} ({})",
-                    unavailable.path,
-                    unavailable.reason.as_str(),
-                    unavailable.detail
-                ));
             }
-            WorkspaceEventPayload::WorkspaceSelected(selected) => {
+            WorkspaceEventPayload::WorkspaceSelected(_) => {
                 self.workspace_unavailable = None;
-                self.push_note(format!("⇄ workspace → {}", selected.path));
             }
         }
+        self.render_revision = self.render_revision.wrapping_add(1);
+        self.entries.push(TranscriptEntry::Workspace {
+            event: payload.clone(),
+        });
     }
 
     #[must_use]
@@ -1024,6 +1053,10 @@ impl SessionProjection {
     #[must_use]
     pub fn menu_owner(&self, menu: &haider_protocol::ids::MenuId) -> Option<&MenuScopeOwner> {
         self.menu_owner.get(menu)
+    }
+
+    pub fn forget_menu_owner(&mut self, menu: &haider_protocol::ids::MenuId) {
+        self.menu_owner.remove(menu);
     }
 
     /// The greatest FULLY APPLIED sequence — the only reattach cursor there
@@ -1043,6 +1076,36 @@ impl SessionProjection {
 
     /// Consume one typed payload (used by tests and the mock client).
     pub fn apply(&mut self, payload: &EventPayload) {
+        self.apply_timed(
+            payload,
+            std::time::Instant::now(),
+            std::time::Duration::ZERO,
+            None,
+        );
+    }
+
+    /// Apply a committed event using its age, including delayed delivery and replay.
+    pub fn apply_at(&mut self, payload: &EventPayload, committed_at_ms: u64) {
+        let now = std::time::Instant::now();
+        let wall = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let event_at_ms = committed_at_ms.min(u64::try_from(wall.as_millis()).unwrap_or(u64::MAX));
+        let age = wall.saturating_sub(std::time::Duration::from_millis(event_at_ms));
+        // Keep age separately so monotonic-clock subtraction cannot turn
+        // an old event into a fresh one near system startup. Clamp future
+        // stamps to the current millisecond so they cannot outrank later
+        // valid events. Equal stamps preserve admitted event order.
+        self.apply_timed(payload, now, age, Some(event_at_ms));
+    }
+
+    fn apply_timed(
+        &mut self,
+        payload: &EventPayload,
+        received_at: std::time::Instant,
+        event_age: std::time::Duration,
+        event_at_ms: Option<u64>,
+    ) {
         self.render_revision = self.render_revision.wrapping_add(1);
         match payload {
             // 954 queue deltas: consumed by the composer's queue panel
@@ -1118,17 +1181,26 @@ impl SessionProjection {
             EventPayload::MenuOpened(menu) => {
                 self.pending_menus.insert(menu.id.clone());
                 self.menu_instance = self.menu_instance.wrapping_add(1);
-                self.menu = Some(menu.clone());
+                self.menus.retain(|open| open.menu.id != menu.id);
+                self.retired_menus.remove(&menu.id);
+                self.menus.push(PendingMenu {
+                    menu: menu.clone(),
+                    instance: self.menu_instance,
+                });
             }
             EventPayload::MenuAnswered(answer) => {
                 self.pending_menus.remove(&answer.menu);
-                if self.menu.as_ref().is_some_and(|m| m.id == answer.menu) {
-                    if let Some(menu) = self.menu.as_ref()
-                        && matches!(
-                            menu.kind,
-                            haider_protocol::menu::MenuKind::Permission { .. }
-                        )
-                    {
+                if let Some(menu) = self
+                    .menus
+                    .iter()
+                    .find(|pending| pending.menu.id == answer.menu)
+                    .map(|pending| &pending.menu)
+                    .or_else(|| self.retired_menus.get(&answer.menu))
+                {
+                    if matches!(
+                        menu.kind,
+                        haider_protocol::menu::MenuKind::Permission { .. }
+                    ) {
                         let option = answer
                             .option_key
                             .as_ref()
@@ -1153,14 +1225,16 @@ impl SessionProjection {
                             });
                         }
                     }
-                    self.menu = None;
+                    self.menus.retain(|pending| pending.menu.id != answer.menu);
+                    self.retired_menus.remove(&answer.menu);
+                    self.menu_owner.remove(&answer.menu);
                 }
             }
             EventPayload::MenuClosed { menu, .. } => {
+                self.menus.retain(|open| open.menu.id != *menu);
+                self.retired_menus.remove(menu);
+                self.menu_owner.remove(menu);
                 self.pending_menus.remove(menu);
-                if self.menu.as_ref().is_some_and(|open| open.id == *menu) {
-                    self.menu = None;
-                }
             }
             EventPayload::UserMessage {
                 text, attachments, ..
@@ -1180,7 +1254,9 @@ impl SessionProjection {
                 peer_kind_label(message.from.kind).to_owned(),
                 message.message.to_owned_string(),
             ),
-            EventPayload::Item(event) => self.apply_item(event),
+            EventPayload::Item(event) => {
+                self.apply_item(event, received_at, event_age, event_at_ms)
+            }
             EventPayload::ToolResult { call_id, result } => self.apply_tool_result(call_id, result),
             EventPayload::Usage(usage) => {
                 self.usage = Some(usage.clone());
@@ -1787,7 +1863,13 @@ impl SessionProjection {
             .map(|(_, node)| node)
     }
 
-    fn apply_item(&mut self, event: &ItemEvent) {
+    fn apply_item(
+        &mut self,
+        event: &ItemEvent,
+        received_at: std::time::Instant,
+        event_age: std::time::Duration,
+        event_at_ms: Option<u64>,
+    ) {
         if self.consume_context_extension(event) {
             return;
         }
@@ -1820,7 +1902,18 @@ impl SessionProjection {
                         self.screen_control_items.insert(item_id.clone());
                     }
                     if let Some(surface) = cu_presence_surface(item) {
-                        self.cu_presence = Some((surface, std::time::Instant::now()));
+                        let activity = CuPresenceActivity {
+                            surface,
+                            received_at,
+                            event_age,
+                            event_at_ms,
+                        };
+                        if self
+                            .cu_presence
+                            .is_none_or(|previous| activity.is_at_least_as_recent_as(previous))
+                        {
+                            self.cu_presence = Some(activity);
+                        }
                     }
                     if let Some(text) = item_reply_text(item) {
                         let mut writer = haider_protocol::reply::ReplyArenaWriter::new();
@@ -2614,8 +2707,8 @@ impl SessionProjection {
     pub fn cu_presence_at(&self, now: std::time::Instant) -> Option<CuPresenceSurface> {
         let idle = std::time::Duration::from_secs(haider_protocol::computer::CU_PRESENCE_IDLE_SECS);
         self.cu_presence
-            .filter(|(_, last)| now.saturating_duration_since(*last) < idle)
-            .map(|(surface, _)| surface)
+            .filter(|activity| activity.age_at(now) < idle)
+            .map(|activity| activity.surface)
     }
 
     /// View-cache invalidation token; no semantic state is derived from it.
@@ -2652,14 +2745,39 @@ impl SessionProjection {
 
     #[must_use]
     pub fn open_menu(&self) -> Option<&Menu> {
-        self.menu.as_ref()
+        self.open_menu_state().map(|pending| &pending.menu)
+    }
+
+    fn open_menu_state(&self) -> Option<&PendingMenu> {
+        self.menus
+            .iter()
+            .rev()
+            .find(|pending| {
+                pending.menu.blocking
+                    && !matches!(
+                        pending.menu.kind,
+                        haider_protocol::menu::MenuKind::DeferredApproval { .. }
+                    )
+            })
+            .or_else(|| self.menus.last())
+    }
+
+    /// Hide an answer immediately without treating it as a daemon receipt.
+    /// Repeated local gestures cannot queue a second answer for this menu.
+    pub fn retire_local_answer(&mut self, id: &haider_protocol::ids::MenuId) {
+        if let Some(index) = self.menus.iter().position(|pending| &pending.menu.id == id) {
+            let menu = self.menus.remove(index);
+            self.pending_menus.remove(id);
+            self.retired_menus.insert(id.clone(), menu.menu);
+            self.render_revision = self.render_revision.wrapping_add(1);
+        }
     }
 
     /// Incarnations are minted at ingestion, so input identity does not
     /// format or copy the card body (which can contain a large file diff).
     #[must_use]
     pub(crate) fn menu_instance(&self) -> u64 {
-        self.menu_instance
+        self.open_menu_state().map_or(0, |pending| pending.instance)
     }
 
     #[must_use]
@@ -2996,29 +3114,62 @@ pub(crate) fn retry_marker_label(kind: &str, data: &serde_json::Value) -> Option
     }
 }
 
-/// Decode and format the durable image-created fact shared by styled and
-/// plain transcript renderers. Keeping this at the projection boundary makes
-/// the extension payload, rather than a renderer-specific side channel, the
-/// complete UI contract.
+/// Decode the durable image fact without projecting its action path.
 #[must_use]
-pub(crate) fn image_created_fact(
+pub(crate) fn image_created(
     kind: &str,
     data: &serde_json::Value,
-) -> Option<(haider_protocol::image::ImageCreatedV1, String)> {
+) -> Option<haider_protocol::image::ImageCreatedV1> {
     if kind != haider_protocol::image::IMAGE_CREATED_EXTENSION_KIND {
         return None;
     }
-    let image =
-        serde_json::from_value::<haider_protocol::image::ImageCreatedV1>(data.clone()).ok()?;
+    serde_json::from_value(data.clone()).ok()
+}
+
+/// Styled and plain image rows share the session's path projection.
+pub(crate) fn image_created_fact_with_context(
+    kind: &str,
+    data: &serde_json::Value,
+    paths: &crate::toolview::PathContext,
+) -> Option<(haider_protocol::image::ImageCreatedV1, String)> {
+    let image = image_created(kind, data)?;
+    let homes = paths
+        .homes
+        .iter()
+        .map(std::path::PathBuf::as_path)
+        .collect::<Vec<_>>();
+    let protected = haider_client::launch_origin::sanitize_origin_path_with_homes(
+        Some(std::path::Path::new(&image.path)),
+        &homes,
+    )
+    .map(|projection| {
+        matches!(
+            projection.kind,
+            haider_client::launch_origin::OriginPathKind::Redacted
+                | haider_client::launch_origin::OriginPathKind::HomeRelative
+        )
+    })
+    .unwrap_or(true);
+    let in_workspace = paths.workspace.as_deref().is_some_and(|root| {
+        haider_client::launch_origin::workspace_relative_display(
+            std::path::Path::new(&image.path),
+            std::path::Path::new(root),
+        )
+        .is_some()
+    });
+    // A wire-relative label is useful when the client lacks workspace
+    // metadata, but it cannot erase an account mask from a broad root.
+    let display = if protected || in_workspace {
+        paths.shorten(&image.path)
+    } else {
+        paths.shorten(&image.display_path)
+    };
     let dimensions = match (image.width, image.height) {
         (Some(width), Some(height)) => format!(" · {width}×{height}"),
         _ => String::new(),
     };
     let kilobytes = image.byte_len.div_ceil(1024);
-    let label = format!(
-        "🖼 image · {}{dimensions} · {kilobytes} KB",
-        image.display_path
-    );
+    let label = format!("🖼 image · {}{dimensions} · {kilobytes} KB", display);
     Some((image, label))
 }
 
