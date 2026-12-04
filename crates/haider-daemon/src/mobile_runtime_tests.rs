@@ -334,8 +334,14 @@ pub(super) async fn mobile_dispatcher_fixture_with_policy(
         .expect("mobile activation snapshot")
         .mobile_use_active;
     let factory = BrokerToolFactory::with_mobile_backend(backend);
-    let orchestration_child_tools =
-        orchestration_entry_child_tools(&factory, grant.as_ref(), None, &[], mobile_use_active);
+    let orchestration_child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        grant.as_ref(),
+        None,
+        &[],
+        mobile_use_active,
+    );
     let dispatcher = TurnToolFactory::create(
         &factory,
         WorkerToolContext {
