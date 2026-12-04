@@ -682,3 +682,283 @@ async fn append_legacy_automatic_selection(
         .await
         .expect("run-owned observation");
 }
+
+#[tokio::test]
+async fn provider_selection_warm_reads_fold_one_complete_journal_page() {
+    let cases = [
+        ("empty", 0, (1, 0)),
+        ("ordinary", 3, (1, 0)),
+        ("other-run", 2, (1, 0)),
+        ("unowned", 1, (1, 0)),
+        ("irrelevant", 3, (1, 0)),
+        ("state-byte-cut", 3, (2, 1)),
+        ("page-255", 255, (1, 0)),
+        ("page-256", 256, (1, 0)),
+        ("page-257", 257, (2, 2)),
+        ("byte-cut", 3, (2, 1)),
+        ("unknown-kind", 2, (2, 1)),
+        ("ordinary-selection", 1, (2, 1)),
+        ("another-pin", 1, (2, 1)),
+        ("index-edit", 1, (2, 1)),
+        ("prefix-edit", 0, (2, 1)),
+        ("rewind", 0, (2, 1)),
+        ("hole", 0, (0, 0)),
+        ("malformed-route", 1, (0, 0)),
+    ];
+    for (label, count, expected_io) in cases {
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let session = SessionId::new(format!("warm-selection-{label}"));
+        let run = RunId::new("original-run");
+        let other_run = RunId::new("other-run");
+        let pin = RunOutputPairPinnedV1 {
+            resolved_model: None,
+            model_catalog_key: None,
+            provider: "fake".into(),
+            model: "original-model".into(),
+            max_tokens: 4096,
+            source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet {
+                requested: 4096,
+            },
+            provider_route: None,
+            route_snapshot: Some(RunOutputRouteSnapshotV1 {
+                rebind_id: Some("original-route".into()),
+                base_url: Some("http://127.0.0.1".into()),
+                account: None,
+                resolved_alias: None,
+                resolved_seen: false,
+                selection_epoch: Some(1),
+                reset_epoch: None,
+            }),
+        };
+        let mut initial = vec![
+            event(
+                &session,
+                &run,
+                1,
+                serde_json::to_value(EventPayload::RunState(RunState::Queued)).expect("queued"),
+            ),
+            event(
+                &session,
+                &run,
+                2,
+                serde_json::to_value(pin.to_event(&run).expect("pin")).expect("pin value"),
+            ),
+            event(
+                &session,
+                &run,
+                3,
+                serde_json::to_value(EventPayload::RunState(RunState::Thinking)).expect("thinking"),
+            ),
+        ];
+        store.append(&mut initial).await.expect("initial journal");
+        let mut reader = RunOutputPairReader::new(session.clone(), run.clone());
+        assert_eq!(
+            hub.run_output_pair_with_reader(&mut reader)
+                .await
+                .expect("cold read")
+                .expect("cold pair")
+                .model,
+            "original-model"
+        );
+        let mut suffix = Vec::new();
+        for index in 0..count {
+            let terminal = index + 1 == count;
+            let mut payload = match label {
+                "ordinary" if index == 1 => {
+                    serde_json::to_value(EventPayload::RunState(RunState::Waiting {
+                        reason: haider_protocol::state::WaitReason::UsageLimit {
+                            until_ms: Some(1234),
+                            window: "fixture".into(),
+                            provider: "fake".into(),
+                            account: "fixture-account".into(),
+                            source: haider_protocol::state::LimitResetSource::Header,
+                            credit_offer: false,
+                        },
+                    }))
+                    .expect("usage wait")
+                }
+                "irrelevant" | "byte-cut" if !terminal => {
+                    serde_json::json!({"type":"item", "event":"completed", "item_id":format!("ordinary-{index}"), "item":{"item":"extension", "kind":"ordinary_fixture_v1", "data":{"body":"x".repeat(if label=="byte-cut" {768*1024} else {1024})}}})
+                }
+                "unknown-kind" if !terminal => {
+                    serde_json::json!({"type":"future_fixture_v1", "ignored":true})
+                }
+                "ordinary-selection" | "index-edit" => {
+                    serde_json::json!({"type":"model_selected", "provider":"fake", "model":"next-turn", "selection_epoch":99})
+                }
+                "another-pin" => serde_json::to_value(pin.to_event(&other_run).expect("other pin"))
+                    .expect("other pin value"),
+                "malformed-route" => {
+                    serde_json::json!({"type":"item", "event":"completed", "item_id":"malformed-route", "item":{"item":"extension", "kind":RunOutputRouteSnapshotV1::RESOLVED_KIND, "data":7}})
+                }
+                "other-run" if index == 0 => {
+                    serde_json::to_value(EventPayload::RunState(RunState::Queued))
+                        .expect("other queued")
+                }
+                _ => serde_json::to_value(EventPayload::RunState(if terminal {
+                    RunState::Done
+                } else {
+                    RunState::Thinking
+                }))
+                .expect("state"),
+            };
+            if label == "state-byte-cut" && !terminal {
+                payload["fixture_padding"] = "x".repeat(768 * 1024).into();
+            }
+            let mut row = event(
+                &session,
+                if matches!(label, "other-run" | "another-pin") {
+                    &other_run
+                } else {
+                    &run
+                },
+                index + 10,
+                payload,
+            );
+            if label == "unowned" {
+                row.run_id = None;
+            }
+            if label == "other-run" {
+                row.branch_id = Some(BranchId::new("other-branch"));
+            }
+            suffix.push(row);
+        }
+        let suffix_bytes = suffix
+            .iter()
+            .map(haider_protocol::envelope::envelope_weight_bytes)
+            .fold(0_usize, usize::saturating_add);
+        if label.starts_with("page-") {
+            assert!(
+                suffix_bytes < 1024 * 1024,
+                "row-limit fixture must fit the byte budget"
+            );
+        } else if matches!(label, "state-byte-cut" | "byte-cut") {
+            assert!(
+                suffix_bytes > 1024 * 1024,
+                "byte-limit fixture must exceed the byte budget"
+            );
+        }
+        if !suffix.is_empty() {
+            store.append(&mut suffix).await.expect("suffix");
+        }
+        if matches!(label, "index-edit" | "prefix-edit" | "rewind" | "hole") {
+            let connection = rusqlite::Connection::open(root.path().join("store.sqlite"))
+                .expect("fixture journal");
+            if matches!(label, "rewind" | "hole") {
+                connection
+                    .pragma_update(None, "foreign_keys", false)
+                    .expect("disable derived-row foreign keys for corruption fixture");
+            }
+            match label {
+                "index-edit" => {
+                    connection.execute("UPDATE events SET payload_kind='excluded_fixture' WHERE session_id=?1 AND seq=?2", rusqlite::params![session.as_str(), i64::try_from(suffix[0].seq).expect("fixture sequence")]).expect("index edit");
+                }
+                "prefix-edit" => {
+                    let mut replacement = initial[1].clone();
+                    let mut changed_pin = pin.clone();
+                    changed_pin.model = "edited-model".into();
+                    replacement.payload =
+                        serde_json::to_value(changed_pin.to_event(&run).expect("edited pin"))
+                            .expect("edited value")
+                            .into();
+                    let mut encoded = Vec::new();
+                    haider_protocol::envelope::write_envelope_messagepack(
+                        &mut encoded,
+                        &replacement,
+                    )
+                    .expect("encode fixture");
+                    connection
+                        .execute(
+                            "UPDATE events SET envelope_json=?1 WHERE session_id=?2 AND seq=?3",
+                            rusqlite::params![
+                                encoded,
+                                session.as_str(),
+                                i64::try_from(replacement.seq).expect("fixture sequence")
+                            ],
+                        )
+                        .expect("prefix edit");
+                }
+                "rewind" => {
+                    connection
+                        .execute(
+                            "DELETE FROM events WHERE session_id=?1 AND seq=3",
+                            [session.as_str()],
+                        )
+                        .expect("rewind");
+                }
+                "hole" => {
+                    connection
+                        .execute(
+                            "DELETE FROM events WHERE session_id=?1 AND seq=2",
+                            [session.as_str()],
+                        )
+                        .expect("hole");
+                }
+                _ => unreachable!(),
+            }
+        }
+        let before = hub.selection_journal_io_counts();
+        let actual = hub.run_output_pair_with_reader(&mut reader).await;
+        let after = hub.selection_journal_io_counts();
+        let io = (after.0 - before.0, after.1 - before.1);
+        let head = store.latest_seq(&session).await.expect("head");
+        let mut full = ProviderSelectionFold::default();
+        let replay = hub
+            .advance_provider_selection(&session, &mut full, head)
+            .await;
+        if matches!(label, "hole" | "malformed-route") {
+            assert_eq!(
+                actual
+                    .err()
+                    .expect("warm read must refuse corrupt journal")
+                    .code,
+                ErrorCode::StoreCorrupt,
+                "{label}"
+            );
+            assert_eq!(
+                replay
+                    .expect_err("full replay must refuse corrupt journal")
+                    .code,
+                ErrorCode::StoreCorrupt,
+                "{label}"
+            );
+            assert!(
+                reader.fold.is_none(),
+                "a failed read must discard its cached state"
+            );
+        } else {
+            replay.expect("full replay");
+            let expected = hub
+                .reduce_run_output_pair(&session, Some(&run), &mut full)
+                .await
+                .expect("full pair");
+            let actual = actual.expect("warm read");
+            assert_eq!(
+                serde_json::to_value(&actual).expect("actual pair"),
+                serde_json::to_value(expected).expect("expected pair"),
+                "warm selection pair must equal full replay: {label}"
+            );
+            let cached = reader.fold.as_ref().expect("cached fold");
+            full.version = cached.version;
+            full.boundary = cached.boundary.clone();
+            full.generation = cached.generation;
+            assert_eq!(
+                serde_json::to_value(cached).expect("cached state"),
+                serde_json::to_value(full).expect("full state"),
+                "warm selection state must equal full replay: {label}"
+            );
+            assert_eq!(
+                io, expected_io,
+                "ordinary selection reads must use one journal transaction: {label}"
+            );
+            if label == "prefix-edit" {
+                assert_eq!(actual.expect("edited pair").model, "edited-model");
+            }
+        }
+        println!("WARM-JOURNAL {label} boundary={} suffix={}", io.0, io.1);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+}

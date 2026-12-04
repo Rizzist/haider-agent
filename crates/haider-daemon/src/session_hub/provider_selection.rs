@@ -9,6 +9,26 @@ const PROJECTION: &str = "provider-selection-v1";
 // Bump when retained fields or their reduction semantics change.
 const VERSION: u32 = 3;
 const READER_CHECKPOINT_ROWS: u64 = 256;
+// This list affects only the fast path. Every suffix row must be present;
+// unknown or excluded kinds always use the complete journal replay below.
+const TURN_PAYLOAD_KINDS: &[&str] = &[
+    "run_state",
+    "item",
+    "item_tool_call",
+    "node_committed",
+    "tool_result",
+    "effect",
+    "user_message",
+    "agent_spawned",
+    "agent_report",
+    "agent_chip_state",
+    "session_state",
+    "run_resumed",
+    "model_selected",
+    "session_provider_rebound",
+    "headless_run_configured",
+    "run_parked",
+];
 
 #[derive(Default)]
 pub(super) struct SelectionReaders {
@@ -21,6 +41,10 @@ pub(super) struct SelectionReaders {
     pub checkpoint_reads: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub checkpoint_writes: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub boundary_reads: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub suffix_reads: std::sync::atomic::AtomicU64,
 }
 
 impl SelectionReaders {
@@ -70,6 +94,66 @@ pub(super) struct ProviderSelectionFold {
     pub epoch_origins: HashMap<u64, (u64, bool)>,
     pub changes: Vec<(u64, RunOutputPairChange)>,
     pub historical: ProviderSelectionHistory,
+}
+
+impl ProviderSelectionFold {
+    fn record_run_state(&mut self, event: &RawEnvelope) {
+        let Some(run_id) = event.run_id.as_ref() else {
+            return;
+        };
+        if event
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            == Some("run_state")
+            && let Ok(EventPayload::RunState(state)) = event.payload.decode_event()
+        {
+            if matches!(
+                state,
+                RunState::Waiting {
+                    reason: haider_protocol::state::WaitReason::UsageLimit { .. }
+                }
+            ) {
+                self.usage_wait_at.insert(run_id.clone(), event.seq);
+            }
+            self.branches
+                .entry(run_id.clone())
+                .or_insert_with(|| event.branch_id.clone());
+            if matches!(state, RunState::Queued) {
+                self.admitted.entry(run_id.clone()).or_insert(event.seq);
+            } else {
+                self.started.entry(run_id.clone()).or_insert(event.seq);
+            }
+            if state.is_terminal() {
+                self.terminal_at.insert(run_id.clone(), event.seq);
+            }
+            self.states.insert(run_id.clone(), state);
+        }
+    }
+}
+
+fn ordinary_selection_page(page: &haider_core::ReducerPage, after: u64, through: u64) -> bool {
+    // The row count and exact sequence check also detect unknown kinds,
+    // incomplete indexes, byte truncation and holes in the suffix.
+    let complete =
+        through >= after && u64::try_from(page.envelopes.len()).ok() == Some(through - after);
+    complete
+        && page.envelopes.iter().enumerate().all(|(index, event)| {
+            event.seq == after.saturating_add(index as u64).saturating_add(1)
+                && !matches!(
+                    event
+                        .payload
+                        .get("type")
+                        .and_then(serde_json::Value::as_str),
+                    Some(
+                        "model_selected"
+                            | "session_provider_rebound"
+                            | "headless_run_configured"
+                            | "run_parked"
+                    )
+                )
+                && !selection_item(event)
+        })
 }
 
 pub(super) fn selection_item(event: &RawEnvelope) -> bool {
@@ -129,26 +213,73 @@ impl SessionHub {
         Ok(fold)
     }
 
+    async fn selection_boundary_page(
+        &self,
+        session_id: &SessionId,
+        cursor: haider_core::ReducerPageCursor,
+        read_suffix: bool,
+    ) -> Result<haider_core::ReducerPage, HaiderError> {
+        #[cfg(test)]
+        self.inner
+            .selection_readers
+            .boundary_reads
+            .fetch_add(1, Ordering::Relaxed);
+        self.inner
+            .store
+            .read_reducer_page_with_boundary_for(
+                haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+                session_id,
+                cursor,
+                if read_suffix { 256 } else { 1 },
+                if read_suffix { 1024 * 1024 } else { 1 },
+                if read_suffix {
+                    TURN_PAYLOAD_KINDS
+                } else {
+                    &["run_state"]
+                },
+            )
+            .await
+    }
+
     async fn refresh_provider_selection_fold(
         &self,
         session_id: &SessionId,
         mut fold: ProviderSelectionFold,
         persist: bool,
     ) -> Result<ProviderSelectionFold, HaiderError> {
-        let store = &self.inner.store;
         loop {
-            // A metadata-only page validates the retained prefix without
-            // decoding it. Mutation generation also catches edits before it.
-            let boundary = store
-                .read_reducer_page_with_boundary_for(
-                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+            // A warm turn can validate its prefix and read ordinary updates
+            // in the same journal transaction. Other readers need only metadata.
+            let read_suffix = !persist && fold.head_seq > 0;
+            let boundary = self
+                .selection_boundary_page(
                     session_id,
-                    haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
-                    1,
-                    1,
-                    &["run_state"],
+                    haider_core::ReducerPageCursor::fenced(
+                        if read_suffix {
+                            fold.head_seq
+                        } else {
+                            i64::MAX as u64
+                        },
+                        fold.head_seq,
+                    ),
+                    read_suffix,
                 )
                 .await?;
+            // A filtered-read fallback may lack a transactional seal. Recover
+            // the authoritative metadata before using the ordinary replay.
+            let boundary = if read_suffix
+                && boundary.observed_head.is_none()
+                && boundary.observed_mutation_generation.is_none()
+            {
+                self.selection_boundary_page(
+                    session_id,
+                    haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
+                    false,
+                )
+                .await?
+            } else {
+                boundary
+            };
             let Some((through_seq, event_id)) = boundary.observed_head.clone() else {
                 return Ok(ProviderSelectionFold::default());
             };
@@ -166,16 +297,30 @@ impl SessionHub {
             if fold.head_seq == through_seq {
                 return Ok(fold);
             }
+            if read_suffix
+                && fold.head_seq > 0
+                && ordinary_selection_page(&boundary, fold.head_seq, through_seq)
+            {
+                for event in &boundary.envelopes {
+                    fold.record_run_state(event);
+                }
+                fold.version = VERSION;
+                fold.head_seq = through_seq;
+                fold.boundary = Some(event_id);
+                fold.generation = boundary.observed_mutation_generation;
+                #[cfg(test)]
+                {
+                    fold.suffix_rows = boundary.envelopes.len();
+                }
+                return Ok(fold);
+            }
             self.advance_provider_selection(session_id, &mut fold, through_seq)
                 .await?;
-            let final_boundary = store
-                .read_reducer_page_with_boundary_for(
-                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+            let final_boundary = self
+                .selection_boundary_page(
                     session_id,
                     haider_core::ReducerPageCursor::fenced(i64::MAX as u64, through_seq),
-                    1,
-                    1,
-                    &["run_state"],
+                    false,
                 )
                 .await?;
             if !boundary
@@ -209,6 +354,20 @@ impl SessionHub {
             self.inner
                 .selection_readers
                 .checkpoint_writes
+                .load(Ordering::Relaxed),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selection_journal_io_counts(&self) -> (u64, u64) {
+        (
+            self.inner
+                .selection_readers
+                .boundary_reads
+                .load(Ordering::Relaxed),
+            self.inner
+                .selection_readers
+                .suffix_reads
                 .load(Ordering::Relaxed),
         )
     }
@@ -347,15 +506,10 @@ impl SessionHub {
             // journal seal as the suffix fold. Never retain one read
             // across a concurrent edit of that prefix.
             let boundary = self
-                .inner
-                .store
-                .read_reducer_page_with_boundary_for(
-                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+                .selection_boundary_page(
                     session_id,
                     haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
-                    1,
-                    1,
-                    &["run_state"],
+                    false,
                 )
                 .await?;
             if !fold
@@ -902,22 +1056,12 @@ impl SessionHub {
         let mut automatic_runs = None;
         let mut cursor = fold.head_seq;
         let mut rows_read = 0;
-        let ProviderSelectionFold {
-            states,
-            branches,
-            admitted,
-            started,
-            specs,
-            pairs,
-            pinned_at,
-            terminal_at,
-            usage_wait_at,
-            first_pin_at,
-            epoch_origins,
-            changes,
-            ..
-        } = fold;
         while cursor < through_seq {
+            #[cfg(test)]
+            self.inner
+                .selection_readers
+                .suffix_reads
+                .fetch_add(1, Ordering::Relaxed);
             let page = self
                 .inner
                 .store
@@ -941,6 +1085,18 @@ impl SessionHub {
                     ));
                 }
                 cursor = event.seq;
+                fold.record_run_state(&event);
+                let ProviderSelectionFold {
+                    started,
+                    specs,
+                    pairs,
+                    pinned_at,
+                    usage_wait_at,
+                    first_pin_at,
+                    epoch_origins,
+                    changes,
+                    ..
+                } = fold;
                 let payload_kind = event
                     .payload
                     .get("type")
@@ -1084,30 +1240,6 @@ impl SessionHub {
                     && matches!(event.payload.decode_event(), Ok(EventPayload::RunParked(_)))
                 {
                     usage_wait_at.insert(run_id.clone(), event.seq);
-                }
-                if payload_kind == Some("run_state")
-                    && let Ok(EventPayload::RunState(state)) = event.payload.decode_event()
-                {
-                    if matches!(
-                        state,
-                        RunState::Waiting {
-                            reason: haider_protocol::state::WaitReason::UsageLimit { .. }
-                        }
-                    ) {
-                        usage_wait_at.insert(run_id.clone(), event.seq);
-                    }
-                    branches
-                        .entry(run_id.clone())
-                        .or_insert_with(|| event.branch_id.clone());
-                    if matches!(state, RunState::Queued) {
-                        admitted.entry(run_id.clone()).or_insert(event.seq);
-                    } else {
-                        started.entry(run_id.clone()).or_insert(event.seq);
-                    }
-                    if state.is_terminal() {
-                        terminal_at.insert(run_id.clone(), event.seq);
-                    }
-                    states.insert(run_id.clone(), state);
                 }
                 if selection_item(&event)
                     && let Ok(EventPayload::Item(ItemEvent::Completed {
