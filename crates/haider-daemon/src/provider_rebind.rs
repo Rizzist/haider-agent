@@ -337,6 +337,21 @@ impl DaemonProviderRebindResolver {
         }
     }
 
+    pub(super) fn with_run_pair_reader(
+        mut self,
+        reader: crate::session_hub::RunOutputPairReader,
+    ) -> Result<Self, HaiderError> {
+        if !reader.belongs_to(self.store.session_id(), &self.run_id) {
+            return Err(HaiderError::new(
+                ErrorCode::Internal,
+                "selection reader belongs to a different session or run",
+                false,
+            ));
+        }
+        *self.run_pair_reader.get_mut() = reader;
+        Ok(self)
+    }
+
     async fn current_run_output_pair(
         &self,
     ) -> Result<Option<crate::session_hub::ActiveRunOutputPairSnapshot>, HaiderError> {

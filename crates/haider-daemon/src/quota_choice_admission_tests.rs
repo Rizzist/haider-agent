@@ -1688,3 +1688,134 @@ async fn dispatch_reuses_checkpoint_state_but_reads_current_run_and_catalog_fact
         }
     }
 }
+
+#[tokio::test]
+async fn turn_setup_selection_state_reaches_the_first_request_with_fresh_facts() {
+    use haider_core::ProviderRebindResolver as _;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            for adopt_before_refresh in [false, true] {
+                let root = tempfile::tempdir().expect("profile");
+                let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                    .await
+                    .expect("hub");
+                install_models(&hub, "active-catalog");
+                let sid = SessionId::new("setup-selection-reader");
+                let run = RunId::new("rebind-test-run");
+                create_choice_session(&hub, &sid, root.path()).await;
+                start_alias_run(&hub, &sid, store.worker_generation(), mode).await;
+                let (store, hub) = if restart {
+                    hub.shutdown().await.expect("shutdown before restart");
+                    store.close().await.expect("close before restart");
+                    let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                        .await
+                        .expect("reopen");
+                    install_models(&hub, "active-catalog");
+                    (store, hub)
+                } else {
+                    (store, hub)
+                };
+                let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+                let initial = lease
+                    .session_metadata()
+                    .await
+                    .expect("metadata")
+                    .expect("typed");
+                let (pair, reader) = hub
+                    .open_run_output_pair_reader(&sid, &run)
+                    .await
+                    .expect("setup selection read");
+                assert!(!pair.expect("setup pair").quota_budget_owned);
+                let resolver = DaemonProviderRebindResolver::new(
+                    lease.clone(),
+                    run.clone(),
+                    Arc::new(RecordingRebindFactory::default()),
+                    initial.clone(),
+                    WebCapabilityDegrade::default(),
+                )
+                .with_run_pair_reader(reader)
+                .expect("reader belongs to this run");
+                if !restart && !adopt_before_refresh && matches!(mode, BoundaryMode::Native) {
+                    let before = hub.selection_checkpoint_io_counts();
+                    for (wrong_session, wrong_run) in [
+                        (SessionId::new("another-session"), run.clone()),
+                        (sid.clone(), RunId::new("another-run")),
+                    ] {
+                        let error = DaemonProviderRebindResolver::new(
+                            lease.clone(),
+                            run.clone(),
+                            Arc::new(RecordingRebindFactory::default()),
+                            initial.clone(),
+                            WebCapabilityDegrade::default(),
+                        )
+                        .with_run_pair_reader(crate::session_hub::RunOutputPairReader::new(
+                            wrong_session,
+                            wrong_run,
+                        ))
+                        .err()
+                        .expect("a different owner must be refused");
+                        assert_eq!(error.code, ErrorCode::Internal);
+                        assert!(error.message.contains("different session or run"));
+                    }
+                    assert_eq!(hub.selection_checkpoint_io_counts(), before);
+                }
+                append_payloads(
+                    &lease,
+                    &DeviceId::new("setup-reader"),
+                    &run,
+                    None,
+                    &EventIdGenerator::new("setup-reader"),
+                    vec![EventPayload::RunState(RunState::Thinking)],
+                )
+                .await
+                .expect("suffix after setup");
+                if adopt_before_refresh {
+                    super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1)
+                        .await;
+                    let mut adopted = initial.clone();
+                    adopted.model = "small-model".into();
+                    adopted.resolved_model = None;
+                    lease
+                        .commit_quota_resolved_route(&run, &adopted, None, 0, 4096)
+                        .await
+                        .expect("quota adoption after setup");
+                }
+                let before = hub.selection_checkpoint_io_counts();
+                resolver
+                    .refresh("initial-model", "{}")
+                    .await
+                    .expect("first request boundary");
+                let model = if adopt_before_refresh {
+                    "small-model"
+                } else {
+                    "initial-model"
+                };
+                let expected = if adopt_before_refresh { 2000 } else { 4096 };
+                assert_eq!(
+                    resolver
+                        .dispatch_budget("fake", model, None, 4096, 0)
+                        .await
+                        .expect("first dispatch budget"),
+                    expected,
+                    "first dispatch must observe quota adoption after the setup snapshot"
+                );
+                assert_eq!(
+                    hub.selection_checkpoint_io_counts(),
+                    before,
+                    "turn setup state must survive the first request without a checkpoint reload"
+                );
+                println!(
+                    "SETUP-READER mode={mode:?} restart={restart} adoption={adopt_before_refresh} budget={expected} checkpoint_io=unchanged"
+                );
+                drop(resolver);
+                drop(lease);
+                hub.shutdown().await.expect("shutdown final");
+                store.close().await.expect("close final");
+            }
+        }
+    }
+}

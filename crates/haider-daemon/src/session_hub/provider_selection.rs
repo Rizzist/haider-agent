@@ -435,13 +435,42 @@ impl SessionHub {
         session_id: &SessionId,
         requested_run: Option<&RunId>,
     ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
+        self.read_run_output_pair_state(session_id, requested_run)
+            .await
+            .map(|(pair, _)| pair)
+    }
+
+    /// Carry the setup read into this run's resolver. Its next use still
+    /// validates the journal seal and folds every newly committed event.
+    pub(crate) async fn open_run_output_pair_reader(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> Result<(Option<ActiveRunOutputPairSnapshot>, RunOutputPairReader), HaiderError> {
+        let (pair, fold) = self
+            .read_run_output_pair_state(session_id, Some(run_id))
+            .await?;
+        Ok((
+            pair,
+            RunOutputPairReader {
+                session_id: session_id.clone(),
+                run_id: run_id.clone(),
+                fold: Some(fold),
+            },
+        ))
+    }
+
+    async fn read_run_output_pair_state(
+        &self,
+        session_id: &SessionId,
+        requested_run: Option<&RunId>,
+    ) -> Result<(Option<ActiveRunOutputPairSnapshot>, ProviderSelectionFold), HaiderError> {
         haider_platform::phase_trace::measure_active(
             haider_platform::phase_trace::Phase::ProviderSelection,
             async {
                 let _reader = self.inner.selection_readers.lock(session_id).await;
                 self.read_run_output_pair_fold(session_id, requested_run, None, true)
                     .await
-                    .map(|(pair, _)| pair)
             },
         )
         .await

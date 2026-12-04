@@ -10366,9 +10366,9 @@ async fn start_turn(
     config.provider_rebind_seq = run_rebind_seq;
     // Routing and the initial reserve share one turn-setup snapshot.
     // Request dispatch still reads current quota ownership and account limits.
-    let turn_run_pair = lease
+    let (turn_run_pair, run_pair_reader) = lease
         .hub()
-        .run_output_pair(lease.session_id(), &accepted.run_id)
+        .open_run_output_pair_reader(lease.session_id(), &accepted.run_id)
         .await?;
     let quota_budget_owned = turn_run_pair
         .as_ref()
@@ -10688,6 +10688,7 @@ async fn start_turn(
             metadata.clone(),
             web_degrade,
         )
+        .with_run_pair_reader(run_pair_reader)?
         .with_active_no_auth(resolved.active_no_auth)
         .with_turn_selection(Arc::clone(&turn_selection)),
     ));

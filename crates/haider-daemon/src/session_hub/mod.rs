@@ -1028,6 +1028,10 @@ impl RunOutputPairReader {
             fold: None,
         }
     }
+
+    pub(crate) fn belongs_to(&self, session_id: &SessionId, run_id: &RunId) -> bool {
+        self.session_id == *session_id && self.run_id == *run_id
+    }
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
