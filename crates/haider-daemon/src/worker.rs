@@ -63,6 +63,9 @@ mod session_transcript_runtime_tests;
 #[cfg(test)]
 #[path = "wd_pdf_runtime_tests.rs"]
 mod wd_pdf_runtime_tests;
+#[cfg(all(test, feature = "rss-census"))]
+#[path = "worker_rss_census_tests.rs"]
+mod worker_rss_census_tests;
 #[cfg(test)]
 #[path = "worker_tool_catalog_refresh_tests.rs"]
 mod worker_tool_catalog_refresh_tests;
@@ -15395,10 +15398,17 @@ pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
     let cache = turn_tool_pack_cache()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    tool_pack_rss_census_stats_for(&cache)
+}
+
+#[cfg(feature = "rss-census")]
+fn tool_pack_rss_census_stats_for(cache: &TurnToolPackCache) -> serde_json::Value {
+    let mut seen_catalogs = HashSet::new();
     let mut seen_packs = HashSet::new();
     let mut seen_definition_slices = HashSet::new();
     let mut definition_slice_bytes = 0_usize;
     let mut pack_payload_bytes = 0_usize;
+    let mut catalog_entry_bytes = 0_usize;
     let mut account_definitions = |definitions: &Arc<[ToolDefinition]>| {
         if seen_definition_slices.insert(Arc::as_ptr(definitions) as *const () as usize) {
             definition_slice_bytes = definition_slice_bytes.saturating_add(
@@ -15409,7 +15419,13 @@ pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
             );
         }
     };
-    for packs in cache.packs.values() {
+    for catalog in cache.packs.values() {
+        if seen_catalogs.insert(Arc::as_ptr(catalog) as usize) {
+            catalog_entry_bytes = catalog_entry_bytes
+                .saturating_add(std::mem::size_of::<CachedTurnToolCatalog>())
+                .saturating_add(2 * std::mem::size_of::<usize>());
+        }
+        let packs = &catalog.packs;
         if !seen_packs.insert(Arc::as_ptr(packs) as usize) {
             continue;
         }
@@ -15459,7 +15475,7 @@ pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
     }
     let key_and_pointer_slots = cache.packs.capacity().saturating_mul(
         std::mem::size_of::<TurnToolPackCacheKey>()
-            .saturating_add(std::mem::size_of::<Arc<SharedToolPacks>>()),
+            .saturating_add(std::mem::size_of::<Arc<CachedTurnToolCatalog>>()),
     );
     let insertion_order_slots = cache
         .insertion_order
@@ -15469,9 +15485,11 @@ pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
         "entries": cache.packs.len(),
         "key_and_pointer_slot_bytes_estimate": key_and_pointer_slots,
         "insertion_order_slot_bytes_estimate": insertion_order_slots,
+        "catalog_entry_struct_bytes_shallow_non_additive": catalog_entry_bytes,
         "shared_pack_payload_bytes_shallow_non_additive": pack_payload_bytes,
         "definition_slice_bytes_shallow_shared_non_additive": definition_slice_bytes,
-        "estimate_notice": "shallow capacity/struct estimates exclude ToolDefinition nested strings and schema payloads; definition Arcs can be shared with the registry, so these bytes are not additive to cache-exclusive or allocator-in-use totals",
+        "nested_catalog_allocations_included": false,
+        "estimate_notice": "shallow capacity/struct estimates exclude catalog projections, prepared presentations, ToolDefinition nested strings and schema payloads; definition Arcs can be shared with the registry, so these bytes are not additive to cache-exclusive or allocator-in-use totals",
     })
 }
 
