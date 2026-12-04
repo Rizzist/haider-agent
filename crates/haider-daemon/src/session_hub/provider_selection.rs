@@ -12,6 +12,8 @@ const READER_CHECKPOINT_ROWS: u64 = 256;
 // This list affects only the fast path. Every suffix row must be present;
 // unknown or excluded kinds always use the complete journal replay below.
 const TURN_PAYLOAD_KINDS: &[&str] = &[
+    "response_started",
+    "agent_metrics",
     "run_state",
     "item",
     "item_tool_call",

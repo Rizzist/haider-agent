@@ -688,6 +688,9 @@ async fn provider_selection_warm_reads_fold_one_complete_journal_page() {
     let cases = [
         ("empty", 0, (1, 0)),
         ("ordinary", 3, (1, 0)),
+        ("response-started", 1, (1, 0)),
+        ("agent-metrics", 1, (1, 0)),
+        ("turn-traffic", 3, (1, 0)),
         ("other-run", 2, (1, 0)),
         ("unowned", 1, (1, 0)),
         ("irrelevant", 3, (1, 0)),
@@ -766,6 +769,30 @@ async fn provider_selection_warm_reads_fold_one_complete_journal_page() {
         for index in 0..count {
             let terminal = index + 1 == count;
             let mut payload = match label {
+                "response-started" | "turn-traffic" if index == 0 => {
+                    haider_protocol::retraction::response_started_payload(
+                        serde_json::to_value(haider_protocol::provider::StreamEvent::TextDelta {
+                            text: "fixture response".into(),
+                        })
+                        .expect("response delta"),
+                    )
+                }
+                "agent-metrics" | "turn-traffic" if label == "agent-metrics" || index == 1 => {
+                    haider_protocol::agent::AgentMetricsSnapshot {
+                        agent: None,
+                        session_id: session.clone(),
+                        head_seq: 3,
+                        started_at_ms: 1,
+                        terminal_at_ms: None,
+                        live: true,
+                        tool_attempts: 1,
+                        usage: None,
+                        activity: None,
+                    }
+                    .to_payload_value()
+                    .expect("metrics payload")
+                }
+
                 "ordinary" if index == 1 => {
                     serde_json::to_value(EventPayload::RunState(RunState::Waiting {
                         reason: haider_protocol::state::WaitReason::UsageLimit {
