@@ -352,6 +352,44 @@ impl DaemonProviderRebindResolver {
         Ok(self)
     }
 
+    async fn dispatch_budget_with_input(
+        &self,
+        provider: &str,
+        model: &str,
+        account: Option<&haider_protocol::ids::CredentialAlias>,
+        ceiling: u64,
+        input_tokens: &(dyn Fn() -> u64 + Send + Sync),
+    ) -> Result<u64, HaiderError> {
+        let Some(pair) = self.current_run_output_pair().await? else {
+            return Err(HaiderError::new(
+                ErrorCode::RunNotActive,
+                "quota wait dispatch has no active run",
+                false,
+            ));
+        };
+        if !pair.quota_budget_owned {
+            return Ok(ceiling);
+        }
+        let mut metadata = self.active_metadata().await?;
+        pair.restore_metadata(&mut metadata)?;
+        if pair.provider != provider || pair.model_coordinate() != model {
+            return Err(HaiderError::new(
+                ErrorCode::RunNotActive,
+                "quota wait dispatch route differs from the admitted run",
+                false,
+            ));
+        }
+        self.store
+            .hub()
+            .quota_dispatch_budget(
+                &metadata,
+                account.map(haider_protocol::ids::CredentialAlias::as_str),
+                pair.budget_ceiling(),
+                input_tokens(),
+            )
+            .await
+    }
+
     async fn current_run_output_pair(
         &self,
     ) -> Result<Option<crate::session_hub::ActiveRunOutputPairSnapshot>, HaiderError> {
@@ -408,33 +446,19 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         ceiling: u64,
         input_tokens: u64,
     ) -> Result<u64, HaiderError> {
-        let Some(pair) = self.current_run_output_pair().await? else {
-            return Err(HaiderError::new(
-                ErrorCode::RunNotActive,
-                "quota wait dispatch has no active run",
-                false,
-            ));
-        };
-        if !pair.quota_budget_owned {
-            return Ok(ceiling);
-        }
-        let mut metadata = self.active_metadata().await?;
-        pair.restore_metadata(&mut metadata)?;
-        if pair.provider != provider || pair.model_coordinate() != model {
-            return Err(HaiderError::new(
-                ErrorCode::RunNotActive,
-                "quota wait dispatch route differs from the admitted run",
-                false,
-            ));
-        }
-        self.store
-            .hub()
-            .quota_dispatch_budget(
-                &metadata,
-                account.map(haider_protocol::ids::CredentialAlias::as_str),
-                pair.budget_ceiling(),
-                input_tokens,
-            )
+        self.dispatch_budget_with_input(provider, model, account, ceiling, &|| input_tokens)
+            .await
+    }
+
+    async fn dispatch_budget_for_request(
+        &self,
+        provider: &str,
+        model: &str,
+        account: Option<&haider_protocol::ids::CredentialAlias>,
+        ceiling: u64,
+        input_tokens: &(dyn Fn() -> u64 + Send + Sync),
+    ) -> Result<u64, HaiderError> {
+        self.dispatch_budget_with_input(provider, model, account, ceiling, input_tokens)
             .await
     }
 

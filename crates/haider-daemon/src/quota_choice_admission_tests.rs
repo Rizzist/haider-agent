@@ -1756,8 +1756,7 @@ async fn turn_setup_selection_state_reaches_the_first_request_with_fresh_facts()
                             wrong_session,
                             wrong_run,
                         ))
-                        .err()
-                        .expect("a different owner must be refused");
+                        .expect_err("a different owner must be refused");
                         assert_eq!(error.code, ErrorCode::Internal);
                         assert!(error.message.contains("different session or run"));
                     }
@@ -1816,6 +1815,168 @@ async fn turn_setup_selection_state_reaches_the_first_request_with_fresh_facts()
                 hub.shutdown().await.expect("shutdown final");
                 store.close().await.expect("close final");
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn dispatch_estimates_input_only_for_the_current_quota_route() {
+    use haider_core::ProviderRebindResolver as _;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            let root = tempfile::tempdir().expect("profile");
+            let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                .await
+                .expect("hub");
+            install_models(&hub, "active-catalog");
+            let sid = SessionId::new("lazy-dispatch-input");
+            let run = RunId::new("rebind-test-run");
+            create_choice_session(&hub, &sid, root.path()).await;
+            start_alias_run(&hub, &sid, store.worker_generation(), mode).await;
+            let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+            let initial = lease
+                .session_metadata()
+                .await
+                .expect("metadata")
+                .expect("typed");
+            let resolver = DaemonProviderRebindResolver::new(
+                lease.clone(),
+                run.clone(),
+                Arc::new(RecordingRebindFactory::default()),
+                initial.clone(),
+                WebCapabilityDegrade::default(),
+            );
+            let estimates = AtomicU64::new(0);
+            let estimate = || {
+                estimates.fetch_add(1, Ordering::SeqCst);
+                1_048_000
+            };
+            assert_eq!(
+                resolver
+                    .dispatch_budget_for_request("fake", "initial-model", None, 4096, &estimate)
+                    .await
+                    .expect("ordinary dispatch"),
+                4096
+            );
+            assert_eq!(
+                estimates.load(Ordering::SeqCst),
+                0,
+                "ordinary dispatch must not serialize unused input"
+            );
+            assert!(!resolver.dispatch_budget_owned());
+            super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
+            lease
+                .commit_quota_resolved_route(&run, &initial, None, 0, 4096)
+                .await
+                .expect("durable quota adoption");
+            let (store, hub, lease, resolver) = if restart {
+                drop(resolver);
+                drop(lease);
+                hub.shutdown().await.expect("shutdown");
+                store.close().await.expect("close");
+                let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                    .await
+                    .expect("restart");
+                install_models(&hub, "active-catalog");
+                let lease = hub
+                    .acquire_worker_lease(sid.clone())
+                    .await
+                    .expect("reopened lease");
+                let resolver = DaemonProviderRebindResolver::new(
+                    lease.clone(),
+                    run.clone(),
+                    Arc::new(RecordingRebindFactory::default()),
+                    initial.clone(),
+                    WebCapabilityDegrade::default(),
+                );
+                (store, hub, lease, resolver)
+            } else {
+                (store, hub, lease, resolver)
+            };
+            assert!(
+                !resolver.dispatch_budget_owned(),
+                "the local flag is still false"
+            );
+            assert_eq!(
+                resolver
+                    .dispatch_budget_for_request("fake", "initial-model", None, 4096, &estimate)
+                    .await
+                    .expect("quota dispatch"),
+                575,
+                "current quota route must reserve the assembled input plus one token"
+            );
+            assert_eq!(
+                estimates.load(Ordering::SeqCst),
+                1,
+                "quota dispatch must estimate exactly once"
+            );
+            assert_eq!(
+                resolver
+                    .dispatch_budget("fake", "initial-model", None, 4096, 1_048_000)
+                    .await
+                    .expect("numeric compatibility"),
+                575
+            );
+            let error = resolver
+                .dispatch_budget_for_request("fake", "wrong-model", None, 4096, &estimate)
+                .await
+                .expect_err("mismatched route");
+            assert_eq!(error.code, ErrorCode::RunNotActive);
+            assert_eq!(estimates.load(Ordering::SeqCst), 1);
+            let management = hub
+                .accounts()
+                .expect("accounts slot")
+                .expect("installed accounts")
+                .management;
+            let mut catalog_change = RecordingRebindFactory::default()
+                .resolve_for_turn(&initial)
+                .await
+                .expect("synthetic catalog coordinate");
+            catalog_change.model_catalog_key = Some("retired-catalog".into());
+            management.scope_declared_catalog(&catalog_change);
+            let error = resolver
+                .dispatch_budget_for_request("fake", "initial-model", None, 4096, &estimate)
+                .await
+                .expect_err("current catalog must still be checked");
+            assert!(error.message.contains("catalog changed"), "{error:?}");
+            catalog_change.model_catalog_key = Some("active-catalog".into());
+            management.scope_declared_catalog(&catalog_change);
+            assert_eq!(
+                resolver
+                    .dispatch_budget_for_request("fake", "initial-model", None, 4096, &estimate)
+                    .await
+                    .expect("restored catalog"),
+                575
+            );
+            assert_eq!(estimates.load(Ordering::SeqCst), 3);
+            let inactive = DaemonProviderRebindResolver::new(
+                lease.clone(),
+                RunId::new("unknown-run"),
+                Arc::new(RecordingRebindFactory::default()),
+                initial.clone(),
+                WebCapabilityDegrade::default(),
+            );
+            assert_eq!(
+                inactive
+                    .dispatch_budget_for_request("fake", "initial-model", None, 4096, &estimate)
+                    .await
+                    .expect_err("missing run")
+                    .code,
+                ErrorCode::RunNotActive
+            );
+            assert_eq!(estimates.load(Ordering::SeqCst), 3);
+            println!(
+                "DISPATCH-INPUT mode={mode:?} restart={restart} ordinary=0 quota=1 budget=575 catalog=refused/restored inactive=refused"
+            );
+            drop(inactive);
+            drop(resolver);
+            drop(lease);
+            hub.shutdown().await.expect("shutdown final");
+            store.close().await.expect("close final");
         }
     }
 }

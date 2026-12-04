@@ -229,7 +229,12 @@ fn primary_request_construction_has_one_budget_derivation() {
             .count(),
         1
     );
-    assert_eq!(source.matches(".dispatch_budget(").count(), 1);
+    assert_eq!(source.matches(".dispatch_budget_for_request(").count(), 1);
+    assert_eq!(
+        source.matches(".dispatch_budget(").count(),
+        1,
+        "the compatibility adapter must preserve the numeric budget method"
+    );
     let construction = source
         .split("let mut provider_request = TurnRequest {")
         .nth(1)

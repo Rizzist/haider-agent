@@ -4063,6 +4063,20 @@ pub trait ProviderRebindResolver: Send + Sync + std::fmt::Debug {
         Ok(ceiling)
     }
 
+    /// Let the resolver request an input estimate after checking current facts.
+    /// Existing injected resolvers retain their numeric-budget contract.
+    async fn dispatch_budget_for_request(
+        &self,
+        provider: &str,
+        model: &str,
+        account: Option<&CredentialAlias>,
+        ceiling: u64,
+        input_tokens: &(dyn Fn() -> u64 + Send + Sync),
+    ) -> Result<u64, HaiderError> {
+        self.dispatch_budget(provider, model, account, ceiling, input_tokens())
+            .await
+    }
+
     async fn refresh(
         &self,
         current_model: &str,
@@ -5045,6 +5059,8 @@ impl ProviderRetryWake {
 
 /// Single-session, single-writer run loop.
 pub struct HarnessActor {
+    #[cfg(test)]
+    dispatch_input_estimates: Arc<std::sync::atomic::AtomicUsize>,
     /// Coordinates of the physical provider request that produced these facts.
     /// Stamped before append, so live and replay preserve the identical payload.
     narrative_request: Option<ProviderRequestAttemptV1>,
@@ -5157,6 +5173,8 @@ impl HarnessActor {
         (
             Self {
                 narrative_request: None,
+                #[cfg(test)]
+                dispatch_input_estimates: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
                 provider_finish_reason: None,
                 config,
                 provider,
@@ -6776,28 +6794,38 @@ impl HarnessActor {
             // definitions. Standalone/injected providers retain the owned Vec
             // compatibility path below.
             let shared_request_tools = self.config.shared_tools.as_ref().map(Arc::clone);
-            let dispatch_input_tokens = estimate_provider_request_input_tokens(
-                &request_messages,
-                &self.config.system_prompt,
-                shared_request_tools
-                    .as_deref()
-                    .map_or(self.config.tools.as_slice(), |tools| tools),
-                &request_attachments,
-            );
             let dispatch_budget =
                 if let Some(resolver) = self.config.provider_rebind_resolver.clone() {
                     let provider = self.config.usage_scope.provider.clone();
                     let model = self.config.model.clone();
                     let account = usage_account.clone();
                     let ceiling = self.config.max_tokens;
+                    let system_prompt = self.config.system_prompt.clone();
+                    let tools = shared_request_tools
+                        .clone()
+                        .unwrap_or_else(|| Arc::from(self.config.tools.clone()));
+                    let messages = &request_messages;
+                    let attachments = &request_attachments;
+                    #[cfg(test)]
+                    let input_estimates = Arc::clone(&self.dispatch_input_estimates);
                     self.await_parked_resolution(&cancel, async move {
+                        let dispatch_input_tokens = || {
+                            #[cfg(test)]
+                            input_estimates.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            estimate_provider_request_input_tokens(
+                                messages,
+                                &system_prompt,
+                                &tools,
+                                attachments,
+                            )
+                        };
                         resolver
-                            .dispatch_budget(
+                            .dispatch_budget_for_request(
                                 &provider,
                                 &model,
                                 account.as_ref(),
                                 ceiling,
-                                dispatch_input_tokens,
+                                &dispatch_input_tokens,
                             )
                             .await
                     })
