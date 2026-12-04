@@ -1,0 +1,10 @@
+   Compiling r11_output_check v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r11/fresh-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.49s
+     Running unittests src/lib.rs (target/debug/deps/r11_output_check-29c02a22f9b51e65)
+
+running 1 test
+error: test failed, to rerun pass `--lib`
+
+Caused by:
+  process didn't exit successfully: `/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r11/fresh-crate/target/debug/deps/r11_output_check-29c02a22f9b51e65 --quiet --test-threads=1` (exit status: 9)
+note: test exited abnormally; to see the full output pass --no-capture to the harness.

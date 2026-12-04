@@ -1,0 +1,44 @@
+   Compiling haider-platform v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-platform)
+   Compiling haider-protocol v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-protocol)
+   Compiling haider-webextract v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-webextract)
+   Compiling haider-accounts v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-accounts)
+   Compiling haider-tools v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-tools)
+   Compiling haider-provider v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-provider)
+   Compiling haider-store v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-store)
+   Compiling haider-core v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-core)
+   Compiling astra-request-budget-probe v0.0.0 (/work/haiderharness/state/evidence/973-request-budget-fixes/1-repair-opus/probe-after)
+    Finished `test` profile [unoptimized] target(s) in 21.68s
+     Running tests/edge_cases.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/edge_cases-dc020a0c60bfe9d7)
+
+running 5 tests
+
+thread 'control_identifier_pages_complete' (119484834) panicked at tests/edge_cases.rs:23:91:
+called `Result::unwrap()` on an `Err` value: Error("unknown variant `A11yTree`, expected one of `screenshot`, `a11y_tree`, `app_list`, `ack`, `sms_list`", line: 0, column: 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'productive_numeric_mobile_pages_must_complete' (119484836) panicked at tests/edge_cases.rs:23:91:
+called `Result::unwrap()` on an `Err` value: Error("unknown variant `A11yTree`, expected one of `screenshot`, `a11y_tree`, `app_list`, `ack`, `sms_list`", line: 0, column: 0)
+
+thread 'control_identifier_pages_complete' (119484834) panicked at tests/edge_cases.rs:43:114:
+called `Result::unwrap()` on an `Err` value: HaiderError { code: Internal, message: "session actor stopped before reporting the turn outcome", retryable: true, details: None, presentation: None }
+
+thread 'productive_numeric_mobile_pages_must_complete' (119484836) panicked at tests/edge_cases.rs:43:114:
+called `Result::unwrap()` on an `Err` value: HaiderError { code: Internal, message: "session actor stopped before reporting the turn outcome", retryable: true, details: None, presentation: None }
+test control_identifier_pages_complete ... FAILED
+test productive_numeric_mobile_pages_must_complete ... FAILED
+DIGITS zero=U+0660: state=Errored requests=10 steers=0 error=Some(HaiderError { code: LoopLimit, message: "provider no-progress continuation limit exceeded at consecutive continuation 9 (limit 8)", retryable: false, details: Some(Object {"continuation_count": Number(9), "continuation_limit": Number(8), "loop": String("no_progress_continuations")}), presentation: Some(ErrorPresentation { subcode: ErrorSubcode("loop-limit"), title: "Haider could not complete the turn", detail: "provider no-progress continuation limit exceeded at consecutive continuation 9 (limit 8)", provider_http_status: None, provider_request_id: None, retry_after_ms: None, reset_at_ms: None, opened_within_ms: None, budget_ms: None, loop_limit: Some(NoProgressContinuations { continuation_count: 9, continuation_limit: 8 }), scope: Turn, allowed_actions: [None], provider_error_type: None, provider_raw_detail: None }) })
+DIGITS zero=U+06F0: state=Errored requests=10 steers=0 error=Some(HaiderErrortest arabic_indic_digit_noise_must_stop ... ok
+ { code: LoopLimit, message: "provider no-progress continuation limit exceeded at consecutive continuation 9 (limit 8)", retryable: false, details: Some(Object {"continuation_count": Number(9), "continuation_limit": Number(8), "loop": String("no_progress_continuations")}), presentation: Some(ErrorPresentation { subcode: ErrorSubcode("loop-limit"), title: "Haider could not complete the turn", detail: "provider no-progress continuation limit exceeded at consecutive continuation 9 (limit 8)", provider_http_status: None, provider_request_id: None, retry_after_ms: None, reset_at_ms: None, opened_within_ms: None, budget_ms: None, loop_limit: Some(NoProgressContinuations { continuation_count: 9, continuation_limit: 8 }), scope: Turn, allowed_actions: [None], provider_error_type: None, provider_raw_detail: None }) })
+DIGITS zero=U+0030: state=Errored requests=10 steers=0 error=Some(HaiderError { code: LoopLimittest persian_digit_noise_must_stop ... ok
+, message: "provider no-progress continuation limit exceeded at consecutive continuation 9 (limit 8)", retryable: false, details: Some(Object {"continuation_count": Number(9), "continuation_limit": Number(8), "loop": String("no_progress_continuations")}), presentation: Some(ErrorPresentation { subcode: ErrorSubcode("loop-limit"), title: "Haider could not complete the turn", detail: "provider no-progress continuation limit exceeded at consecutive continuation 9 (limit 8)", provider_http_status: None, provider_request_id: None, retry_after_ms: None, reset_at_ms: None, opened_within_ms: None, budget_ms: None, loop_limit: Some(NoProgressContinuations { continuation_count: 9, continuation_limit: 8 }), scope: Turn, allowed_actions: [None], provider_error_type: None, provider_raw_detail: None }) })
+test control_ascii_digit_noise_stops ... ok
+
+failures:
+
+failures:
+    control_identifier_pages_complete
+    productive_numeric_mobile_pages_must_complete
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test edge_cases`

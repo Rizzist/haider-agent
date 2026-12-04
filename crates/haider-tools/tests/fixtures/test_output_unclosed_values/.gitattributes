@@ -1,0 +1,2 @@
+# Real LF/CRLF captures must remain byte-preserved in Git and on checkout.
+*.raw -text -whitespace

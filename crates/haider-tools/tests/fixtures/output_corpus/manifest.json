@@ -1,0 +1,5638 @@
+[
+  {
+    "file": "01-test-touched-1.log",
+    "kind": "test",
+    "command": "cargo test --locked -p haider-provider -p haider-protocol -p haider-rpc -p haider-daemon -p haider-core -p haider-tools -p haider-store -p haider-tui",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/2-finish/gates/touched-1.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test permissions_core_tests::instruct_pipe_shrinks_the_advertised_wire_pack ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test permissions_core_tests::inventory_snapshot_projects_registry_defaults_and_durable_grants ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test run_budget_tests::agent_usage_reset_call_parks_human_approval_even_with_auto_allow ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test oauth::tests::device_flow_runner_continues_and_honors_slow_down_interval ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::a_supervised_agent_account_reports_unavailable_not_zero_usage ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::api_key_and_custom_accounts_are_local_only_and_never_probe_http ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::authorization_failures_publish_specific_relogin_reasons ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::meter_failures_are_typed_cached_and_never_hammered ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::only_a_provider_supplied_retry_instant_becomes_a_published_window ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::oauth_meter_reading_normalizes_and_respects_the_poll_floor ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::openai_meter_requires_the_chatgpt_account_id_claim_before_http ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::openai_meter_enriches_reset_inventory_from_the_verified_detail_endpoint ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::rate_limit_retry_after_is_published_as_an_exact_retry_instant ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test usage_report::usage_report_tests::openai_token_claims_supply_email_and_plan_with_meter_precedence ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test worker::g1_todo_runtime_tests::child_tool_pack_excludes_root_authority_tools ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'permissions_core_tests::instruct_pipe_shrinks_the_advertised_wire_pack' (47658389) panicked at crates/haider-daemon/src/permissions_core_tests.rs:1654:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed: 27 former tools plus session_transcript, task_outcome, test_run, and tool_script",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: 32",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: 31",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'permissions_core_tests::inventory_snapshot_projects_registry_defaults_and_durable_grants' (47658390) panicked at crates/haider-daemon/src/permissions_core_tests.rs:835:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: [\"list_tools\", \"tool_script\", \"request_input\", \"plan\", \"loom_register\", \"todo_write\", \"task_outcome\", \"graph_evidence\", \"fs_read\", \"fs_glob\", \"fs_search\", \"fs_write\", \"fs_edit\", \"write\", \"edit\", \"fs_path\", \"process_exec\", \"test_run\", \"spawn_subagent\", \"message_subagent\", \"task_output\", \"task_kill\", \"web_fetch\", \"web_search\", \"computer\", \"monitor\", \"list_models\", \"session_transcript\", \"usage_reset_apply\", \"peer_list\", \"peer_send\", \"ssh_list\", \"ssh_shell\"]",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: [\"list_tools\", \"tool_script\", \"request_input\", \"plan\", \"loom_register\", \"todo_write\", \"task_outcome\", \"graph_evidence\", \"fs_read\", \"fs_glob\", \"fs_search\", \"fs_write\", \"fs_edit\", \"write\", \"edit\", \"fs_path\", \"process_exec\", \"test_run\", \"spawn_subagent\", \"message_subagent\", \"task_output\", \"task_kill\", \"web_fetch\", \"web_search\", \"computer\", \"monitor\", \"list_models\", \"session_transcript\", \"peer_list\", \"peer_send\", \"ssh_list\", \"ssh_shell\"]",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'run_budget_tests::agent_usage_reset_call_parks_human_approval_even_with_auto_allow' (47658606) panicked at crates/haider-daemon/src/run_budget_tests.rs:1157:9:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: String(\"rejected\")",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: \"approval_pending\"",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'oauth::tests::device_flow_runner_continues_and_honors_slow_down_interval' (47658132) panicked at crates/haider-daemon/src/oauth_tests.rs:1272:26:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::a_supervised_agent_account_reports_unavailable_not_zero_usage' (47660269) panicked at crates/haider-daemon/src/usage_report_tests.rs:2292:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::api_key_and_custom_accounts_are_local_only_and_never_probe_http' (47660273) panicked at crates/haider-daemon/src/usage_report_tests.rs:255:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::authorization_failures_publish_specific_relogin_reasons' (47660276) panicked at crates/haider-daemon/src/usage_report_tests.rs:766:51:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::meter_failures_are_typed_cached_and_never_hammered' (47660363) panicked at crates/haider-daemon/src/usage_report_tests.rs:679:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::only_a_provider_supplied_retry_instant_becomes_a_published_window' (47660374) panicked at crates/haider-daemon/src/usage_report_tests.rs:2355:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::oauth_meter_reading_normalizes_and_respects_the_poll_floor' (47660373) panicked at crates/haider-daemon/src/usage_report_tests.rs:590:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::openai_meter_requires_the_chatgpt_account_id_claim_before_http' (47660377) panicked at crates/haider-daemon/src/usage_report_tests.rs:1024:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::openai_meter_enriches_reset_inventory_from_the_verified_detail_endpoint' (47660375) panicked at crates/haider-daemon/src/usage_report_tests.rs:989:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::rate_limit_retry_after_is_published_as_an_exact_retry_instant' (47660397) panicked at crates/haider-daemon/src/usage_report_tests.rs:733:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'usage_report::usage_report_tests::openai_token_claims_supply_email_and_plan_with_meter_precedence' (47660387) panicked at crates/haider-daemon/src/usage_report_tests.rs:937:47:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'worker::g1_todo_runtime_tests::child_tool_pack_excludes_root_authority_tools' (47660623) panicked at crates/haider-daemon/src/g1_todo_runtime_tests.rs:883:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed: exactly five tools removed (todo_write, graph_evidence, computer, plan, loom_register)",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    oauth::tests::device_flow_runner_continues_and_honors_slow_down_interval",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 1214 passed; 15 failed; 3 ignored; 0 measured; 0 filtered out; finished in 31.71s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "02-test-android-host-lock-failure.log",
+    "kind": "test",
+    "command": "cargo test --locked --no-fail-fast -p haider-android -p haider-daemon -p haider-accounts -p haider-platform -p haider-rpc",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-subagent-wait/14-repair5-opus/gate-android_host.log",
+    "notes": "Real test failure with many pass lines and one lock failure; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test file_lock::tests::file_lock_fences_another_opener_until_unlock_or_close ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    file_lock::tests::file_lock_fences_another_opener_until_unlock_or_close",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 61 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-platform --lib`",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Error: Kind(WouldBlock)",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "03-test-daemon-attempt1.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/7-repair2-opus/gates/daemon-attempt1.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test native_pipe_mixed_row_and_coverage_tail_resumes_from_coverage ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'native_pipe_mixed_row_and_coverage_tail_resumes_from_coverage' (70699994) panicked at crates/haider-daemon/tests/session_hub_tests.rs:10294:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: Number(1)",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: 3",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    native_pipe_mixed_row_and_coverage_tail_resumes_from_coverage",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 111 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.62s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --test session_hub_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "04-test-base-daemon-repeat.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/6-repair2/gates/base-daemon-repeat.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test subagent_core_tests::recursion_chains_ancestry_and_depth_four_is_a_typed_continuable_error ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'subagent_core_tests::recursion_chains_ancestry_and_depth_four_is_a_typed_continuable_error' (57365493) panicked at crates/haider-daemon/src/subagent_core_tests.rs:2891:9:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    subagent_core_tests::recursion_chains_ancestry_and_depth_four_is_a_typed_continuable_error",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 1219 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 59.91s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "05-test-base-daemon-third.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/6-repair2/gates/base-daemon-third.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test native_pipe_mixed_row_and_coverage_tail_resumes_from_coverage ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'native_pipe_mixed_row_and_coverage_tail_resumes_from_coverage' (58026213) panicked at crates/haider-daemon/tests/session_hub_tests.rs:10294:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: Number(1)",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: 3",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    native_pipe_mixed_row_and_coverage_tail_resumes_from_coverage",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 111 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.78s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --test session_hub_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "06-test-daemon.log",
+    "kind": "test",
+    "command": "cargo test --locked -p haider-daemon",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/5-verify/gates/daemon.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test peer::delivery::tests::durable_fifo_order_survives_timestamp_ties_restart_and_new_sends ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test subagent_core_tests::permission_park_pauses_stall_supervision_and_unpark_rearms_it ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'peer::delivery::tests::durable_fifo_order_survives_timestamp_ties_restart_and_new_sends' (53814646) panicked at crates/haider-daemon/src/peer/delivery.rs:1017:9:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion failed: sh.daemon_is_durably_quiescent().await.expect(\"settled quiescence\")",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'subagent_core_tests::permission_park_pauses_stall_supervision_and_unpark_rearms_it' (53818302) panicked at crates/haider-daemon/src/subagent_core_tests.rs:3659:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion failed: !parked_payloads.iter().any(|payload|",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    peer::delivery::tests::durable_fifo_order_survives_timestamp_ties_restart_and_new_sends",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 1238 passed; 2 failed; 3 ignored; 0 measured; 0 filtered out; finished in 38.54s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "07-test-daemon-attempt2.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/4-repair/gates/daemon-attempt2.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test session_hub::session_hub_private_tests::usage_reset_rpc_returns_pending_and_parks_a_nonblocking_approval ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'session_hub::session_hub_private_tests::usage_reset_rpc_returns_pending_and_parks_a_nonblocking_approval' (51195180) panicked at crates/haider-daemon/src/session_hub/../session_hub_private_tests.rs:3608:5:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    session_hub::session_hub_private_tests::usage_reset_rpc_returns_pending_and_parks_a_nonblocking_approval",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 1239 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 38.19s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "08-test-libraries-attempt3.log",
+    "kind": "test",
+    "command": "cargo test --locked -p haider-provider -p haider-store -p haider-protocol -p haider-rpc -p haider-tools -p haider-core -p haider-tui",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/6-repair2/gates/libraries-attempt3.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test openai_optional_window_matrix_keeps_every_window_that_exists ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'openai_optional_window_matrix_keeps_every_window_that_exists' (65399928) panicked at crates/haider-provider/tests/usage_collector_tests.rs:96:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: \"secondary\"",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: \"weekly\"",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    openai_optional_window_matrix_keeps_every_window_that_exists",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 20 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-provider --test usage_collector_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "09-test-test-haider-cli.log",
+    "kind": "test",
+    "command": "cargo test --locked --no-fail-fast -p haider-cli",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-context-meter/5-integrate-opus/gates/test-haider-cli.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test real_status_tui_and_probe_autospawns_share_short_idle_ttl ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'real_status_tui_and_probe_autospawns_share_short_idle_ttl' (86296739) panicked at crates/haider-cli/tests/autospawn_tests.rs:746:13:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    real_status_tui_and_probe_autospawns_share_short_idle_ttl",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 13 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-cli --test autospawn_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "10-test-test-haider-cli.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/4-repair-opus/runs/run3/gates/test-haider-cli.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test parent_exit_leaves_the_daemon_running ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'parent_exit_leaves_the_daemon_running' (69086319) panicked at crates/haider-cli/tests/autospawn_tests.rs:1334:5:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    parent_exit_leaves_the_daemon_running",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 13 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.48s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-cli --test autospawn_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "11-test-gate-test-haider-core.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-request-budget-fixes/1-repair-opus/gate-test-haider-core.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test actor::continuation_progress_tests::ordinary_text_numeric_polling_is_still_masked ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (117555769) panicked at crates/haider-core/src/actor.rs:1983:14:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (117555772) panicked at crates/haider-core/src/actor.rs:1983:14:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'actor::continuation_progress_tests::ordinary_text_numeric_polling_is_still_masked' (117555776) panicked at crates/haider-core/src/actor.rs:1983:14:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    [REDACTED:high_entropy]",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 151 passed; 3 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.40s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-core --lib`",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (117556349) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (117556349) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (117556350) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (117556350) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (117556352) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (117556352) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    [REDACTED:high_entropy]",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 121 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.24s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-core --test runtime_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "12-test-gate-suite-haider-store.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-session-growth/2-cont/gate-suite-haider-store.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test event_store::event_text_cas::tests::text_cas_unknown_nested_payload_is_transparent_across_reopen_and_all_replay_paths ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test event_store::reducer_filter_tests::boot_publication_crash_retries_the_full_parent_barrier ... test event_store::group_commit_tests::receipts_append_and_hook_ack_share_one_outer_commit ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'event_store::event_text_cas::tests::text_cas_unknown_nested_payload_is_transparent_across_reopen_and_all_replay_paths' (65304403) panicked at crates/haider-store/src/event_text_cas_tests.rs:115:43:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'event_store::group_commit_tests::receipts_append_and_hook_ack_share_one_outer_commit' (65304448) panicked at crates/haider-store/src/event_store/group_commit_tests.rs:483:14:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    event_store::event_text_cas::tests::text_cas_unknown_nested_payload_is_transparent_across_reopen_and_all_replay_paths",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 76 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.30s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-store --lib`",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test hook_engine_facts_do_not_reenter_the_dispatch_outbox ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test workspace_selection_atomically_fences_old_hook_dispatch_rows ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test hook_dispatch_outbox_is_atomic_persistent_and_idempotently_acknowledged ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test batched_acknowledgement_is_one_atomic_durable_transaction ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'hook_engine_facts_do_not_reenter_the_dispatch_outbox' (65306129) panicked at crates/haider-store/tests/hook_dispatch_outbox_tests.rs:349:14:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'workspace_selection_atomically_fences_old_hook_dispatch_rows' (65306130) panicked at crates/haider-store/tests/hook_dispatch_outbox_tests.rs:193:53:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'hook_dispatch_outbox_is_atomic_persistent_and_idempotently_acknowledged' (65306128) panicked at crates/haider-store/tests/hook_dispatch_outbox_tests.rs:96:53:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'batched_acknowledgement_is_one_atomic_durable_transaction' (65306127) panicked at crates/haider-store/tests/hook_dispatch_outbox_tests.rs:273:14:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    batched_acknowledgement_is_one_atomic_durable_transaction",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-store --test hook_dispatch_outbox_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "13-test-gate-test-tools.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "972-redaction-precision/3-fix1/gate-test-tools.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test redact::redact_tests::identifier_false_positive_corpus_survives_standard_redaction ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'redact::redact_tests::identifier_false_positive_corpus_survives_standard_redaction' (30929450) panicked at crates/haider-tools/src/redact_tests.rs:416:9:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed: [REDACTED:gitlab_token]",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: \"[REDACTED:jwt]\"",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: \"[REDACTED:high_entropy]\"",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    redact::redact_tests::identifier_false_positive_corpus_survives_standard_redaction",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 142 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.10s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-tools --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "14-test-gate-touched-suites.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-session-growth/2-cont/gate-touched-suites.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test agent_and_workflow_no_spawn_leave_fresh_profile_without_daemon ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_spawn_list_wait_publish_durable_child_result_and_exact_identities ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_wait_failed_child_returns_durable_red_report_and_exit_one ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_missing_target_and_malformed_cli_are_typed_errors ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_spawn_provider_without_published_default_retains_native_rejection ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_spawn_provider_only_resolves_model_through_daemon_session_authority ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_spawn_without_tool_exposure_completes_the_actual_child ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_spawn_prompt_flag_and_cwd_are_public_noninteractive_inputs ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_message_to_idle_child_returns_new_run_delivery_receipt ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_headless_input_is_rejected_and_provider_continues_to_child_result ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test workflow_list_run_status_expose_actual_child_graph_activation ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test agent_wait_timeout_observes_without_cancelling_then_cancel_is_terminal ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_and_workflow_no_spawn_leave_fresh_profile_without_daemon' (63649328) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: Err(NotPresent)",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: Ok(\"1\")",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_spawn_list_wait_publish_durable_child_result_and_exact_identities' (63649332) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_wait_failed_child_returns_durable_red_report_and_exit_one' (63649337) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_missing_target_and_malformed_cli_are_typed_errors' (63649331) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_spawn_provider_without_published_default_retains_native_rejection' (63649335) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_spawn_provider_only_resolves_model_through_daemon_session_authority' (63649334) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_spawn_without_tool_exposure_completes_the_actual_child' (63649336) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_spawn_prompt_flag_and_cwd_are_public_noninteractive_inputs' (63649333) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_message_to_idle_child_returns_new_run_delivery_receipt' (63649330) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_headless_input_is_rejected_and_provider_continues_to_child_result' (63649329) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'workflow_list_run_status_expose_actual_child_graph_activation' (63649342) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'agent_wait_timeout_observes_without_cancelling_then_cancel_is_terminal' (63649341) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    agent_and_workflow_no_spawn_leave_fresh_profile_without_daemon",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 12 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-cli --test agent_cli_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "15-test-gate-test-haider-client.log",
+    "kind": "test",
+    "command": "cargo test --no-fail-fast -p haider-client --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-ci-winpath/1-impl-opus/attempt1/gate-test-haider-client.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "panic_location",
+        "line": "thread 'spawned_daemon_inherits_no_descriptors_beyond_stdio' (118035633) panicked at crates/haider-client/tests/client_tests.rs:1238:5:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test spawned_daemon_inherits_no_descriptors_beyond_stdio ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    spawned_daemon_inherits_no_descriptors_beyond_stdio",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'spawned_daemon_inherits_no_descriptors_beyond_stdio' (118035622) panicked at crates/haider-client/tests/client_tests.rs:1200:5:",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 19 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-client --test client_tests`",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test three_turns_keep_native_session_and_journal_with_distinct_runs ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'three_turns_keep_native_session_and_journal_with_distinct_runs' (118036103) panicked at crates/haider-client/tests/session_submit_tests.rs:28:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed: prebuild haider-daemond before running this real-daemon integration test",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: Err(NotPresent)",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: Ok(\"1\")",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    three_turns_keep_native_session_and_journal_with_distinct_runs",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-client --test session_submit_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "16-test-daemond-attempt1.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/7-repair2-opus/gates/daemond-attempt1.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread '[REDACTED:high_entropy]' (73285698) panicked at crates/haider-daemond/tests/live_turn_rpc_tests.rs:5719:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: [\"list_tools\", \"tool_script\", \"request_input\", \"plan\", \"loom_register\", \"todo_write\", \"task_outcome\", \"graph_evidence\", \"fs_read\", \"fs_glob\", \"fs_search\", \"fs_write\", \"fs_edit\", \"write\", \"edit\", \"fs_path\", \"process_exec\", \"test_run\", \"spawn_subagent\", \"message_subagent\", \"task_output\", \"task_kill\", \"web_fetch\", \"web_search\", \"computer\", \"monitor\", \"list_models\", \"session_transcript\", \"usage_reset_apply\", \"peer_list\", \"peer_send\", \"ssh_list\", \"ssh_shell\"]",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: [\"list_tools\", \"tool_script\", \"request_input\", \"plan\", \"loom_register\", \"todo_write\", \"task_outcome\", \"graph_evidence\", \"fs_read\", \"fs_glob\", \"fs_search\", \"fs_write\", \"fs_edit\", \"write\", \"edit\", \"fs_path\", \"process_exec\", \"test_run\", \"spawn_subagent\", \"message_subagent\", \"task_output\", \"task_kill\", \"web_fetch\", \"web_search\", \"computer\", \"monitor\", \"list_models\", \"session_transcript\", \"peer_list\", \"peer_send\", \"ssh_list\", \"ssh_shell\"]",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    [REDACTED:high_entropy]",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 42 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.63s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemond --test live_turn_rpc_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "17-test-test-haider-client.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-context-meter/1-impl/gates/run1-disk-emergency/test-haider-client.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "panic_location",
+        "line": "thread 'spawned_daemon_inherits_no_descriptors_beyond_stdio' (72796280) panicked at crates/haider-client/tests/client_tests.rs:1238:5:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test spawned_daemon_inherits_no_descriptors_beyond_stdio ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    spawned_daemon_inherits_no_descriptors_beyond_stdio",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'spawned_daemon_inherits_no_descriptors_beyond_stdio' (72796267) panicked at crates/haider-client/tests/client_tests.rs:1200:5:",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 19 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-client --test client_tests`",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test three_turns_keep_native_session_and_journal_with_distinct_runs ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'three_turns_keep_native_session_and_journal_with_distinct_runs' (72797310) panicked at crates/haider-client/tests/session_submit_tests.rs:28:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed: prebuild haider-daemond before running this real-daemon integration test",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: Err(NotPresent)",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: Ok(\"1\")",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    three_turns_keep_native_session_and_journal_with_distinct_runs",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-client --test session_submit_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "18-test-gate-required-suites-rerun.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "972-workspace-dated/3-fix1/logs/gate-required-suites-rerun.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test three_turns_keep_native_session_and_journal_with_distinct_runs ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'three_turns_keep_native_session_and_journal_with_distinct_runs' (31270829) panicked at crates/haider-client/tests/session_submit_tests.rs:28:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed: prebuild haider-daemond before running this real-daemon integration test",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: Err(NotPresent)",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: Ok(\"1\")",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    three_turns_keep_native_session_and_journal_with_distinct_runs",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-client --test session_submit_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "19-test-gate-required-suites.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "972-workspace-dated/3-fix1/logs/gate-required-suites.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "panic_location",
+        "line": "thread 'spawned_daemon_inherits_no_descriptors_beyond_stdio' (31262775) panicked at crates/haider-client/tests/client_tests.rs:1238:5:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test spawned_daemon_inherits_no_descriptors_beyond_stdio ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    spawned_daemon_inherits_no_descriptors_beyond_stdio",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'spawned_daemon_inherits_no_descriptors_beyond_stdio' (31262772) panicked at crates/haider-client/tests/client_tests.rs:1200:5:",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 19 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-client --test client_tests`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "20-test-gate-probe-after.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-request-budget-fixes/1-repair-opus/gate-probe-after.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "panic_location",
+        "line": "thread 'control_identifier_pages_complete' (119484834) panicked at tests/edge_cases.rs:23:91:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'productive_numeric_mobile_pages_must_complete' (119484836) panicked at tests/edge_cases.rs:23:91:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'control_identifier_pages_complete' (119484834) panicked at tests/edge_cases.rs:43:114:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'productive_numeric_mobile_pages_must_complete' (119484836) panicked at tests/edge_cases.rs:43:114:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test control_identifier_pages_complete ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test productive_numeric_mobile_pages_must_complete ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    control_identifier_pages_complete",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `--test edge_cases`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "21-test-mutation-gate.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-gate.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal' (106951792) panicked at crates/haider-daemon/src/accounts_tests.rs:3972:5:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal' (106951795) panicked at crates/haider-daemon/src/accounts_tests.rs:17232:9:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.03s",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.04s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "22-test-mutation-gate_only.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-gate_only.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal' (106967623) panicked at crates/haider-daemon/src/accounts_tests.rs:3972:5:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal' (106967626) panicked at crates/haider-daemon/src/accounts_tests.rs:17232:9:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.03s",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.04s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "23-test-mutation-gate.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/9-repair5-opus/logs/gates/mutation-gate.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal' (104727031) panicked at crates/haider-daemon/src/accounts_tests.rs:3972:5:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal' (104727034) panicked at crates/haider-daemon/src/accounts_tests.rs:17232:9:",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.03s",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.05s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "24-test-mutation-B-resume.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/8-verify2-opus/logs/gates/mutation-B-resume.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle' (96559701) panicked at crates/haider-daemon/src/accounts_tests.rs:17082:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed: new alias, not X",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: \"work\"",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: \"anthropic-oauth\"",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1260 filtered out; finished in 0.10s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "25-test-mutation-resume.log",
+    "kind": "test",
+    "command": "cargo test --locked",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-resume.log",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle' (107013101) panicked at crates/haider-daemon/src/accounts_tests.rs:17051:5:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: \"work\"",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: \"anthropic-oauth\"",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.06s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "26-clippy-gate-windows_clippy.log",
+    "kind": "clippy",
+    "command": "haider-validate windows --phase clippy",
+    "failed": true,
+    "exit_code": 1,
+    "source": "973-subagent-wait/8-repair3-opus/gates-run1-5317fa01/gate-windows_clippy.log",
+    "notes": "Command inferred from named Windows Clippy gate; full log retained. Exit code 1 records the enclosing gate failure; command status was not preserved in the log.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0422]: cannot find struct, variant or union type `TurnCancelCommand` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/subagent_core_tests.rs:140:26",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "140 |             .cancel_turn(TurnCancelCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                          ^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0422]: cannot find struct, variant or union type `SessionCreateCommand` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1078:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "     |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1078 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                                 ^^^^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0425]: cannot find type `SqliteStoreHandle` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1289:12",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1289 |     store: SqliteStoreHandle,",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |            ^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1780:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1780 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2050:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2050 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2236:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2236 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2401:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2401 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0422]: cannot find struct, variant or union type `TurnAcceptCommand` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2421:30",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2421 |     hub.accept_internal_turn(TurnAcceptCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                              ^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0422]: cannot find struct, variant or union type `BranchCreateCommand` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2487:28",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2487 |             .create_branch(BranchCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                            ^^^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2506:31",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2506 |         .accept_internal_turn(TurnAcceptCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                               ^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2763:9",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2763 |         SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |         ^^^^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2784:30",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2784 |     hub.accept_internal_turn(TurnAcceptCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2811:30",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2811 |     hub.accept_internal_turn(TurnAcceptCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2859:13",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2859 |     store: &SqliteStoreHandle,",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |             ^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2869:13",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2869 |     store: &SqliteStoreHandle,",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:5125:34",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5125 |         hub.cancel_internal_turn(TurnCancelCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                                  ^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:5594:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5594 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:5616:37",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5616 |         hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                                     ^^^^^^^^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6025:37",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6025 |         hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6127:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6127 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6228:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6228 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0433]: cannot find type `SqliteStoreHandle` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> crates/haider-daemon/src/subagent_core_tests.rs:69:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "69 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                 ^^^^^^^^^^^^^^^^^ use of undeclared type `SqliteStoreHandle`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/subagent_core_tests.rs:179:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "179 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"reopen\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                 ^^^^^^^^^^^^^^^^^ use of undeclared type `SqliteStoreHandle`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> crates/haider-daemon/src/subagent_core_tests.rs:6:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                 ^^^^^^^^^^^^^^^^^ use of undeclared type `SqliteStoreHandle`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1069:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1069 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                 ^^^^^^^^^^^^^^^^^ use of undeclared type `SqliteStoreHandle`",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0433]: cannot find type `CancelToken` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1271:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1271 |             &CancelToken::new(),",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |              ^^^^^^^^^^^ use of undeclared type `CancelToken`",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0433]: cannot find type `StoreHandle` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1311:28",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1311 |                 let page = StoreHandle::read(&self.store, &self.parent_session, cursor, 256)",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                            ^^^^^^^^^^^ use of undeclared type `StoreHandle`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1760:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1760 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0433]: cannot find type `EventIdGenerator` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1898:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1898 |             event_ids: Arc::new(EventIdGenerator::new(\"message-idle-tool-event\")),",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                                 ^^^^^^^^^^^^^^^^ use of undeclared type `EventIdGenerator`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1925:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1925 |             &CancelToken::new(),",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1949:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1949 |             &CancelToken::new(),",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2004:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2004 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2233:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2233 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2341:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2341 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0433]: cannot find type `TurnAdmissionDisposition` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:2525:38",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2525 |     assert_eq!(accepted.disposition, TurnAdmissionDisposition::Started);",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                                      ^^^^^^^^^^^^^^^^^^^^^^^^ use of undeclared type `TurnAdmissionDisposition`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:5064:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5064 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:5288:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5288 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:5460:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5460 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:5591:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5591 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6018:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6018 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6121:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6121 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6219:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6219 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6404:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6404 |             &CancelToken::new(),",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6440:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6440 |             &CancelToken::new(),",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:6463:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6463 |     let store = SqliteStoreHandle::open(root.path()).await.expect(\"store\");",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0433]: cannot find type `ToolDispatchResult` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1953:9",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1953 |     let ToolDispatchResult::Completed(running_tool_result) = running_tool_result else {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |         ^^^^^^^^^^^^^^^^^^ use of undeclared type `ToolDispatchResult`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/subagent_core_tests.rs:1929:9",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1929 |     let ToolDispatchResult::Completed(tool_result) = tool_result else {",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 47 previous errors",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "27-clippy-clippy.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-cu-presence/3-repair/gates/attempt-1-8443f8e3/clippy.log",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error: this expression creates a reference which is immediately dereferenced by the compiler",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "     --> crates/haider-daemon/src/worker.rs:23257:29",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "      |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "23257 | ...                   &cancel,",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "      |                       ^^^^^^^ help: change this to: `cancel`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "      = help: for further information visit [REDACTED:high_entropy]#needless_borrow",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "      = note: `-D clippy::needless-borrow` implied by `-D warnings`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "      = help: to override `-D warnings` add `#[allow(clippy::needless_borrow)]`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "     --> crates/haider-daemon/src/worker.rs:23350:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "23350 | ...                   &cancel,",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "     --> crates/haider-daemon/src/worker.rs:23606:29",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "23606 | ...                   &cancel,",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "     --> crates/haider-daemon/src/worker.rs:23629:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "23629 | ...                   &cancel,",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib) due to 4 previous errors",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 4 previous errors",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "28-clippy-clippy.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-catalog-accuracy/12-final-opus/gates/clippy.log",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0063]: missing field `source` in initializer of `haider_rpc::ModelDetailWire`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> crates/haider-tui/tests/context_meter_tests.rs:60:35",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "60 |             .map(|(slug, window)| haider_rpc::ModelDetailWire {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `source`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-tui` (test \"context_meter_tests\") due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "29-clippy-clippy.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/4-repair-opus/runs/run3/gates/clippy.log",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error: this function has too many arguments (8/7)",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/accounts.rs:4329:1",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "     |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4329 | / async fn handle_refresh_identity(",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4330 | |     store: &SqliteStoreHandle,",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4331 | |     accounts: &mut AccountStore<Box<dyn StoreLike>>,",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4332 | |     vault: &dyn Vault,",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "...    |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4337 | |     job: RefreshIdentityJob,",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4338 | | ) {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     | |_^",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "     = help: for further information visit [REDACTED:high_entropy]#too_many_arguments",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "     = note: `-D clippy::too-many-arguments` implied by `-D warnings`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "     = help: to override `-D warnings` add `#[allow(clippy::too_many_arguments)]`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib) due to 1 previous error",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "30-clippy-clippy.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-ui/6-repair2/gates/attempt1/clippy.log",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error: this assertion has a constant value",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> crates/haider-platform/src/local_date_tests.rs:67:5",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "67 |     assert!(super::LOCAL_OFFSET_PER_INSTANT);",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "   = help: consider moving this into a const block: `const { assert!(..) }`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "   = help: for further information visit [REDACTED:high_entropy]#assertions_on_constants",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "   = note: `-D clippy::assertions-on-constants` implied by `-D warnings`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "   = help: to override `-D warnings` add `#[allow(clippy::assertions_on_constants)]`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-platform` (lib test) due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "31-clippy-clippy.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/clippy.log",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0063]: missing field `max_output_tokens` in initializer of `haider_rpc::ModelDetailWire`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> crates/haider-tui/tests/context_meter_tests.rs:60:35",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "60 |             .map(|(slug, window)| haider_rpc::ModelDetailWire {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `max_output_tokens`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-tui` (test \"context_meter_tests\") due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "32-clippy-clippy.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/11-repair6-opus/logs/gates/clippy.log",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0599]: no method named `clone` found for struct `[REDACTED:high_entropy]` in the current scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/oauth_tests.rs:6767:27",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "     |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6767 |     let mut live = bundle.clone();",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |                           ^^^^^ method not found in `[REDACTED:high_entropy]`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "33-clippy-windows-clippy.log",
+    "kind": "clippy",
+    "command": "env PATH=\"/opt/homebrew/opt/llvm/bin:$PATH\" XWIN_ARCH=x86_64 cargo xwin clippy --locked -p haider-protocol -p haider-core -p haider-tools -p haider-rpc -p haider-provider -p haider-daemon -p haider-daemond -p haider-cli -p haider-store -p haider-client -p haider-tui -p haider-tui-exe --all-targets --keep-going --target x86_64-pc-windows-msvc -- -D warnings",
+    "failed": true,
+    "exit_code": 1,
+    "source": "973-catalog-accuracy/12-final-opus/gates/windows-clippy.log",
+    "notes": "Exact Windows cross-clippy command from the adjacent ticket script; full log retained. Exit code 1 records the enclosing gate failure; command status was not preserved in the log.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0063]: missing field `source` in initializer of `haider_rpc::ModelDetailWire`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> crates/haider-tui/tests/context_meter_tests.rs:60:35",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "60 |             .map(|(slug, window)| haider_rpc::ModelDetailWire {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `source`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-tui` (test \"context_meter_tests\") due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "34-clippy-test-haider-provider.log",
+    "kind": "build",
+    "command": "cargo test --locked --no-fail-fast -p haider-provider",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/test-haider-provider.log",
+    "notes": "Cargo test compilation failure; command inferred from the adjacent gate script. Full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-provider` (test \"anthropic_live_tests\")",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-provider` (lib test)",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Caused by:",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  process didn't exit successfully: `rustc --crate-name anthropic_live_tests --edition=2024 crates/haider-provider/tests/anthropic_live_tests.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values(\"test-support\"))' -C metadata=fad6124dada25585 -C extra-filename=-c43f12de738e275c --out-dir /work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps --extern async_trait=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libasync_trait-afa2154a2cd833c9.dylib --extern base64=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libbase64-b7980f9af0bfd38e.rlib --extern blake3=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libblake3-2e47638004862e74.rlib --extern haider_accounts=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_accounts-bc6d106c4d7febb9.rlib --extern haider_platform=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_platform-380a799db2094916.rlib --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_protocol-06bbc2b4859b62a7.rlib --extern haider_provider=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_provider-9c097296beb7c26f.rlib --extern haider_webextract=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_webextract-0741433f61720019.rlib --extern httpdate=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhttpdate-d664c5695a03ddd2.rlib --extern reqwest=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libreqwest-db0338fdcefac9d2.rlib --extern rustls=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/librustls-c3321eae03ef691a.rlib --extern serde=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde-1e9c5403700115fe.rlib --extern serde_json=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde_json-47d03c381ac68b95.rlib --extern sha2=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libsha2-f6163a70a1bd3044.rlib --extern tokio=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtokio-abc1018f57071eb4.rlib --extern tracing=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtracing-c44b25a27cb005e1.rlib --extern unicode_width=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libunicode_width-2cf22dacc60a7273.rlib -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/blake3-f05cdd8a0caa7d7c/out -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/aws-lc-sys-550c8789e6929e85/out` (signal: 15, SIGTERM: termination signal)",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Caused by:",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  process didn't exit successfully: `rustc --crate-name haider_provider --edition=2024 crates/haider-provider/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values(\"test-support\"))' -C metadata=877eb608a8675764 -C extra-filename=-abdb8643a620df85 --out-dir /work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps --extern async_trait=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libasync_trait-afa2154a2cd833c9.dylib --extern base64=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libbase64-b7980f9af0bfd38e.rlib --extern blake3=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libblake3-2e47638004862e74.rlib --extern haider_accounts=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_accounts-bc6d106c4d7febb9.rlib --extern haider_platform=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_platform-380a799db2094916.rlib --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_protocol-06bbc2b4859b62a7.rlib --extern haider_webextract=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_webextract-0741433f61720019.rlib --extern httpdate=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhttpdate-d664c5695a03ddd2.rlib --extern reqwest=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libreqwest-db0338fdcefac9d2.rlib --extern rustls=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/librustls-c3321eae03ef691a.rlib --extern serde=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde-1e9c5403700115fe.rlib --extern serde_json=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde_json-47d03c381ac68b95.rlib --extern sha2=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libsha2-f6163a70a1bd3044.rlib --extern tokio=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtokio-abc1018f57071eb4.rlib --extern tracing=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtracing-c44b25a27cb005e1.rlib --extern unicode_width=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libunicode_width-2cf22dacc60a7273.rlib -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/blake3-f05cdd8a0caa7d7c/out -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/aws-lc-sys-550c8789e6929e85/out` (signal: 15, SIGTERM: termination signal)",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "35-clippy-gate-windows-client-clippy.log",
+    "kind": "clippy",
+    "command": "haider-validate windows --phase clippy",
+    "failed": true,
+    "exit_code": 1,
+    "source": "972-workspace-dated/3-fix1/logs/gate-windows-client-clippy.log",
+    "notes": "Command inferred from named Windows Clippy gate; full log retained. Exit code 1 records the enclosing gate failure; command status was not preserved in the log.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error: useless conversion to the same type: `std::io::Error`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-client/src/workspace.rs:837:79",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "837 |         .map_err(|error| MaterializeError::BaseUnavailable(plan.base.clone(), error.into()))?;",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                                                                               ^^^^^^^^^^^^ help: consider removing `.into()`: `error`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "    = help: for further information visit [REDACTED:high_entropy]#useless_conversion",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "    = note: `-D clippy::useless-conversion` implied by `-D warnings`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "    = help: to override `-D warnings` add `#[allow(clippy::useless_conversion)]`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-client` (lib) due to 1 previous error",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-client` (lib test) due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "36-build-test-haider-tui.log",
+    "kind": "build",
+    "command": "cargo test --locked -p haider-tui",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-context-meter/1-impl/gates/run1-disk-emergency/test-haider-tui.log",
+    "notes": "Command inferred from gate name/content; retained full log. Gate log is cargo-test compilation output; kind denotes compiler failure. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-client` (lib)",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-rpc` (lib)",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Caused by:",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  process didn't exit successfully: `rustc --crate-name haider_client --edition=2024 crates/haider-client/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=ce113b55650ae258 -C extra-filename=-8652ec569890e622 --out-dir /work/haiderharness/state/priv-targets/context-meter/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter/debug/deps --extern blake3=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libblake3-2e47638004862e74.rmeta --extern getrandom=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libgetrandom-bbdaee9d23637dde.rmeta --extern haider_pdf=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_pdf-2bad077b6881d032.rmeta --extern haider_platform=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_platform-730b163477342d86.rmeta --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_protocol-a62385e200e6b5ee.rmeta --extern haider_rpc=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_rpc-f03c7a9b76cc3b19.rmeta --extern libc=/work/haiderharness/state/priv-targets/context-meter/debug/deps/liblibc-db874985d4859b6d.rmeta --extern rustix=/work/haiderharness/state/priv-targets/context-meter/debug/deps/librustix-e9bc676c1d2cabec.rmeta --extern serde=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libserde-404400ae9291763b.rmeta --extern serde_json=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libserde_json-b5085f7c0fabaee1.rmeta --extern tokio=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libtokio-d8c56436519ba1c0.rmeta --extern zeroize=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libzeroize-4f88742ef6a53ae8.rmeta -L native=/work/haiderharness/state/priv-targets/context-meter/debug/build/blake3-f05cdd8a0caa7d7c/out -L native=/work/haiderharness/state/priv-targets/context-meter/debug/build/aws-lc-sys-550c8789e6929e85/out` (exit status: 101)",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Caused by:",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  process didn't exit successfully: `rustc --crate-name haider_rpc --edition=2024 crates/haider-rpc/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=72276c03b0ff976e -C extra-filename=-f03c7a9b76cc3b19 --out-dir /work/haiderharness/state/priv-targets/context-meter/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter/debug/deps --extern bytes=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libbytes-dcaf20c8d8190daa.rmeta --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_protocol-a62385e200e6b5ee.rmeta --extern rmp_serde=/work/haiderharness/state/priv-targets/context-meter/debug/deps/librmp_serde-01442c8875bebacc.rmeta --extern serde=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libserde-404400ae9291763b.rmeta --extern serde_json=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libserde_json-b5085f7c0fabaee1.rmeta --extern zeroize=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libzeroize-4f88742ef6a53ae8.rmeta -L native=/work/haiderharness/state/priv-targets/context-meter/debug/build/blake3-f05cdd8a0caa7d7c/out` (exit status: 101)",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "37-check-android-standalone-warnings.log",
+    "kind": "check",
+    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
+    "failed": false,
+    "exit_code": 0,
+    "source": "973-activity-icons/1-impl/gates/android-standalone.log",
+    "notes": "Warnings-only successful Android Rust check; command and PASS recorded in full gate log.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "warning: method `set_stop_cancel_delay` is never used",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/cu_presence.rs:107:19",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": " 87 | impl CuPresence {",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    | --------------- method in this implementation",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "107 |     pub(crate) fn set_stop_cancel_delay(&self, delay: Duration) {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                   ^^^^^^^^^^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "warning: `haider-daemon` (lib test) generated 1 warning",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "38-clippy-e0308-clippy-attempt1.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/6-repair2/gates/clippy-attempt1.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> crates/haider-daemon/src/worker_usage_reset.rs:35:48",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "35 |             usage_reset::policy_denial_reason(&self.policy.lock().await, &policy_intent)",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                                                ^^^^^^^^^^^^^^^^^^^^^^^^ expected `PermissionPolicy`, found `MutexGuard<'_, PermissionPolicy>`",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "   = note: expected struct `haider_tools::PermissionPolicy`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib) due to 1 previous error",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "39-build-e0599-compile-fail.log",
+    "kind": "build",
+    "command": "cargo test --locked -p haider-daemon",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/9-repair3-opus/gates/attempt1/iter1-compile-fail.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0599]: no method named `latest_seq` found for struct `haider_core::SqliteStoreHandle` in the current scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:194:29",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "194 |     let head_before = store.latest_seq(&session_id).await.expect(\"head before\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                             ^^^^^^^^^^ method not found in `haider_core::SqliteStoreHandle`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   ::: crates/haider-core/src/lib.rs:323:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "323 |     async fn latest_seq(&self, session_id: &SessionId) -> Result<u64, HaiderError>;",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |              ---------- the method is available for `haider_core::SqliteStoreHandle` here",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "    = help: items from traits can only be used if the trait is in scope",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: trait `StoreHandle` which provides `latest_seq` is implemented but not in scope; perhaps you want to import it",
+        "class": "must"
+      },
+      {
+        "kind": "suggestion",
+        "line": "  7 + use haider_core::StoreHandle;",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:211:28",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "211 |     let head_after = store.latest_seq(&session_id).await.expect(\"head after\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                            ^^^^^^^^^^ method not found in `haider_core::SqliteStoreHandle`",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0599]: no method named `read` found for struct `haider_core::SqliteStoreHandle` in the current scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:212:24",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "212 |     let events = store.read(&session_id, 0, 1_024).await.expect(\"journal\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                        ^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   ::: crates/haider-core/src/lib.rs:194:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "194 |     async fn read(",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |              ---- the method is available for `haider_core::SqliteStoreHandle` here",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: there is a method `read_for` with a similar name, but with different arguments",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-core/src/lib.rs:166:1",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "166 | #[async_trait]",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    | ^^^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: trait `StoreHandle` which provides `read` is implemented but not in scope; perhaps you want to import it",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 3 previous errors",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "40-build-e0004-flake-base.log",
+    "kind": "build",
+    "command": "cargo test --locked -p haider-daemon",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/8-verify-opus/gates/ticket1-invalid-archive-phase/flake-base-1.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0004]: non-exhaustive patterns: `&EffectClass::UsageResetApply` not covered",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-tools/src/broker.rs:536:25",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "536 |             tool: match &intent.class {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                         ^^^^^^^^^^^^^ pattern `&EffectClass::UsageResetApply` not covered",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "note: `EffectClass` defined here",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-protocol/src/effect.rs:35:0",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   ::: crates/haider-protocol/src/effect.rs:65:4",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "    = note: not covered",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "    = note: the matched value is of type `&EffectClass`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-tools` (lib) due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "41-build-e0599-verifier-daemon.log",
+    "kind": "build",
+    "command": "cargo test --locked -p haider-daemon",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-accounts-ux/5-verify-opus/logs/gates/verifier-daemon.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0599]: no method named `clone` found for struct `[REDACTED:high_entropy]` in the current scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "     --> crates/haider-daemon/src/accounts_tests.rs:16785:23",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "      |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "16785 |         let old = old.clone();",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "      |                       ^^^^^ method not found in `[REDACTED:high_entropy]`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "42-build-e0063-test-workspace.log",
+    "kind": "build",
+    "command": "cargo test --locked --no-fail-fast --workspace",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/11-final-opus/gates/test-workspace.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0063]: missing field `max_tokens_source` in initializer of `haider_core::SessionCreateCommand`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:105:33",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "105 |     hub.create_internal_session(SessionCreateCommand {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                                 ^^^^^^^^^^^^^^^^^^^^ missing `max_tokens_source`",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0063]: missing field `max_tokens_source` in initializer of `[REDACTED:high_entropy]`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> crates/haider-daemon/src/usage_reset_policy_tests.rs:39:5",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "39 |     SessionMetadataV1 {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |     ^^^^^^^^^^^^^^^^^ missing `max_tokens_source`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 2 previous errors",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "43-fmt-gate-fmt.log",
+    "kind": "fmt",
+    "command": "cargo fmt --all -- --check",
+    "failed": true,
+    "exit_code": 1,
+    "source": "973-subagent-wait/7-final-opus/gate-fmt.log",
+    "notes": "Command inferred from gate name/content; retained full log. Exit code 1 records the enclosing gate failure; command status was not preserved in the log.",
+    "marks": [
+      {
+        "kind": "suggestion",
+        "line": "Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/src/agent.rs:900:",
+        "class": "must"
+      },
+      {
+        "kind": "suggestion",
+        "line": "-",
+        "class": "must"
+      },
+      {
+        "kind": "suggestion",
+        "line": "Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/tests/../src/agent.rs:900:",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "44-clippy-clippy-cold-attempt1.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/4-repair/gates/clippy-cold-attempt1.log",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error: this `if` statement can be collapsed",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "     --> crates/haider-daemon/src/session_hub/rpc.rs:18935:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "      |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "18935 | /                 if let MenuKind::DeferredApproval {",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "18936 | |                     approval_id,",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "18937 | |                     effect: EffectClass::UsageResetApply,",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "18938 | |                     account: Some(account),",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "...     |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "18962 | |                 }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "      | |_________________^",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "      = help: for further information visit [REDACTED:high_entropy]#collapsible_if",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "      = note: `-D clippy::collapsible-if` implied by `-D warnings`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "      = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: collapse nested if block",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "18941 |                         [REDACTED:high_entropy](",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "18959 |                         );",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib) due to 1 previous error",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error: this call to `clone` can be replaced with `std::slice::from_ref`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "    --> crates/haider-daemon/src/session_hub/../session_hub_private_tests.rs:3896:9",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "     |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "3896 |         &[approval_id.clone()]",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "     |         ^^^^^^^^^^^^^^^^^^^^^^ help: try: `std::slice::from_ref(&approval_id)`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "     = help: for further information visit [REDACTED:high_entropy]#cloned_ref_to_slice_refs",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "     = note: `-D clippy::cloned-ref-to-slice-refs` implied by `-D warnings`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "     = help: to override `-D warnings` add `#[allow(clippy::cloned_ref_to_slice_refs)]`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 2 previous errors",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "45-build-tinyerr.log",
+    "kind": "build",
+    "command": "cargo build --offline",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: research-build-output/opus/captures/raw-build.txt",
+    "notes": "Frozen research fixture generated with cargo; no source changes. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error: 2 positional arguments in format string, but there is 1 argument",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:24:23",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "24 |     let _q = format!(\"{} {}\", 1);",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                       ^^ ^^   -",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0425]: cannot find value `undefined_var` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:22:43",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "22 |     println!(\"{a}{b}{c}{moved}{total}{}\", undefined_var);",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                                           ^^^^^^^^^^^^^ not found in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:11:18",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "11 |     let a: i32 = \"one\";",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |            ---   ^^^^^ expected `i32`, found `&str`",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |            |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |            expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:12:18",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "12 |     let b: i32 = \"two\";",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:13:18",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "13 |     let c: i32 = \"three\";",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |            ---   ^^^^^^^ expected `i32`, found `&str`",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0277]: `Point` doesn't implement `std::fmt::Display`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:18:25",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "18 |     println!(\"{}\", show(p));",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                    ---- ^ unsatisfied trait bound",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |                    |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                    required by a bound introduced by this call",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: the trait `std::fmt::Display` is not implemented for `Point`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:4:1",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": " 4 | struct Point { x: i32, y: i32 }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   | ^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "note: required by a bound in `show`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:8:12",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": " 8 | fn show<T: Display>(t: T) -> String { format!(\"{t}\") }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |            ^^^^^^^ required by this bound in `show`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:19:15",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "19 |     takes_i32(1u64);",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |     --------- ^^^^ expected `i32`, found `u64`",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |     |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |     arguments to this function are incorrect",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "note: function defined here",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:6:4",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": " 6 | fn takes_i32(v: i32) -> i32 { v }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |    ^^^^^^^^^ ------",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: change the type of the numeric literal from `u64` to `i32`",
+        "class": "must"
+      },
+      {
+        "kind": "suggestion",
+        "line": "19 -     takes_i32(1u64);",
+        "class": "must"
+      },
+      {
+        "kind": "suggestion",
+        "line": "19 +     takes_i32(1i32);",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:21:22",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "21 |     let total: i32 = v.iter().map(|x| x * 2).sum::<i64>();",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                ---   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `i32`, found `i64`",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |                |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: you can convert an `i64` to an `i32` and panic if the converted value doesn't fit",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "21 |     let total: i32 = v.iter().map(|x| x * 2).sum::<i64>().try_into().unwrap();",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |                                                          ++++++++++++++++++++",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `tinyerr` (bin \"tinyerr\") due to 8 previous errors",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "46-check-borrow.log",
+    "kind": "check",
+    "command": "cargo check --offline",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: research-build-output/sol/scratch/captured/rust_borrow_default.log",
+    "notes": "Frozen research fixture generated with cargo; no source changes. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0502]: cannot borrow `values` as immutable because it is also borrowed as mutable",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:4:17",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "3 |     let first = &mut values[0];",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |                      ------ mutable borrow occurs here",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4 |     let count = values.len();",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                 ^^^^^^ immutable borrow occurs here",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5 |     println!(\"{first} {count}\");",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |                ----- mutable borrow later used here",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `diag-borrow` (bin \"diag-borrow\") due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "47-clippy-clippy-lints.log",
+    "kind": "clippy",
+    "command": "cargo clippy --offline",
+    "failed": false,
+    "exit_code": 0,
+    "source": "generated: research-build-output/sol/scratch/captured/rust_clippy_lints_default.log",
+    "notes": "Warnings-only successful research fixture; cargo exit code 0.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "warning: writing `&Vec` instead of `&[_]` involves a new object where a slice will do",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/lib.rs:2:21",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2 | pub fn is_empty(xs: &Vec<i32>) -> bool { xs.len() == 0 }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                     ^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "  = help: for further information visit [REDACTED:high_entropy]#ptr_arg",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  = note: `#[warn(clippy::ptr_arg)]` on by default",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: change this to",
+        "class": "must"
+      },
+      {
+        "kind": "suggestion",
+        "line": "2 - pub fn is_empty(xs: &Vec<i32>) -> bool { xs.len() == 0 }",
+        "class": "must"
+      },
+      {
+        "kind": "suggestion",
+        "line": "2 + pub fn is_empty(xs: &[i32]) -> bool { xs.len() == 0 }",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "48-check-generated-mixed-warnings-errors.log",
+    "kind": "check",
+    "command": "cargo check --offline",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: research-build-output/sol/scratch/captured/rust_check_default_cold.log",
+    "notes": "Frozen research fixture with diagnostic warnings and errors; warning locations are soft marks. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::collections::HashMap`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:1:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:6:24",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6 |     let _number: i32 = \"oops\";",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                  ---   ^^^^^^ expected `i32`, found `&str`",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |                  |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                  expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0277]: `Widget` doesn't implement `std::fmt::Display`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:7:19",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "7 |     needs_display(Widget);",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |     ------------- ^^^^^^ unsatisfied trait bound",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |     |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |     required by a bound introduced by this call",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: the trait `std::fmt::Display` is not implemented for `Widget`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:2:1",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2 | struct Widget;",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  | ^^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "note: required by a bound in `needs_display`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:3:21",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "3 | fn needs_display<T: std::fmt::Display>(_: T) {}",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                     ^^^^^^^^^^^^^^^^^ required by this bound in `needs_display`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:8:34",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4 | macro_rules! expect_u8 { ($value:expr) => {{ let v: u8 = $value; v }}; }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                                                     -- expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "8 |     let _from_macro = expect_u8!(String::from(\"x\"));",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                                  ^^^^^^^^^^^^^^^^^ expected `u8`, found `String`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "warning: `diag-rust` (bin \"diag-rust\") generated 1 warning",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `diag-rust` (bin \"diag-rust\") due to 3 previous errors; 1 warning emitted",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "49-build-generated-lifetime.log",
+    "kind": "build",
+    "command": "cargo build --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/lifetime/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/lifetime",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0515]: cannot return reference to local variable `text`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:3:5",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "3 |     &text",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |     ^^^^^ returns a reference to data owned by the current function",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error: lifetime may not live long enough",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:5:51",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5 | fn borrowed<'a>(input: &'a str) -> &'static str { input }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |             -- lifetime `'a` defined here         ^^^^^ returning this value requires that `'a` must outlive `'static`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `output_lifetime` (bin \"output_lifetime\") due to 2 previous errors",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "50-build-generated-macro.log",
+    "kind": "build",
+    "command": "cargo build --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/macro/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/macro",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:3:20",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1 | macro_rules! inner { ($value:expr) => { let number: u32 = $value; }; }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                                                     --- expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2 | macro_rules! outer { ($value:expr) => { inner!($value); }; }",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "3 | fn main() { outer!(\"not a number\"); }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                    ^^^^^^^^^^^^^^ expected `u32`, found `&str`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `output_macro` (bin \"output_macro\") due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "51-test-generated-test-many.log",
+    "kind": "test",
+    "command": "cargo test --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/test-many/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/test-many",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test tests::fails_should_panic - should panic ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test tests::fails_panic ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test tests::fails_assertion ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "note: test did not panic as expected at src/lib.rs:164:28",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'tests::fails_panic' (127034869) panicked at src/lib.rs:163:28:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'tests::fails_assertion' (127034868) panicked at src/lib.rs:162:32:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: 13",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: 21",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    tests::fails_assertion",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 160 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `--lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "52-build-generated-duplicate-warning.log",
+    "kind": "build",
+    "command": "cargo test --offline --no-run --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/duplicate-warning/Cargo.toml",
+    "failed": false,
+    "exit_code": 0,
+    "source": "generated: output-reducers-gen/duplicate-warning",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "warning: function `unused_internal_for_duplicate_warning` is never used",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/lib.rs:1:4",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1 | fn unused_internal_for_duplicate_warning() {}",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "warning: `output_duplicate_warning` (lib) generated 1 warning",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "warning: `output_duplicate_warning` (lib test) generated 1 warning (1 duplicate)",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "53-check-generated-mixed-many-warnings.log",
+    "kind": "check",
+    "command": "cargo check --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/mixed-many-warnings/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/mixed-many-warnings",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug00`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:1:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug01`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:2:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug02`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:3:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug03`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:4:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug04`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:5:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug05`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:6:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug06`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:7:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug07`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:8:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug08`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:9:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug09`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:10:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug10`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:11:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug11`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:12:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug12`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:13:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug13`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:14:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug14`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:15:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:16:30",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "16 | fn main() { let wrong: u32 = \"mismatch\"; println!(\"{wrong}\"); }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                        ---   ^^^^^^^^^^ expected `u32`, found `&str`",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |                        |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                        expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "warning: `output_mixed_many_warnings` (bin \"output_mixed_many_warnings\") generated 15 warnings",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `output_mixed_many_warnings` (bin \"output_mixed_many_warnings\") due to 1 previous error; 15 warnings emitted",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "54-test-generated-doctest-failure.log",
+    "kind": "test",
+    "command": "cargo test --doc --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/doctest-failure/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/doctest-failure",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test src/lib.rs - example (line 3) ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'main' (127035127) panicked at src/lib.rs:3:1:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: 4",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: 5",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    src/lib.rs - example (line 3)",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: doctest failed, to rerun pass `--doc`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "55-real-doctest-23.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-oauth-catalog/3-repair/cli-final.log",
+    "notes": "Opus gate real capture; real-doctest-23; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "test health_version_mismatch_stops_child_rolls_back_pair_and_restarts_old has been running for over 60 seconds",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_client`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-cli/src/agent.rs:9:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_protocol`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/agent.rs:10:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_rpc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/agent.rs:18:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `tokio`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/agent.rs:20:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `serde`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/provider.rs:16:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `sha2`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/update/staging.rs:708:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/account.rs:122:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/account.rs:147:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/automation.rs:70:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/automation.rs:72:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/automation.rs:74:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/automation.rs:76:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:43:3",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:57:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:60:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:62:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:64:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:70:3",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:82:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:84:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/models.rs:52:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/models.rs:54:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/models.rs:65:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/observe.rs:111:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/peer.rs:57:3",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-cli/src/run.rs:1207:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-cli/src/run.rs:2133:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-cli/src/run.rs:2139:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/session_recover.rs:75:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/session_recover.rs:77:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_platform`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/daemon.rs:371:22",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: aborting due to 31 previous errors",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: doctest failed, to rerun pass `-p haider-cli --doc`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "56-real-doctest-24.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/19-sol-r1c/gates/daemon-rerun-interrupted.log",
+    "notes": "Opus gate real capture; real-doctest-24; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "thread 'run_budget_tests::subturn_before_final_usage_cannot_open_a_second_provider_request' (139630130) panicked at crates/haider-daemon/src/run_budget_tests.rs:1060:10:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'run_budget_tests::never_opening_provider_terminalizes_before_headless_run_deadline' (139629977) panicked at crates/haider-daemon/src/run_budget_tests.rs:2358:6:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'run_budget_tests::subturn_after_reported_usage_reconciles_before_the_next_projection' (139630120) panicked at crates/haider-daemon/src/run_budget_tests.rs:1060:10:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'session_hub::session_hub_private_tests::usage_reset_rpc_returns_pending_and_parks_a_nonblocking_approval' (139634356) panicked at crates/haider-daemon/src/session_hub/../session_hub_private_tests.rs:3529:6:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'subagent_core_tests::permission_park_pauses_stall_supervision_and_unpark_rearms_it' (139637185) panicked at crates/haider-daemon/src/subagent_core_tests.rs:3659:5:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for zeroize does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/accounts.rs:79:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_protocol`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/android_policy.rs:3:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_rpc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/android_policy.rs:4:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_core`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/binary_upload.rs:4:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_tools`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/foreground_capture.rs:9:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_accounts`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/profile_vault.rs:25:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_provider`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/cache_policy.rs:9:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_client`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/connection.rs:47:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_platform`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/connection.rs:48:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `serde_json`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/hooks.rs:55:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `russh`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/ssh/runtime.rs:18:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for async_trait does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/antigravity_install.rs:58:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `reqwest`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/haider_code_plan.rs:21:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_store`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-daemon/src/worker.rs:175:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for tracing does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-daemon/src/accounts.rs:1818:29",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for getrandom does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-daemon/src/accounts.rs:746:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for zip does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-daemon/src/antigravity_install.rs:1810:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `serde_json`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-daemon/src/oauth.rs:568:22",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for haider_pdf does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "     --> crates/haider-daemon/src/session_hub/rpc.rs:20440:13",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: aborting due to 19 previous errors",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: doctest failed, to rerun pass `-p haider-daemon --doc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: 2 targets failed:",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "57-real-doctest-25.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-workspace-launch/4-verify2/tui-tests.log",
+    "notes": "Opus gate real capture; real-doctest-25; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_client`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-tui/src/agent_metrics.rs:3:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_rpc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-tui/src/commands.rs:7:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for haider_protocol does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-tui/src/graph.rs:9:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0432]: unresolved imports `crate::commands::PALETTE_MAX_ROWS`, `crate::commands::PaletteItem`, `crate::commands::has_arg_slots`, `crate::commands::palette_items`, `TodoState::Completed`, `TodoState::Listed`, `TodoState::Processing`, `crate::format::fmt_tok`, `crate::commands::PALETTE_MAX_ROWS`, `crate::format::fmt_tok`, `crate::format::fmt_tok`, `crate::format::fmt_tok`, `TodoState::Completed`, `TodoState::Listed`, `TodoState::Processing`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-tui/src/app.rs:5:23",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    ::: crates/haider-tui/src/mock.rs:91:21",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    ::: crates/haider-tui/src/plain.rs:6:42",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    ::: crates/haider-tui/src/render.rs:9:40",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    ::: crates/haider-tui/src/script.rs:1565:21",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: aborting due to 4 previous errors",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: doctest failed, to rerun pass `-p haider-tui --doc`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "58-real-linker-22.log",
+    "kind": "build",
+    "command": "cargo build",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-catalog-accuracy/8-integrate-opus/iter2/bless-siblings.log",
+    "notes": "Opus gate real capture; real-linker-22; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": []
+  },
+  {
+    "file": "59-gen-many-fail-tests.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated:Opus offline cargo test (400 failures)",
+    "notes": "Opus gate real capture; gen-many-fail-tests; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": []
+  },
+  {
+    "file": "60-gen-hang-killed.log",
+    "kind": "test",
+    "command": "cargo build",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated:Opus offline cargo test (killed hang)",
+    "notes": "Opus gate real capture; gen-hang-killed; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "test tests::hangs_forever has been running for over 60 seconds",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "61-gen-tests-mixed.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated:Opus offline cargo test (should_panic)",
+    "notes": "Opus gate real capture; gen-tests-mixed; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "test tests::slow_passes has been running for over 60 seconds",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "note: test did not panic as expected at src/lib.rs:319:28",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_message' (25476914) panicked at src/lib.rs:318:30:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_should_panic_expected' (25476918) panicked at src/lib.rs:320:92:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " expected substring: \"overflow detected\"",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_after_noise' (25476913) panicked at src/lib.rs:321:126:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_ne' (25476915) panicked at src/lib.rs:324:25:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_struct_eq' (25476919) panicked at src/lib.rs:317:32:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: test failed, to rerun pass `--lib`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'fails_message' (25484140) panicked at tests/integration.rs:1:30:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: test failed, to rerun pass `--test integration`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:5:14",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: aborting due to 1 previous error",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'main' (25484205) panicked at src/lib.rs:5:1:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: doctest failed, to rerun pass `--doc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: 3 targets failed:",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "62-ax-build.log",
+    "kind": "build",
+    "command": "cargo build",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated:Opus real CLI cargo build (medium diagnostics)",
+    "notes": "Opus gate real capture; ax-build; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:2:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:3:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:4:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:5:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:6:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:7:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:8:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:11:22",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:12:22",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0277]: the trait bound `String: Copy` is not satisfied",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:14:29",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:13:18",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0382]: borrow of moved value: `s`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:9:67",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: could not compile `opus_ax` (lib) due to 10 previous errors; 1 warning emitted",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "63-gen-mixed-warn-build.log",
+    "kind": "build",
+    "command": "cargo build --offline",
+    "failed": true,
+    "exit_code": 101,
+    "source": "4-opus-gate/probe/cand/gen-mixed-warn-build.redacted.txt (reviewer-generated real Cargo output)",
+    "notes": "Medium capture with two same-headline errors and fifteen warnings; preserve raw repair text when progress removal does not pay presentation overhead.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:17:21",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:18:21",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_0`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:2:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_1`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:3:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_2`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:4:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_3`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:5:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_4`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:6:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_5`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:7:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_6`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:8:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_7`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:9:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_8`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:10:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_9`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:11:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_10`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:12:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_11`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:13:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_12`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:14:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_13`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:15:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_14`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:16:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: `mixed_warn` (lib) generated 15 warnings",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: could not compile `mixed_warn` (lib) due to 2 previous errors; 15 warnings emitted",
+        "class": "must"
+      }
+    ]
+  }
+]

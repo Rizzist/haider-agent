@@ -1,0 +1,12 @@
+   Compiling r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.54s
+     Running unittests src/lib.rs (target/debug/deps/r12_probe-3118db42a82890f1)
+
+running 1 test
+error[E0999]: R12_PRINTED
+ --> example.rs:99:1
+error: test failed, to rerun pass `--lib`
+
+Caused by:
+  process didn't exit successfully: `/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate/target/debug/deps/r12_probe-3118db42a82890f1` (exit status: 9)
+note: test exited abnormally; to see the full output pass --no-capture to the harness.

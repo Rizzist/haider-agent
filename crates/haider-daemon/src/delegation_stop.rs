@@ -184,13 +184,7 @@ impl DelegationHandle {
         session: &SessionId,
         admission: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<StopIncarnation, HaiderError> {
-        let mut runs = self
-            .child_session_snapshot(session)
-            .await?
-            .states
-            .into_keys()
-            .collect::<Vec<_>>();
-        runs.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        let runs = self.hub.delegation_stop_run_ids(session).await?;
         let monitors = self
             .hub
             .inner_monitor()
@@ -211,12 +205,13 @@ impl DelegationHandle {
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<RunId>, HaiderError> {
-        let snapshot = self.child_session_snapshot(session_id).await?;
-        let mut runs = snapshot
-            .states
+        let mut runs = self
+            .hub
+            .delegation_live_run_heads(session_id)
+            .await?
             .into_iter()
-            .filter(|(_, state)| !state.is_terminal() && *state != RunState::Cancelling)
-            .map(|(run_id, _)| run_id)
+            .filter(|head| !head.state.is_terminal() && head.state != RunState::Cancelling)
+            .map(|head| head.run_id)
             .collect::<Vec<_>>();
         runs.sort_by(|left, right| left.as_str().cmp(right.as_str()));
         Ok(runs)
@@ -394,13 +389,14 @@ impl DelegationHandle {
                         first_drain_test_pause(&record.child_session_id, "tree").await;
                     }
                     let snapshot = self
-                        .child_session_snapshot(&record.child_session_id)
+                        .hub
+                        .delegation_live_run_heads(&record.child_session_id)
                         .await?;
-                    for (run_id, state) in &snapshot.states {
-                        if *state == RunState::Cancelling
-                            && stop_owns_run(&claimed, &record.child_session_id, run_id)
+                    for head in &snapshot {
+                        if head.state == RunState::Cancelling
+                            && stop_owns_run(&claimed, &record.child_session_id, &head.run_id)
                         {
-                            let key = (record.child_session_id.clone(), run_id.clone());
+                            let key = (record.child_session_id.clone(), head.run_id.clone());
                             if !targets.contains(&key) {
                                 targets.push(key);
                             }
@@ -509,12 +505,7 @@ impl DelegationHandle {
         session_id: &SessionId,
         run_id: &RunId,
     ) -> Result<Option<RunState>, HaiderError> {
-        Ok(self
-            .child_session_snapshot(session_id)
-            .await?
-            .states
-            .get(run_id)
-            .cloned())
+        self.hub.delegation_run_state(session_id, run_id).await
     }
 
     /// Subagents in the tree with ANY non-terminal run, cancelling included.
@@ -524,12 +515,11 @@ impl DelegationHandle {
     ) -> Result<u64, HaiderError> {
         let mut count = 0_u64;
         for record in self.walk_tree(root).await? {
-            if self
-                .child_session_snapshot(&record.child_session_id)
+            if !self
+                .hub
+                .delegation_live_run_heads(&record.child_session_id)
                 .await?
-                .states
-                .values()
-                .any(|state| !state.is_terminal())
+                .is_empty()
             {
                 count = count.saturating_add(1);
             }
@@ -830,14 +820,14 @@ impl DelegationHandle {
     ) -> Result<(), HaiderError> {
         loop {
             let targets = self
-                .child_session_snapshot(&record.child_session_id)
+                .hub
+                .delegation_live_run_heads(&record.child_session_id)
                 .await?
-                .states
                 .into_iter()
-                .filter(|(run, state)| {
-                    *state == RunState::Cancelling && incarnation.runs.contains(run)
+                .filter(|head| {
+                    head.state == RunState::Cancelling && incarnation.runs.contains(&head.run_id)
                 })
-                .map(|(run_id, _)| (record.child_session_id.clone(), run_id))
+                .map(|head| (record.child_session_id.clone(), head.run_id))
                 .collect::<Vec<_>>();
             self.converge_cancelled_runs(&targets).await?;
             self.hub

@@ -1255,6 +1255,8 @@ impl FrameSink for ConnectionFrameSink {
         session_id: &haider_protocol::ids::SessionId,
         envelope: &haider_protocol::envelope::RawEnvelope,
     ) -> Result<PreparedFrame, FrameSendError> {
+        let _phase =
+            haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::EventEncode);
         let mut legacy_envelope;
         let envelope = if self.activity && self.fleet_identity {
             envelope
@@ -1634,7 +1636,10 @@ where
                     let mut cursor = 0;
                     let mut decode_error = None;
                     while cursor < read && !close {
-                        let step = decoder.push_one(&buffer[cursor..read]);
+                        let step = haider_platform::phase_trace::sync(
+                            haider_platform::phase_trace::Phase::EventDecode,
+                            || decoder.push_one(&buffer[cursor..read]),
+                        );
                         cursor = cursor.saturating_add(step.consumed);
                         if let Some(frame) = step.binary_artifact {
                             if binary_job.is_some() {
@@ -2457,6 +2462,7 @@ fn welcome_features_for(hello: &Hello) -> BTreeSet<String> {
 
 fn welcome_features() -> BTreeSet<String> {
     BTreeSet::from([
+        haider_rpc::FEATURE_AGENT_RESOLVE_V1.to_owned(),
         haider_rpc::FEATURE_AGENT_CANCEL_V1.to_owned(),
         haider_rpc::FEATURE_RUN_STOP_SCOPE_V1.to_owned(),
         haider_rpc::FEATURE_HELPER_STOP_V1.to_owned(),
@@ -2607,6 +2613,10 @@ fn encode_welcome_for_peer(
                 });
             }
             Err(haider_rpc::CodecError::FrameLimitExceeded { .. })
+                if welcome
+                    .features
+                    .remove(haider_rpc::FEATURE_AGENT_RESOLVE_V1) => {}
+            Err(haider_rpc::CodecError::FrameLimitExceeded { .. })
                 if welcome.features.remove(FEATURE_SSH_TYPED_SETUP_ERRORS_V1) => {}
             Err(haider_rpc::CodecError::FrameLimitExceeded { .. })
                 if welcome.features.remove(haider_rpc::FEATURE_HELPER_STOP_V1) => {}
@@ -2683,6 +2693,8 @@ fn encode_outbound(
     outbound_limit: usize,
     encoding: WireEncoding,
 ) -> Result<Zeroizing<Vec<u8>>, DaemonError> {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::EventEncode);
     uds_codec::encode_zeroizing_with(frame, outbound_limit, encoding).map_err(|error| {
         DaemonError::Protocol {
             message: format!("outbound frame rejected by peer limit: {error}"),
@@ -2695,6 +2707,8 @@ fn encode_outbound_parts(
     outbound_limit: usize,
     encoding: WireEncoding,
 ) -> Result<OutboundBytes, DaemonError> {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::EventEncode);
     uds_codec::encode_zeroizing_parts_with(frame, outbound_limit, encoding)
         .map(OutboundBytes::from)
         .map_err(|error| DaemonError::Protocol {

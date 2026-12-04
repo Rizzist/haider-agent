@@ -172,6 +172,7 @@ struct CacheWorld {
     fake: RecordingCacheHttp,
     /// Request ordinals at which each logical event started.
     marks: Vec<(usize, String)>,
+    discovery: bool,
 }
 
 fn seed_files(workspace: &Path, count: usize) -> Vec<PathBuf> {
@@ -194,15 +195,24 @@ fn seed_files(workspace: &Path, count: usize) -> Vec<PathBuf> {
         .collect()
 }
 
-fn start_manager(hub: &SessionHub, factory: &Arc<AnthropicFactory>) -> WorkerManager {
+fn start_manager(
+    hub: &SessionHub,
+    factory: &Arc<AnthropicFactory>,
+    discovery: bool,
+) -> WorkerManager {
+    let dependencies = if discovery {
+        crate::worker::DaemonDependencies::default()
+            .with_tool_capability_profile(haider_core::ToolCapabilityProfile::HeadlessCoding)
+    } else {
+        crate::worker::DaemonDependencies::default()
+            .with_tool_exposure(Some(vec!["fs_read".into()]))
+    };
     let manager = WorkerManager::start(
         hub.clone(),
         WorkerDependencies {
             diagnostics: None,
             provider_factory: Arc::clone(factory) as Arc<dyn ProviderFactory>,
-            tool_factory: crate::worker::DaemonDependencies::default()
-                .with_tool_exposure(Some(vec!["fs_read".into()]))
-                .tool_factory,
+            tool_factory: dependencies.tool_factory,
             delegation: None,
             web_search: None,
         },
@@ -223,10 +233,34 @@ impl CacheWorld {
     }
 
     async fn boot_with_files(label: &str, plan: TurnPlan, fast: bool, files: usize) -> Self {
+        Self::boot_with_catalog(label, plan, fast, files, false).await
+    }
+
+    async fn boot_with_catalog(
+        label: &str,
+        plan: TurnPlan,
+        fast: bool,
+        files: usize,
+        discovery: bool,
+    ) -> Self {
         let root = tempfile::tempdir().expect("profile");
         let workspace = tempfile::tempdir().expect("workspace");
         let files = seed_files(workspace.path(), files);
-        let fake = RecordingCacheHttp::start_responding(responder(files, plan)).await;
+        let mut respond = responder(files, plan);
+        let mut discoveries = 0;
+        let fake = RecordingCacheHttp::start_responding(Box::new(move |ordinal, body| {
+            let messages = body["messages"].as_array().cloned().unwrap_or_default();
+            if discovery && latest_turn(&messages) == Some(1) && discoveries < 2 {
+                discoveries += 1;
+                return FakeReply::ToolCalls(vec![json!({
+                    "id": format!("toolu_discovery_{discoveries}"),
+                    "name": "list_tools",
+                    "input": {"filter": "todo_write"},
+                })]);
+            }
+            respond(ordinal, body)
+        }))
+        .await;
         let vault = MemoryVault::new();
         let alias = CredentialAlias::new("synthetic-cache-runtime");
         vault
@@ -245,7 +279,7 @@ impl CacheWorld {
         });
         let store = SqliteStoreHandle::open(root.path()).await.expect("store");
         let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
-        let manager = start_manager(&hub, &factory);
+        let manager = start_manager(&hub, &factory, discovery);
         let session_id = SessionId::new(format!("{label}-session"));
         let device_id = DeviceId::new(format!("{label}-device"));
         hub.create_internal_session(SessionCreateCommand {
@@ -284,6 +318,7 @@ impl CacheWorld {
             device_id,
             fake,
             marks: Vec::new(),
+            discovery,
         }
     }
 
@@ -492,7 +527,7 @@ impl CacheWorld {
             }
         };
         let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
-        self.manager = Some(start_manager(&hub, &self.factory));
+        self.manager = Some(start_manager(&hub, &self.factory, self.discovery));
         self.store = Some(store);
         self.hub = Some(hub);
     }
@@ -879,6 +914,101 @@ async fn anthropic_cache_eight_turn_session_has_no_busts() {
         "rewrites at {:?}",
         summary.rewrites
     );
+}
+
+/// A cached headless catalog changes once when discovery promotes a tool.
+/// Repeating discovery, installing the next turn's catalog and reopening the
+/// daemon must retain the promoted schemas and the durable cache breakpoints.
+/// Twelve tool rounds exceed the twenty-block lookup window before the next turn.
+#[tokio::test]
+async fn anthropic_cache_discovery_turn_busts_only_when_tools_change() {
+    let mut world = CacheWorld::boot_with_catalog(
+        "discovery",
+        Arc::new(|turn| vec![1; if turn == 1 { 12 } else { 1 }]),
+        false,
+        5,
+        true,
+    )
+    .await;
+    for turn in 0..4 {
+        if turn == 3 {
+            world.restart("after-discovery").await;
+        }
+        world
+            .run_turn(turn, "Read a fixture; discover task tracking on step one.")
+            .await;
+    }
+    let summary = report("discovery-turn", &world);
+    world.fake.task.abort();
+    let records = world.records();
+    assert_eq!(records.len(), 21, "fifteen reads plus two discovery rounds");
+    for turn in 0..4 {
+        assert_eq!(
+            completed_read_ids(&records, turn).len(),
+            if turn == 1 { 12 } else { 1 },
+            "turn {turn}"
+        );
+    }
+    let names = |ordinal: usize| {
+        records[ordinal]["body"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(0).len(), 8, "headless initial pack");
+    assert!(!names(0).contains(&"todo_write"));
+    assert!(!names(0).contains(&"task_outcome"));
+    assert!(
+        names(3).contains(&"todo_write"),
+        "discovery must promote the tool"
+    );
+    // Marker placement can yield the tool slot to a third history anchor.
+    // Compare the actual definitions separately from those placement controls.
+    let definitions = records
+        .iter()
+        .map(|record| fake::neutral(&record["body"])["tools"].clone())
+        .collect::<Vec<_>>();
+    let changes = (1..records.len())
+        .filter(|index| definitions[index - 1] != definitions[*index])
+        .collect::<Vec<_>>();
+    assert_eq!(changes, vec![3], "one actual tool-list change");
+    assert_eq!(
+        summary.rewrites, changes,
+        "no extra prefix change from catalog setup"
+    );
+    assert_no_unchanged_busts(&summary);
+    assert_eq!(
+        summary.rows[3]["read"], 0,
+        "changed tool schemas bust the prefix once"
+    );
+    assert!(
+        summary
+            .rows
+            .iter()
+            .skip(4)
+            .all(|row| row["read"].as_u64().unwrap_or(0) > 0)
+    );
+    assert_eq!(
+        summary
+            .rows
+            .iter()
+            .skip(1)
+            .filter(|row| row["read"] == 0)
+            .count(),
+        1
+    );
+    for id in ["toolu_discovery_1", "toolu_discovery_2"] {
+        assert!(
+            records
+                .iter()
+                .flat_map(|record| record["body"]["messages"].as_array().into_iter().flatten())
+                .flat_map(|message| message["content"].as_array().into_iter().flatten())
+                .any(|block| block["tool_use_id"] == id && block["is_error"] != true),
+            "successful discovery result {id} must reach the provider"
+        );
+    }
 }
 
 /// Long tool loops: each turn spans more than Anthropic's 20-block lookback,

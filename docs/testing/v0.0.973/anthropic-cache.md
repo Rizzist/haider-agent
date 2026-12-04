@@ -138,3 +138,13 @@ Reproduce (through runtime/build-slot.sh, at least 6 GiB free):
 HAIDER_CACHE_EVIDENCE_DIR=/absolute/private/runtime \
   cargo test --locked -p haider-daemon --lib -- anthropic_cache_runtime_tests
 ```
+
+The discovery regression uses the daemon's cached immutable headless tool
+catalog with the real Anthropic HTTP adapter and the same recording fake.
+Four turns perform fifteen native reads and two `list_tools` calls (21 HTTP
+requests). The first discovery promotes `todo_write`; repeating it leaves the
+tool list unchanged. Twelve tool rounds exceed the twenty-block lookup window
+before the following turn. The test requires exactly one tool-list change and
+one cache bust for that change, then no loss of unchanged content on repeated
+discovery, the next turn's catalog installation or daemon restart. Raw captures
+are named `discovery-turn.json` and `discovery-turn-requests.json`.

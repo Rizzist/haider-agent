@@ -347,36 +347,19 @@ impl DelegationHandle {
             .and_then(|value| value.get("public_headless"))
             .and_then(serde_json::Value::as_bool)
             == Some(true);
-        let mut cursor = 0;
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Delegation,
-                    &coordinates.parent_session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                return Ok((inherited, false));
-            }
-            for event in page {
-                cursor = event.seq;
-                if event.run_id.as_ref() == Some(&coordinates.parent_run_id)
-                    && let Some(
-                        haider_protocol::headless::HeadlessRunEventPayload::HeadlessRunConfigured(
-                            spec,
-                        ),
-                    ) = haider_protocol::headless::HeadlessRunEventPayload::from_payload_value(
-                        &event.payload,
-                    )
-                    && spec.agent_spawn.is_some()
-                {
-                    return Ok((true, true));
-                }
-            }
-        }
+        let configurations = self
+            .hub
+            .delegation_headless_configurations(
+                &coordinates.parent_session_id,
+                &coordinates.parent_run_id,
+            )
+            .await?;
+        let direct = configurations.into_iter().any(|event| {
+            matches!(haider_protocol::headless::HeadlessRunEventPayload::from_payload_value(&event.payload),
+                Some(haider_protocol::headless::HeadlessRunEventPayload::HeadlessRunConfigured(spec))
+                    if spec.agent_spawn.is_some())
+        });
+        Ok((inherited || direct, direct))
     }
 
     pub(crate) fn new(hub: SessionHub) -> Self {
@@ -1857,39 +1840,16 @@ impl DelegationHandle {
         &self,
         record: &DelegationRecord,
     ) -> Result<u64, HaiderError> {
-        let mut cursor = 0;
-        let mut started_at_ms = None;
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Delegation,
-                    &record.parent_session_id,
-                    cursor,
-                    256,
+        self.hub
+            .delegation_parent_start_ms(&record.parent_session_id, &record.parent_run_id)
+            .await?
+            .ok_or_else(|| {
+                HaiderError::new(
+                    ErrorCode::StoreCorrupt,
+                    "delegated child has no durable parent run start",
+                    false,
                 )
-                .await?;
-            if page.is_empty() {
-                break;
-            }
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            for envelope in page {
-                if envelope.run_id.as_ref() == Some(&record.parent_run_id) {
-                    started_at_ms = Some(
-                        started_at_ms.map_or(envelope.committed_at_ms, |started: u64| {
-                            started.min(envelope.committed_at_ms)
-                        }),
-                    );
-                }
-            }
-        }
-        started_at_ms.ok_or_else(|| {
-            HaiderError::new(
-                ErrorCode::StoreCorrupt,
-                "delegated child has no durable parent run start",
-                false,
-            )
-        })
+            })
     }
 
     /// Replays the durable parent decision into the child's ordinary menu CAS.
@@ -1906,9 +1866,9 @@ impl DelegationHandle {
         loop {
             let page = self
                 .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Delegation,
+                .delegation_run_events(
                     &record.parent_session_id,
+                    &record.parent_run_id,
                     mirror.parent_answer_cursor,
                     256,
                 )
@@ -2247,6 +2207,24 @@ impl DelegationHandle {
         }
     }
 
+    /// Resolve ownership from the committed delegation, independently of spawn
+    /// publication. A missing parent AgentSpawned fact does not negate this link.
+    pub(crate) async fn resolve_child(
+        &self,
+        parent_session: &SessionId,
+        agent: &AgentId,
+    ) -> Result<Option<DelegationRecord>, HaiderError> {
+        let Some(record) = self.hub.delegation(agent.clone()).await? else {
+            return Ok(None);
+        };
+        if record.parent_session_id != *parent_session
+            || record.parent_agent_id != self.agent_for_session(parent_session).await?
+        {
+            return Ok(None);
+        }
+        Ok(Some(record))
+    }
+
     /// Delivers one direct-child message through the same durable STEER seam
     /// as stall supervision, or starts a fresh immediate turn when the child
     /// has no nonterminal run.
@@ -2256,8 +2234,7 @@ impl DelegationHandle {
         request: MessageSubagent,
     ) -> Result<AgentMessageReceipt, HaiderError> {
         let record = self
-            .hub
-            .delegation(request.agent.clone())
+            .resolve_child(&coordinates.parent_session_id, &request.agent)
             .await?
             .ok_or_else(|| not_owned_child(&request.agent))?;
         if record.parent_session_id != coordinates.parent_session_id
@@ -2282,10 +2259,11 @@ impl DelegationHandle {
             return Ok(receipt);
         }
 
-        let snapshot = self
-            .child_session_snapshot(&record.child_session_id)
+        let active = self
+            .hub
+            .delegation_active_run(&record.child_session_id)
             .await?;
-        let (accepted, delivery, child_run_state) = if let Some((run_id, state)) = snapshot.active {
+        let (accepted, delivery, child_run_state) = if let Some((run_id, state)) = active {
             let accepted = self
                 .accept_child_message(&record, &identity, run_id, &request.message, "steer")
                 .await?;
@@ -2402,51 +2380,6 @@ impl DelegationHandle {
             .await
     }
 
-    async fn child_session_snapshot(
-        &self,
-        session_id: &SessionId,
-    ) -> Result<ChildSessionSnapshot, HaiderError> {
-        let mut cursor = 0;
-        let mut states = HashMap::<RunId, (RunState, u64)>::new();
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Delegation,
-                    session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                break;
-            }
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            for envelope in page {
-                let Some(run_id) = envelope.run_id else {
-                    continue;
-                };
-                if let Ok(haider_protocol::EventPayload::RunState(state)) =
-                    envelope.payload.decode_event()
-                {
-                    states.insert(run_id, (state, envelope.seq));
-                }
-            }
-        }
-        let active = states
-            .iter()
-            .filter(|(_, (state, _))| !state.is_terminal() && *state != RunState::Cancelling)
-            .max_by_key(|(_, (_, seq))| *seq)
-            .map(|(run_id, (state, _))| (run_id.clone(), state.clone()));
-        Ok(ChildSessionSnapshot {
-            active,
-            states: states
-                .into_iter()
-                .map(|(run_id, (state, _))| (run_id, state))
-                .collect(),
-        })
-    }
-
     async fn child_message_event(
         &self,
         session_id: &SessionId,
@@ -2454,57 +2387,45 @@ impl DelegationHandle {
     ) -> Result<Option<ChildMessageEvent>, HaiderError> {
         let queued_id = format!("delegation-message-queued-user-{identity}");
         let steer_id = format!("delegation-message-steer-user-{identity}");
-        let mut cursor = 0;
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Delegation,
-                    session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                return Ok(None);
+        let events = self
+            .hub
+            .delegation_events_by_ids(
+                session_id,
+                vec![EventId::new(queued_id), EventId::new(steer_id.clone())],
+            )
+            .await?;
+        let Some(envelope) = events.into_iter().next() else {
+            return Ok(None);
+        };
+        let Some(run_id) = envelope.run_id.clone() else {
+            return Err(HaiderError::new(
+                ErrorCode::StoreCorrupt,
+                "child message user event has no run id",
+                false,
+            ));
+        };
+        let delivery = if envelope.event_id.as_str() == steer_id {
+            AgentMessageDelivery::DeliveredSteer
+        } else {
+            AgentMessageDelivery::DeliveredQueued
+        };
+        let text = match envelope.payload.decode_event() {
+            Ok(haider_protocol::EventPayload::UserMessage { text, .. }) => text,
+            _ => {
+                return Err(HaiderError::new(
+                    ErrorCode::StoreCorrupt,
+                    "child message event is not a user message",
+                    false,
+                ));
             }
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            for envelope in page {
-                if envelope.event_id.as_str() != queued_id && envelope.event_id.as_str() != steer_id
-                {
-                    continue;
-                }
-                let Some(run_id) = envelope.run_id.clone() else {
-                    return Err(HaiderError::new(
-                        ErrorCode::StoreCorrupt,
-                        "child message user event has no run id",
-                        false,
-                    ));
-                };
-                let delivery = if envelope.event_id.as_str() == steer_id {
-                    AgentMessageDelivery::DeliveredSteer
-                } else {
-                    AgentMessageDelivery::DeliveredQueued
-                };
-                let text = match envelope.payload.decode_event() {
-                    Ok(haider_protocol::EventPayload::UserMessage { text, .. }) => text,
-                    _ => {
-                        return Err(HaiderError::new(
-                            ErrorCode::StoreCorrupt,
-                            "child message event is not a user message",
-                            false,
-                        ));
-                    }
-                };
-                return Ok(Some(ChildMessageEvent {
-                    run_id,
-                    event_id: envelope.event_id,
-                    seq: envelope.seq,
-                    delivery,
-                    text,
-                }));
-            }
-        }
+        };
+        Ok(Some(ChildMessageEvent {
+            run_id,
+            event_id: envelope.event_id,
+            seq: envelope.seq,
+            delivery,
+            text,
+        }))
     }
 
     async fn replayed_message_receipt(
@@ -2534,13 +2455,10 @@ impl DelegationHandle {
             message.delivery,
         )
         .await?;
-        let snapshot = self
-            .child_session_snapshot(&record.child_session_id)
-            .await?;
-        let child_run_state = snapshot
-            .states
-            .get(&message.run_id)
-            .cloned()
+        let child_run_state = self
+            .hub
+            .delegation_run_state(&record.child_session_id, &message.run_id)
+            .await?
             .unwrap_or(RunState::Done);
         if !child_run_state.is_terminal() && child_run_state != RunState::Cancelling {
             let turn_ordinal = self
@@ -2613,7 +2531,9 @@ impl DelegationHandle {
             record.agent_id.as_str(),
             child_message.seq
         );
-        let existing = self.parent_event_ids(record).await?;
+        let existing = self
+            .parent_event_ids(record, &[fact_id.clone(), projection_id.clone()])
+            .await?;
         let mut envelopes = Vec::with_capacity(2);
         if !existing.contains(&fact_id) {
             envelopes.push(agent_messaged_envelope(
@@ -2645,28 +2565,18 @@ impl DelegationHandle {
     async fn parent_event_ids(
         &self,
         record: &DelegationRecord,
+        event_ids: &[String],
     ) -> Result<HashSet<String>, HaiderError> {
-        let mut cursor = 0;
-        let mut ids = HashSet::new();
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Delegation,
-                    &record.parent_session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                return Ok(ids);
-            }
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            ids.extend(
-                page.into_iter()
-                    .map(|envelope| envelope.event_id.as_str().to_owned()),
-            );
-        }
+        Ok(self
+            .hub
+            .delegation_events_by_ids(
+                &record.parent_session_id,
+                event_ids.iter().cloned().map(EventId::new).collect(),
+            )
+            .await?
+            .into_iter()
+            .map(|event| event.event_id.as_str().to_owned())
+            .collect())
     }
 
     async fn ensure_handoff_dir(
@@ -3027,9 +2937,9 @@ impl DelegationHandle {
         loop {
             let page = self
                 .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Delegation,
+                .delegation_run_events(
                     &record.parent_session_id,
+                    &record.parent_run_id,
                     cursor,
                     256,
                 )
@@ -3687,11 +3597,6 @@ struct ChildMenuRoute {
     child_menu: Menu,
     request_seq: u64,
     worker_generation: u64,
-}
-
-struct ChildSessionSnapshot {
-    active: Option<(RunId, RunState)>,
-    states: HashMap<RunId, RunState>,
 }
 
 struct ChildMessageEvent {

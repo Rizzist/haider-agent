@@ -1,0 +1,7 @@
+   Compiling r12_custom_paths v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/custom-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.33s
+     Running custom-bench.rs (target/debug/deps/custom_bench-7e3010497edba7e2)
+error[E0999]: R12_EARLY_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_00.rs:99:1
+error[E0999]: R12_EARLY_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_01.rs:99:1

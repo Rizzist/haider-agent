@@ -6,8 +6,24 @@
 //! in-memory task registry is a projection of these facts.
 
 use crate::effect::WorkspaceMutation;
-use crate::ids::{ArtifactRef, TaskId};
+use crate::ids::{ArtifactRef, EffectId, RunId, SessionId, TaskId};
 use serde::{Deserialize, Serialize};
+
+/// Identity of a transferred foreground execution, including its unique effect.
+/// Length prefixes retain the original identity encoding without separator ambiguity.
+pub fn foreground_task_id(
+    session: &SessionId,
+    run: &RunId,
+    call_id: &str,
+    effect: &EffectId,
+) -> TaskId {
+    let mut hasher = blake3::Hasher::new();
+    for part in [session.as_str(), run.as_str(), call_id, effect.as_str()] {
+        hasher.update(&(part.len() as u64).to_be_bytes());
+        hasher.update(part.as_bytes());
+    }
+    TaskId::new(format!("task-{}", &hasher.finalize().to_hex()[..16]))
+}
 
 const fn is_false(value: &bool) -> bool {
     !*value
@@ -95,10 +111,10 @@ pub struct TaskCompleted {
     /// Bounded output tail preview (last [`TASK_TAIL_BYTES`], lossy UTF-8).
     pub tail: String,
     /// Bounded deterministic digest of the secret-redacted retained output:
-    /// the SAME reduced inline view a foreground `process_exec` result would
-    /// show for these bytes (single reduction path), byte-capped to
-    /// [`TASK_TAIL_BYTES`] with the shared head/tail elision. The completion
-    /// event arrives with this digest so the model can decide without a
+    /// shared foreground adapter with the [`TASK_TAIL_BYTES`] budget. Rust
+    /// selects whole diagnostics and shortens failure bodies before the cap;
+    /// other adapters use the shared head/tail elision after reduction.
+    /// The completion event arrives with this digest so the model can decide without a
     /// wake-up read. Absent on legacy facts journaled before the digest and
     /// on tasks that produced no retained output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -156,4 +172,20 @@ impl TaskCompleted {
     pub fn to_payload_value(&self) -> Result<serde_json::Value, serde_json::Error> {
         TaskEventPayload::TaskCompleted(self.clone()).to_payload_value()
     }
+}
+
+/// Live wake coordinates for an already committed task-completion steer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskCompletionWake {
+    pub run_id: RunId,
+    pub accepted_seq: u64,
+}
+
+/// Atomic completion publication returned across the store/daemon boundary.
+/// These values are internal receipts; persisted task events remain unchanged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskCompletionCommit {
+    pub completion: TaskCompleted,
+    pub wake: Option<TaskCompletionWake>,
+    pub envelopes: Vec<crate::envelope::RawEnvelope>,
 }

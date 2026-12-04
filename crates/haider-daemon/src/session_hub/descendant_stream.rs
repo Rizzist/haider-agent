@@ -406,7 +406,7 @@ fn nested_nodes(
     Ok(nested)
 }
 
-async fn descendant_child_state(
+pub(super) async fn descendant_child_state(
     store: &dyn StoreHandle,
     record: &haider_core::DelegationRecord,
     through_seq: u64,
@@ -414,14 +414,15 @@ async fn descendant_child_state(
     let mut latest_state = None;
     let mut cursor = 0;
     while cursor < through_seq {
-        let page = store
-            .read_for(
-                haider_platform::phase_trace::StoreReadCaller::DescendantStream,
-                &record.child_session_id,
-                cursor,
-                REPLAY_PAGE_SIZE,
-            )
-            .await?;
+        let page = crate::sealed_read::read(
+            store,
+            haider_platform::phase_trace::StoreReadCaller::DescendantStream,
+            &record.child_session_id,
+            cursor,
+            through_seq,
+            REPLAY_PAGE_SIZE,
+        )
+        .await?;
         if page.is_empty() {
             return Err(HaiderError::new(
                 ErrorCode::StoreCorrupt,
@@ -487,7 +488,7 @@ fn descendant_agent_state(
     }
 }
 
-async fn descendant_parent_anchors(
+pub(super) async fn descendant_parent_anchors(
     store: &dyn StoreHandle,
     record: &haider_core::DelegationRecord,
     after_seq: u64,
@@ -496,14 +497,15 @@ async fn descendant_parent_anchors(
 ) -> Result<DescendantParentAnchorsWire, HaiderError> {
     let mut cursor = after_seq;
     while cursor < through_seq {
-        let page = store
-            .read_for(
-                haider_platform::phase_trace::StoreReadCaller::DescendantStream,
-                &record.parent_session_id,
-                cursor,
-                REPLAY_PAGE_SIZE,
-            )
-            .await?;
+        let page = crate::sealed_read::read(
+            store,
+            haider_platform::phase_trace::StoreReadCaller::DescendantStream,
+            &record.parent_session_id,
+            cursor,
+            through_seq,
+            REPLAY_PAGE_SIZE,
+        )
+        .await?;
         if page.is_empty() {
             return Err(HaiderError::new(
                 ErrorCode::StoreCorrupt,
@@ -907,16 +909,15 @@ async fn replay_child(
     cancel: &mut watch::Receiver<bool>,
 ) -> bool {
     while child.cursor < high_water {
-        let page = match hub
-            .inner
-            .store
-            .read_for(
-                haider_platform::phase_trace::StoreReadCaller::DescendantStream,
-                &child.record.child_session_id,
-                child.cursor,
-                REPLAY_PAGE_SIZE,
-            )
-            .await
+        let page = match crate::sealed_read::read(
+            &hub.inner.store,
+            haider_platform::phase_trace::StoreReadCaller::DescendantStream,
+            &child.record.child_session_id,
+            child.cursor,
+            high_water,
+            REPLAY_PAGE_SIZE,
+        )
+        .await
         {
             Ok(page) => page,
             Err(_) => return true,

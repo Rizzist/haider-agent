@@ -1,7 +1,7 @@
 //! Deterministic reconstruction of provider messages from the durable history
 //! tree and its byte-preserving journal sidecars.
 
-use crate::actor::model_tool_result_preview;
+use crate::actor::model_tool_result_preview_for_call;
 use crate::{SessionProjectionCheckpoint, StoreHandle};
 use async_trait::async_trait;
 use base64::Engine as _;
@@ -125,6 +125,10 @@ pub struct PromptCompactionPlanRequest<'a> {
 #[derive(Default)]
 pub struct PromptHistoryCache {
     sessions: Mutex<HashMap<SessionId, CachedPromptSession>>,
+    // Compilation temporarily owns a session outside `sessions` across store
+    // awaits. Serialize its readers and idle compaction so an overlapping
+    // caller cannot mistake that ownership transfer for a cold cache.
+    operations: Mutex<HashMap<SessionId, std::sync::Weak<Mutex<()>>>>,
     touch_clock: AtomicU64,
 }
 
@@ -978,6 +982,21 @@ impl PromptHistoryCompiler {
 }
 
 impl PromptHistoryCache {
+    async fn lock_session(&self, session_id: &SessionId) -> tokio::sync::OwnedMutexGuard<()> {
+        let mut operations = self.operations.lock().await;
+        operations.retain(|_, operation| operation.strong_count() > 0);
+        let operation = operations
+            .get(session_id)
+            .and_then(std::sync::Weak::upgrade)
+            .unwrap_or_else(|| {
+                let operation = Arc::new(Mutex::new(()));
+                operations.insert(session_id.clone(), Arc::downgrade(&operation));
+                operation
+            });
+        drop(operations);
+        operation.lock_owned().await
+    }
+
     /// Samples one cache's retained shape for the opt-in memory-attribution
     /// harness. This is diagnostic only; cache admission never reads it.
     pub async fn retention_stats(&self) -> PromptHistoryRetentionStats {
@@ -1018,13 +1037,20 @@ impl PromptHistoryCache {
     /// prefix, while a shape the suffix cannot prove still falls back to a
     /// complete journal replay.
     pub async fn compact_session_history(&self, session_id: &SessionId) -> usize {
-        let mut sessions = self.sessions.lock().await;
-        let Some(cached) = sessions.get_mut(session_id) else {
-            return 0;
-        };
-        let before = cached.retained_heap_bytes();
-        cached.compact_to_append_prefixes();
-        before.saturating_sub(cached.retained_heap_bytes())
+        let _operation = self.lock_session(session_id).await;
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderViewCompile,
+            async {
+                let mut sessions = self.sessions.lock().await;
+                let Some(cached) = sessions.get_mut(session_id) else {
+                    return 0;
+                };
+                let before = cached.retained_heap_bytes();
+                cached.compact_to_append_prefixes();
+                before.saturating_sub(cached.retained_heap_bytes())
+            },
+        )
+        .await
     }
 
     /// Resolves the latest selected tree node from the same transactionally
@@ -1038,69 +1064,81 @@ impl PromptHistoryCache {
         branch_id: Option<&BranchId>,
         agent_id: Option<&AgentId>,
     ) -> Result<Option<Option<NodeId>>, HaiderError> {
-        let Some(mut cached) = self.sessions.lock().await.remove(session_id) else {
-            return Ok(None);
-        };
-        let timeline = PromptTimelineKey {
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-        };
-        let resolved: Result<Option<Option<NodeId>>, HaiderError> = async {
-            if cached.bodies_evicted
-                || cached.revision.is_none()
-                || cached
-                    .checkpoint_base
-                    .as_ref()
-                    .is_some_and(|base| base.timeline != timeline)
-            {
-                return Ok(None);
-            }
-            if advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached)
-                .await?
-                .is_none()
-            {
-                return Ok(None);
-            }
-            if cached.checkpoint_base.is_some() {
-                // A restored checkpoint omits ancestor nodes. Rebuild
-                // their resident index once, rather than treating the
-                // omitted parent as corruption or replaying every actor.
-                let mut rebuilt = replay_cached_session(store, session_id, cached.head_seq).await?;
-                if rebuilt.revision == cached.revision
-                    && rebuilt.mutation_generation == cached.mutation_generation
-                {
-                    // Keep the validated prefix through idle compaction.
-                    // A concurrent journal rewrite must discard it.
-                    rebuilt.projections = std::mem::take(&mut cached.projections);
-                    rebuilt.append_prefixes = std::mem::take(&mut cached.append_prefixes);
-                    rebuilt.saved_boundaries = std::mem::take(&mut cached.saved_boundaries);
+        let _operation = self.lock_session(session_id).await;
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderViewCompile,
+            async {
+                let Some(mut cached) = self.sessions.lock().await.remove(session_id) else {
+                    return Ok(None);
+                };
+                let timeline = PromptTimelineKey {
+                    branch_id: branch_id.cloned(),
+                    agent_id: agent_id.cloned(),
+                };
+                let resolved: Result<Option<Option<NodeId>>, HaiderError> = async {
+                    if cached.bodies_evicted
+                        || cached.revision.is_none()
+                        || cached
+                            .checkpoint_base
+                            .as_ref()
+                            .is_some_and(|base| base.timeline != timeline)
+                    {
+                        return Ok(None);
+                    }
+                    if advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached)
+                        .await?
+                        .is_none()
+                    {
+                        return Ok(None);
+                    }
+                    if cached.checkpoint_base.is_some() {
+                        // A restored checkpoint omits ancestor nodes. Rebuild
+                        // their resident index once, rather than treating the
+                        // omitted parent as corruption or replaying every actor.
+                        let mut rebuilt =
+                            replay_cached_session(store, session_id, cached.head_seq).await?;
+                        if rebuilt.revision == cached.revision
+                            && rebuilt.mutation_generation == cached.mutation_generation
+                        {
+                            // Keep the validated prefix through idle compaction.
+                            // A concurrent journal rewrite must discard it.
+                            rebuilt.projections = std::mem::take(&mut cached.projections);
+                            rebuilt.append_prefixes = std::mem::take(&mut cached.append_prefixes);
+                            rebuilt.saved_boundaries = std::mem::take(&mut cached.saved_boundaries);
+                        }
+                        cached = rebuilt;
+                    }
+                    if legacy_journal_only(&cached.envelopes, branch_id, agent_id) {
+                        return Ok(Some(None));
+                    }
+                    let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
+                    cached
+                        .tree_index
+                        .latest_ancestry(
+                            &cached.envelopes,
+                            &lineage,
+                            agent_id,
+                            lineage.head.as_ref(),
+                        )
+                        .map(|ancestry| {
+                            Some(ancestry.and_then(|ancestry| {
+                                ancestry.last().map(|entry| entry.node.node.clone())
+                            }))
+                        })
                 }
-                cached = rebuilt;
-            }
-            if legacy_journal_only(&cached.envelopes, branch_id, agent_id) {
-                return Ok(Some(None));
-            }
-            let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
-            cached
-                .tree_index
-                .latest_ancestry(&cached.envelopes, &lineage, agent_id, lineage.head.as_ref())
-                .map(|ancestry| {
-                    Some(
-                        ancestry.and_then(|ancestry| {
-                            ancestry.last().map(|entry| entry.node.node.clone())
-                        }),
-                    )
-                })
-        }
-        .await;
-        self.install(session_id.clone(), cached).await;
-        resolved
+                .await;
+                self.install(session_id.clone(), cached).await;
+                resolved
+            },
+        )
+        .await
     }
 
     /// Drops journal-reconstructible bodies and compiled cursor shells for one
     /// quiescent session. The daemon calls this only after proving the journal
     /// is still at the same idle head.
     pub async fn evict_session_bodies(&self, session_id: &SessionId) -> usize {
+        let _operation = self.lock_session(session_id).await;
         let mut sessions = self.sessions.lock().await;
         let Some(cached) = sessions.get_mut(session_id) else {
             return 0;
@@ -1119,287 +1157,303 @@ impl PromptHistoryCache {
         agent_id: Option<&AgentId>,
         current_run: &RunId,
     ) -> Result<CompiledPromptProjection, HaiderError> {
-        let timeline = PromptTimelineKey {
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-        };
-        let mut cached = self
-            .sessions
-            .lock()
-            .await
-            .remove(session_id)
-            .unwrap_or_default();
-        let transactionally_observed_head = if !cached.bodies_evicted && cached.revision.is_some() {
-            advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached).await?
-        } else {
-            None
-        };
-        let mut cold_mutation_generation = None;
-        let head_seq = match transactionally_observed_head {
-            Some(head_seq) => head_seq,
-            None => {
-                let latest = store.latest_seq(session_id).await?;
-                let boundary = prompt_authority_probe(store, session_id, latest).await?;
-                cold_mutation_generation = boundary.observed_mutation_generation;
-                boundary
-                    .observed_head
-                    .as_ref()
-                    .map_or(latest, |(seq, _)| *seq)
-            }
-        };
-        if transactionally_observed_head.is_none()
-            && cached.revision.is_some()
-            && cached.mutation_generation.is_none()
-        {
-            cached = CachedPromptSession::default();
-        }
-        if cached.head_seq > head_seq {
-            cached = CachedPromptSession::default();
-        } else if cached.bodies_evicted {
-            let saved_boundaries = std::mem::take(&mut cached.saved_boundaries);
-            let retained_projections = std::mem::take(&mut cached.projections);
-            let retained_append_prefixes = std::mem::take(&mut cached.append_prefixes);
-            cached = replay_cached_session(store, session_id, head_seq).await?;
-            cached.saved_boundaries = saved_boundaries;
-            if !cached.envelopes.iter().any(|envelope| {
-                haider_protocol::retraction::PromptRetractedV1::from_payload_value(
-                    &envelope.payload,
-                )
-                .is_some()
-            }) {
-                cached.projections = retained_projections;
-                cached.append_prefixes = retained_append_prefixes;
-            }
-        }
-
-        // A checkpoint truncates only ONE exact branch+agent timeline. A
-        // later request for another timeline must not inherit that prefix.
-        if cached
-            .checkpoint_base
-            .as_ref()
-            .is_some_and(|base| base.timeline != timeline)
-        {
-            cached = CachedPromptSession::default();
-        }
-        if cached.head_seq == 0
-            && let Some(loaded) =
-                load_prompt_checkpoint(store, session_id, &timeline, head_seq, current_run).await
-        {
-            let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
-            let scope = PromptProjectionScope {
-                compaction_epoch: loaded.compaction_epoch,
-                branch_id: timeline.branch_id.clone(),
-                agent_id: timeline.agent_id.clone(),
+        let _operation = self.lock_session(session_id).await;
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderViewCompile,
+            async {
+            let timeline = PromptTimelineKey {
+                branch_id: branch_id.cloned(),
+                agent_id: agent_id.cloned(),
             };
-            cached.head_seq = loaded.prefix.head_seq;
-            cached.revision = Some(PromptJournalRevision {
-                head_seq: loaded.prefix.head_seq,
-                head_event_id: loaded.boundary_event_id,
-            });
-            cached
-                .compaction_epochs
-                .insert(timeline.clone(), loaded.compaction_epoch);
-            cached.checkpoint_base = Some(PromptCheckpointBase {
-                timeline: timeline.clone(),
-                prefix_node_ids: loaded.prefix_node_ids,
-                prefix_run_ids: loaded.prefix_run_ids,
-            });
-            cached
-                .lineage_scopes
-                .insert(timeline.branch_id.clone(), lineage.index);
-            cached.append_prefixes.insert(scope, loaded.prefix);
-        }
-
-        let previous_compaction_epochs = cached.compaction_epochs.clone();
-        let mut cursor = cached.head_seq;
-        let mut invalidation_after_omitted_prefix = false;
-        'read_suffix: while cursor < head_seq {
-            let page = store
-                .read_for(
-                    haider_platform::phase_trace::StoreReadCaller::PromptHistory,
-                    session_id,
-                    cursor,
-                    HISTORY_PAGE,
-                )
-                .await?;
-            let before = cached.envelopes.len();
-            for envelope in page {
-                if envelope.seq > head_seq {
-                    break;
-                }
-                if haider_protocol::retraction::PromptRetractedV1::from_payload_value(
-                    &envelope.payload,
-                )
-                .is_some_and(|fact| fact.prompt_seq <= cached.head_seq)
-                {
-                    cached = replay_cached_session(store, session_id, head_seq).await?;
-                    break 'read_suffix;
-                }
-                cursor = envelope.seq;
-                let affects_checkpoint_timeline = envelope.branch_id == timeline.branch_id
-                    && envelope.agent_id == timeline.agent_id;
-                if cached.push_envelope(envelope) {
-                    invalidation_after_omitted_prefix |=
-                        cached.has_omitted_journal_prefix() && affects_checkpoint_timeline;
-                }
-            }
-            if cached.envelopes.len() == before {
-                return Err(corrupt(format!(
-                    "prompt cache could not read durable head {head_seq} after sequence {cursor}"
-                )));
-            }
-        }
-        cached.flush_boundary_rows();
-
-        // A later compaction resets the model context again. The prior
-        // checkpoint cannot derive the new overlay without its omitted tree;
-        // replay once from zero, then install the newer boundary checkpoint.
-        if invalidation_after_omitted_prefix || cached.checkpoint_node_collision {
-            cached = replay_cached_session(store, session_id, head_seq).await?;
-        }
-        if cached.head_seq < head_seq {
-            cached.head_seq = head_seq;
-            let changed_timelines = cached
-                .compaction_epochs
-                .iter()
-                .filter(|(timeline, epoch)| {
-                    previous_compaction_epochs.get(*timeline) != Some(*epoch)
-                })
-                .map(|(timeline, _)| timeline.clone())
-                .collect::<HashSet<_>>();
-            if !changed_timelines.is_empty() {
-                cached.append_prefixes.retain(|scope, _| {
-                    !changed_timelines.contains(&PromptTimelineKey {
-                        branch_id: scope.branch_id.clone(),
-                        agent_id: scope.agent_id.clone(),
-                    })
-                });
-                cached.projections.retain(|key, _| {
-                    !changed_timelines.contains(&PromptTimelineKey {
-                        branch_id: key.branch_id.clone(),
-                        agent_id: key.agent_id.clone(),
-                    })
-                });
-            }
-        }
-        if cached.mutation_generation.is_none()
-            && let Some(expected_generation) = cold_mutation_generation
-        {
-            let boundary = prompt_authority_probe(store, session_id, cached.head_seq).await?;
-            let confirms_revision = match cached.revision.as_ref() {
-                Some(revision) => boundary.confirms_fence(
-                    revision.head_seq,
-                    &revision.head_event_id,
-                    expected_generation,
-                ),
-                None => cached.head_seq == 0 && boundary.observed_head.is_none(),
+            let mut cached = self
+                .sessions
+                .lock()
+                .await
+                .remove(session_id)
+                .unwrap_or_default();
+            let transactionally_observed_head = if !cached.bodies_evicted && cached.revision.is_some() {
+                advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached).await?
+            } else {
+                None
             };
-            if boundary.observed_mutation_generation == Some(expected_generation)
-                && confirms_revision
-            {
-                cached.mutation_generation = Some(expected_generation);
-            } else {
-                let replay_head = boundary
-                    .observed_head
-                    .as_ref()
-                    .map_or(cached.head_seq, |(seq, _)| *seq);
-                cached = replay_cached_session(store, session_id, replay_head).await?;
-            }
-        }
-
-        let compaction_epoch = cached.compaction_epoch(&timeline);
-        let scope = PromptProjectionScope {
-            compaction_epoch,
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-        };
-        if cached.has_omitted_journal_prefix() && !cached.append_prefixes.contains_key(&scope) {
-            // A decoded checkpoint that cannot enter the existing suffix
-            // extension seam proves nothing; rebuild with the oracle.
-            cached = replay_cached_session(store, session_id, head_seq).await?;
-        }
-        let compaction_epoch = cached.compaction_epoch(&timeline);
-        let scope = PromptProjectionScope {
-            compaction_epoch,
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-        };
-        let key = PromptProjectionKey {
-            head_seq,
-            compaction_epoch,
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-            current_run: current_run.clone(),
-        };
-        if let Some(projection) = cached
-            .projections
-            .get(&key)
-            .and_then(|cached| cached.projection.as_ref())
-            .cloned()
-        {
-            let projection = projection.as_ref().clone();
-            self.install(session_id.clone(), cached).await;
-            return Ok(projection);
-        }
-        let previous_exact = cached
-            .projections
-            .iter()
-            .filter(|(candidate, _)| {
-                candidate.head_seq < head_seq
-                    && candidate.compaction_epoch == compaction_epoch
-                    && candidate.branch_id == key.branch_id
-                    && candidate.agent_id == key.agent_id
-                    && candidate.current_run == *current_run
-            })
-            .filter(|(_, projection)| projection.projection.is_some())
-            .max_by_key(|(candidate, _)| candidate.head_seq)
-            .map(|(candidate, projection)| (candidate.head_seq, projection.clone()));
-        let append_prefix = cached
-            .append_prefixes
-            .get(&scope)
-            .filter(|prefix| {
-                prefix.projection.is_some()
-                    && prefix.head_seq < head_seq
-                    && prefix.current_run != *current_run
-            })
-            .cloned();
-        let (projection, projection_cursor) = if let Some(prefix) = append_prefix {
-            if let Some(extended) =
-                extend_compiled_projection(&prefix, &cached, branch_id, agent_id, current_run)?
-            {
-                extended
-            } else {
-                if cached.has_omitted_journal_prefix() {
-                    cached = replay_cached_session(store, session_id, head_seq).await?;
+            let mut cold_mutation_generation = None;
+            let head_seq = match transactionally_observed_head {
+                Some(head_seq) => head_seq,
+                None => {
+                    let latest = store.latest_seq(session_id).await?;
+                    let boundary = prompt_authority_probe(store, session_id, latest).await?;
+                    cold_mutation_generation = boundary.observed_mutation_generation;
+                    boundary
+                        .observed_head
+                        .as_ref()
+                        .map_or(latest, |(seq, _)| *seq)
                 }
-                compile_projection_from_cache(
-                    &mut cached,
-                    store,
-                    Some(artifacts),
-                    session_id,
-                    branch_id,
-                    agent_id,
-                    current_run,
-                )
-                .await?
+            };
+            if transactionally_observed_head.is_none()
+                && cached.revision.is_some()
+                && cached.mutation_generation.is_none()
+            {
+                cached = CachedPromptSession::default();
             }
-        } else if previous_exact.is_some() {
-            let (prefix_head_seq, prefix) = previous_exact
+            if cached.head_seq > head_seq {
+                cached = CachedPromptSession::default();
+            } else if cached.bodies_evicted {
+                let saved_boundaries = std::mem::take(&mut cached.saved_boundaries);
+                let retained_projections = std::mem::take(&mut cached.projections);
+                let retained_append_prefixes = std::mem::take(&mut cached.append_prefixes);
+                cached = replay_cached_session(store, session_id, head_seq).await?;
+                cached.saved_boundaries = saved_boundaries;
+                if !cached.envelopes.iter().any(|envelope| {
+                    haider_protocol::retraction::PromptRetractedV1::from_payload_value(
+                        &envelope.payload,
+                    )
+                    .is_some()
+                }) {
+                    cached.projections = retained_projections;
+                    cached.append_prefixes = retained_append_prefixes;
+                }
+            }
+
+            // A checkpoint truncates only ONE exact branch+agent timeline. A
+            // later request for another timeline must not inherit that prefix.
+            if cached
+                .checkpoint_base
                 .as_ref()
-                .ok_or_else(|| corrupt("exact prompt prefix disappeared"))?;
-            if let Some(extended) = extend_exact_projection(
-                *prefix_head_seq,
-                prefix,
-                &cached,
-                branch_id,
-                agent_id,
-                current_run,
-            )? {
-                extended
-            } else {
-                if cached.has_omitted_journal_prefix() {
-                    cached = replay_cached_session(store, session_id, head_seq).await?;
+                .is_some_and(|base| base.timeline != timeline)
+            {
+                cached = CachedPromptSession::default();
+            }
+            if cached.head_seq == 0
+                && let Some(loaded) =
+                    load_prompt_checkpoint(store, session_id, &timeline, head_seq, current_run).await
+            {
+                let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
+                let scope = PromptProjectionScope {
+                    compaction_epoch: loaded.compaction_epoch,
+                    branch_id: timeline.branch_id.clone(),
+                    agent_id: timeline.agent_id.clone(),
+                };
+                cached.head_seq = loaded.prefix.head_seq;
+                cached.revision = Some(PromptJournalRevision {
+                    head_seq: loaded.prefix.head_seq,
+                    head_event_id: loaded.boundary_event_id,
+                });
+                cached
+                    .compaction_epochs
+                    .insert(timeline.clone(), loaded.compaction_epoch);
+                cached.checkpoint_base = Some(PromptCheckpointBase {
+                    timeline: timeline.clone(),
+                    prefix_node_ids: loaded.prefix_node_ids,
+                    prefix_run_ids: loaded.prefix_run_ids,
+                });
+                cached
+                    .lineage_scopes
+                    .insert(timeline.branch_id.clone(), lineage.index);
+                cached.append_prefixes.insert(scope, loaded.prefix);
+            }
+
+            let previous_compaction_epochs = cached.compaction_epochs.clone();
+            let mut cursor = cached.head_seq;
+            let mut invalidation_after_omitted_prefix = false;
+            'read_suffix: while cursor < head_seq {
+                let page = store
+                    .read_for(
+                        haider_platform::phase_trace::StoreReadCaller::PromptHistory,
+                        session_id,
+                        cursor,
+                        crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE),
+                    )
+                    .await?;
+                let before = cached.envelopes.len();
+                for envelope in page {
+                    if envelope.seq > head_seq {
+                        break;
+                    }
+                    if haider_protocol::retraction::PromptRetractedV1::from_payload_value(
+                        &envelope.payload,
+                    )
+                    .is_some_and(|fact| fact.prompt_seq <= cached.head_seq)
+                    {
+                        cached = replay_cached_session(store, session_id, head_seq).await?;
+                        break 'read_suffix;
+                    }
+                    cursor = envelope.seq;
+                    let affects_checkpoint_timeline = envelope.branch_id == timeline.branch_id
+                        && envelope.agent_id == timeline.agent_id;
+                    if cached.push_envelope(envelope) {
+                        invalidation_after_omitted_prefix |=
+                            cached.has_omitted_journal_prefix() && affects_checkpoint_timeline;
+                    }
                 }
+                if cached.envelopes.len() == before {
+                    return Err(corrupt(format!(
+                        "prompt cache could not read durable head {head_seq} after sequence {cursor}"
+                    )));
+                }
+            }
+            cached.flush_boundary_rows();
+
+            // A later compaction resets the model context again. The prior
+            // checkpoint cannot derive the new overlay without its omitted tree;
+            // replay once from zero, then install the newer boundary checkpoint.
+            if invalidation_after_omitted_prefix || cached.checkpoint_node_collision {
+                cached = replay_cached_session(store, session_id, head_seq).await?;
+            }
+            if cached.head_seq < head_seq {
+                cached.head_seq = head_seq;
+                let changed_timelines = cached
+                    .compaction_epochs
+                    .iter()
+                    .filter(|(timeline, epoch)| {
+                        previous_compaction_epochs.get(*timeline) != Some(*epoch)
+                    })
+                    .map(|(timeline, _)| timeline.clone())
+                    .collect::<HashSet<_>>();
+                if !changed_timelines.is_empty() {
+                    cached.append_prefixes.retain(|scope, _| {
+                        !changed_timelines.contains(&PromptTimelineKey {
+                            branch_id: scope.branch_id.clone(),
+                            agent_id: scope.agent_id.clone(),
+                        })
+                    });
+                    cached.projections.retain(|key, _| {
+                        !changed_timelines.contains(&PromptTimelineKey {
+                            branch_id: key.branch_id.clone(),
+                            agent_id: key.agent_id.clone(),
+                        })
+                    });
+                }
+            }
+            if cached.mutation_generation.is_none()
+                && let Some(expected_generation) = cold_mutation_generation
+            {
+                let boundary = prompt_authority_probe(store, session_id, cached.head_seq).await?;
+                let confirms_revision = match cached.revision.as_ref() {
+                    Some(revision) => boundary.confirms_fence(
+                        revision.head_seq,
+                        &revision.head_event_id,
+                        expected_generation,
+                    ),
+                    None => cached.head_seq == 0 && boundary.observed_head.is_none(),
+                };
+                if boundary.observed_mutation_generation == Some(expected_generation)
+                    && confirms_revision
+                {
+                    cached.mutation_generation = Some(expected_generation);
+                } else {
+                    let replay_head = boundary
+                        .observed_head
+                        .as_ref()
+                        .map_or(cached.head_seq, |(seq, _)| *seq);
+                    cached = replay_cached_session(store, session_id, replay_head).await?;
+                }
+            }
+
+            let compaction_epoch = cached.compaction_epoch(&timeline);
+            let scope = PromptProjectionScope {
+                compaction_epoch,
+                branch_id: branch_id.cloned(),
+                agent_id: agent_id.cloned(),
+            };
+            if cached.has_omitted_journal_prefix() && !cached.append_prefixes.contains_key(&scope) {
+                // A decoded checkpoint that cannot enter the existing suffix
+                // extension seam proves nothing; rebuild with the oracle.
+                cached = replay_cached_session(store, session_id, head_seq).await?;
+            }
+            let compaction_epoch = cached.compaction_epoch(&timeline);
+            let scope = PromptProjectionScope {
+                compaction_epoch,
+                branch_id: branch_id.cloned(),
+                agent_id: agent_id.cloned(),
+            };
+            let key = PromptProjectionKey {
+                head_seq,
+                compaction_epoch,
+                branch_id: branch_id.cloned(),
+                agent_id: agent_id.cloned(),
+                current_run: current_run.clone(),
+            };
+            if let Some(projection) = cached
+                .projections
+                .get(&key)
+                .and_then(|cached| cached.projection.as_ref())
+                .cloned()
+            {
+                let projection = projection.as_ref().clone();
+                self.install(session_id.clone(), cached).await;
+                return Ok(projection);
+            }
+            let previous_exact = cached
+                .projections
+                .iter()
+                .filter(|(candidate, _)| {
+                    candidate.head_seq < head_seq
+                        && candidate.compaction_epoch == compaction_epoch
+                        && candidate.branch_id == key.branch_id
+                        && candidate.agent_id == key.agent_id
+                        && candidate.current_run == *current_run
+                })
+                .filter(|(_, projection)| projection.projection.is_some())
+                .max_by_key(|(candidate, _)| candidate.head_seq)
+                .map(|(candidate, projection)| (candidate.head_seq, projection.clone()));
+            let append_prefix = cached
+                .append_prefixes
+                .get(&scope)
+                .filter(|prefix| {
+                    prefix.projection.is_some()
+                        && prefix.head_seq < head_seq
+                        && prefix.current_run != *current_run
+                })
+                .cloned();
+            let (projection, projection_cursor) = if let Some(prefix) = append_prefix {
+                if let Some(extended) =
+                    extend_compiled_projection(&prefix, &cached, branch_id, agent_id, current_run)?
+                {
+                    extended
+                } else {
+                    if cached.has_omitted_journal_prefix() {
+                        cached = replay_cached_session(store, session_id, head_seq).await?;
+                    }
+                    compile_projection_from_cache(
+                        &mut cached,
+                        store,
+                        Some(artifacts),
+                        session_id,
+                        branch_id,
+                        agent_id,
+                        current_run,
+                    )
+                    .await?
+                }
+            } else if previous_exact.is_some() {
+                let (prefix_head_seq, prefix) = previous_exact
+                    .as_ref()
+                    .ok_or_else(|| corrupt("exact prompt prefix disappeared"))?;
+                if let Some(extended) = extend_exact_projection(
+                    *prefix_head_seq,
+                    prefix,
+                    &cached,
+                    branch_id,
+                    agent_id,
+                    current_run,
+                )? {
+                    extended
+                } else {
+                    if cached.has_omitted_journal_prefix() {
+                        cached = replay_cached_session(store, session_id, head_seq).await?;
+                    }
+                    compile_projection_from_cache(
+                        &mut cached,
+                        store,
+                        Some(artifacts),
+                        session_id,
+                        branch_id,
+                        agent_id,
+                        current_run,
+                    )
+                    .await?
+                }
+            } else {
                 compile_projection_from_cache(
                     &mut cached,
                     store,
@@ -1410,104 +1464,95 @@ impl PromptHistoryCache {
                     current_run,
                 )
                 .await?
+            };
+            let projection_body_bytes = serialized_body_bytes(&projection.messages);
+            let projection = Arc::new(projection);
+            // Keep the earliest request boundary for a live run. Later tool-round
+            // recompiles intentionally suppress that run's assistant/tool output;
+            // replacing this prefix at their later head would make those facts
+            // fall before the next run's suffix and disappear permanently.
+            if cached
+                .append_prefixes
+                .get(&scope)
+                .is_none_or(|prefix| prefix.projection.is_none() || prefix.current_run != *current_run)
+                && cached.can_seed_append_prefix(branch_id, agent_id, current_run, head_seq)
+            {
+                let current_run_terminal = cached
+                    .render_facts
+                    .facts(branch_id, agent_id)?
+                    .and_then(|facts| facts.terminal.get(current_run))
+                    .is_some_and(RunState::is_terminal);
+                cached.append_prefixes.insert(
+                    scope,
+                    CachedCompiledPrefix {
+                        head_seq,
+                        current_run: current_run.clone(),
+                        current_run_terminal,
+                        projection: Some(Arc::clone(&projection)),
+                        body_bytes: projection_body_bytes,
+                        cursor: projection_cursor.clone(),
+                    },
+                );
             }
-        } else {
-            compile_projection_from_cache(
-                &mut cached,
-                store,
-                Some(artifacts),
-                session_id,
-                branch_id,
-                agent_id,
-                current_run,
-            )
-            .await?
-        };
-        let projection_body_bytes = serialized_body_bytes(&projection.messages);
-        let projection = Arc::new(projection);
-        // Keep the earliest request boundary for a live run. Later tool-round
-        // recompiles intentionally suppress that run's assistant/tool output;
-        // replacing this prefix at their later head would make those facts
-        // fall before the next run's suffix and disappear permanently.
-        if cached
-            .append_prefixes
-            .get(&scope)
-            .is_none_or(|prefix| prefix.projection.is_none() || prefix.current_run != *current_run)
-            && cached.can_seed_append_prefix(branch_id, agent_id, current_run, head_seq)
-        {
-            let current_run_terminal = cached
-                .render_facts
-                .facts(branch_id, agent_id)?
-                .and_then(|facts| facts.terminal.get(current_run))
-                .is_some_and(RunState::is_terminal);
-            cached.append_prefixes.insert(
-                scope,
-                CachedCompiledPrefix {
-                    head_seq,
-                    current_run: current_run.clone(),
-                    current_run_terminal,
+            // One exact projection per branch+agent timeline is sufficient. The
+            // append prefix above keeps the earlier live-run boundary when it is
+            // semantically distinct; both maps share the same Arc at installation
+            // instead of cloning the complete message vector.
+            cached.projections.retain(|candidate, _| {
+                candidate.branch_id != key.branch_id || candidate.agent_id != key.agent_id
+            });
+            cached.projections.insert(
+                key,
+                CachedExactProjection {
                     projection: Some(Arc::clone(&projection)),
                     body_bytes: projection_body_bytes,
-                    cursor: projection_cursor.clone(),
+                    cursor: projection_cursor,
                 },
             );
-        }
-        // One exact projection per branch+agent timeline is sufficient. The
-        // append prefix above keeps the earlier live-run boundary when it is
-        // semantically distinct; both maps share the same Arc at installation
-        // instead of cloning the complete message vector.
-        cached.projections.retain(|candidate, _| {
-            candidate.branch_id != key.branch_id || candidate.agent_id != key.agent_id
-        });
-        cached.projections.insert(
-            key,
-            CachedExactProjection {
-                projection: Some(Arc::clone(&projection)),
-                body_bytes: projection_body_bytes,
-                cursor: projection_cursor,
-            },
-        );
 
-        if cached.checkpoint_base.is_none()
-            && let Some(boundary) = cached.boundaries.get(&timeline).cloned()
-            && cached
-                .saved_boundaries
-                .get(&timeline)
-                .is_none_or(|saved| *saved < boundary.through_seq)
-        {
-            match build_prompt_checkpoint(
-                store,
-                artifacts,
-                session_id,
-                &timeline,
-                &boundary,
-                &cached.envelopes,
-            )
-            .await
+            if cached.checkpoint_base.is_none()
+                && let Some(boundary) = cached.boundaries.get(&timeline).cloned()
+                && cached
+                    .saved_boundaries
+                    .get(&timeline)
+                    .is_none_or(|saved| *saved < boundary.through_seq)
             {
-                Ok(checkpoint) => match store.put_projection_checkpoint(checkpoint).await {
-                    Ok(()) => {
-                        cached
-                            .saved_boundaries
-                            .insert(timeline.clone(), boundary.through_seq);
-                    }
+                match build_prompt_checkpoint(
+                    store,
+                    artifacts,
+                    session_id,
+                    &timeline,
+                    &boundary,
+                    &cached.envelopes,
+                )
+                .await
+                {
+                    Ok(checkpoint) => match store.put_projection_checkpoint(checkpoint).await {
+                        Ok(()) => {
+                            cached
+                                .saved_boundaries
+                                .insert(timeline.clone(), boundary.through_seq);
+                        }
+                        Err(error) => tracing::debug!(
+                            session_id = %session_id,
+                            boundary_seq = boundary.through_seq,
+                            ?error,
+                            "prompt projection checkpoint write failed; journal replay remains authoritative"
+                        ),
+                    },
                     Err(error) => tracing::debug!(
                         session_id = %session_id,
                         boundary_seq = boundary.through_seq,
                         ?error,
-                        "prompt projection checkpoint write failed; journal replay remains authoritative"
+                        "prompt projection checkpoint build failed; journal replay remains authoritative"
                     ),
-                },
-                Err(error) => tracing::debug!(
-                    session_id = %session_id,
-                    boundary_seq = boundary.through_seq,
-                    ?error,
-                    "prompt projection checkpoint build failed; journal replay remains authoritative"
-                ),
+                }
             }
-        }
-        self.install(session_id.clone(), cached).await;
-        Ok(projection.as_ref().clone())
+            self.install(session_id.clone(), cached).await;
+            Ok(projection.as_ref().clone())
+            },
+        )
+        .await
     }
 
     async fn install(&self, session_id: SessionId, mut cached: CachedPromptSession) {
@@ -1736,6 +1781,9 @@ async fn replay_cached_session_without_authority(
     session_id: &SessionId,
     head_seq: u64,
 ) -> Result<CachedPromptSession, HaiderError> {
+    haider_platform::phase_trace::measure_active(
+        haider_platform::phase_trace::Phase::PromptHistoryReplay,
+        async {
     let mut cached = CachedPromptSession::default();
     let mut cursor = 0;
     while cursor < head_seq {
@@ -1744,7 +1792,7 @@ async fn replay_cached_session_without_authority(
                 haider_platform::phase_trace::StoreReadCaller::PromptHistory,
                 session_id,
                 cursor,
-                HISTORY_PAGE,
+                crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE),
             )
             .await?;
         let before = cached.envelopes.len();
@@ -1764,6 +1812,8 @@ async fn replay_cached_session_without_authority(
     cached.flush_boundary_rows();
     cached.head_seq = head_seq;
     Ok(cached)
+        },
+    ).await
 }
 
 async fn prompt_authority_probe(
@@ -1879,6 +1929,44 @@ fn canonicalize_reply_envelope(
     }
     let oldest_handoff = envelope.seq.saturating_sub(64);
     completed_reply_arenas.retain(|_, (completed_seq, _)| *completed_seq >= oldest_handoff);
+}
+
+/// Omitted metadata cannot become provider output when the current run
+/// becomes history. Command origins and context savings are different: the
+/// render prepass consumes them even when their own row is omitted.
+fn omitted_prompt_metadata(envelope: &RawEnvelope) -> bool {
+    if envelope.render.prompt != PromptRender::Omit
+        || envelope
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            != Some("item")
+        || !matches!(
+            envelope
+                .payload
+                .get("event")
+                .and_then(serde_json::Value::as_str),
+            Some("started" | "completed")
+        )
+    {
+        return false;
+    }
+    let Some(item) = envelope.payload.get("item") else {
+        return false;
+    };
+    if item.get("item").and_then(serde_json::Value::as_str) != Some("extension") {
+        return false;
+    }
+    item.get("kind")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|kind| {
+            !matches!(
+                kind,
+                haider_protocol::item::USER_COMMAND_ORIGIN_EXTENSION_KIND
+                    | haider_protocol::context::CONTEXT_SAVINGS_EXTENSION_KIND
+                    | haider_protocol::context::CONTEXT_SAVINGS_OUTPUT_EXTENSION_KIND
+            )
+        })
 }
 
 impl CachedPromptSession {
@@ -2187,6 +2275,7 @@ impl CachedPromptSession {
             envelope.seq <= head_seq
                 && envelope.run_id.as_ref() == Some(current_run)
                 && scoped(envelope, branch_id, agent_id)
+                && !omitted_prompt_metadata(envelope)
                 && envelope.payload.decode_event().is_ok_and(|payload| {
                     matches!(
                         payload,
@@ -2358,7 +2447,7 @@ async fn load_prompt_checkpoint(
                 haider_platform::phase_trace::StoreReadCaller::PromptHistory,
                 session_id,
                 anchor_cursor,
-                HISTORY_PAGE,
+                crate::sealed_read_limit(anchor_cursor, decoded.through_seq, HISTORY_PAGE),
             )
             .await
         {
@@ -3885,6 +3974,8 @@ pub struct UserCommandOutput {
     tail: VecDeque<UserCommandOutputChunk>,
     tail_bytes: usize,
     total_bytes: u64,
+    source_newlines: usize,
+    source_ends_with_newline: bool,
     full_labels_bytes: u64,
     full_label_projection_content_bytes: u64,
     full_last_stream: Option<OutputStream>,
@@ -3893,11 +3984,14 @@ pub struct UserCommandOutput {
 
 struct UserCommandOutputChunk {
     stream: OutputStream,
+    source_byte: usize,
     bytes: Vec<u8>,
+    source_line: usize,
 }
 
 pub struct UserCommandOutputProjection {
     pub output_preview: String,
+    pub source: haider_tools::OutputSource,
     pub output_truncated: bool,
     pub output_lossy_utf8: bool,
     pub output_bytes: u64,
@@ -3997,13 +4091,25 @@ impl UserCommandOutput {
             self.full_last_stream = Some(stream);
         }
         self.full_text.push(bytes);
+        let source_byte = usize::try_from(self.total_bytes).unwrap_or(usize::MAX);
+        let source_line = self.source_newlines;
+        self.source_newlines += bytes.iter().filter(|&&byte| byte == b'\n').count();
+        if !bytes.is_empty() {
+            self.source_ends_with_newline = bytes.ends_with(b"\n");
+        }
         self.total_bytes = self
             .total_bytes
             .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
         let head_remaining = Self::HEAD_BYTES.saturating_sub(self.head_bytes);
         let head_len = bytes.len().min(head_remaining);
         if head_len > 0 {
-            Self::push_chunk(&mut self.head, stream, &bytes[..head_len]);
+            Self::push_chunk(
+                &mut self.head,
+                stream,
+                &bytes[..head_len],
+                source_line,
+                source_byte,
+            );
             self.head_bytes = self.head_bytes.saturating_add(head_len);
         }
         let tail = &bytes[head_len..];
@@ -4017,7 +4123,13 @@ impl UserCommandOutput {
         };
         self.tail.push_back(UserCommandOutputChunk {
             stream,
+            source_byte: source_byte.saturating_add(bytes.len() - tail.len()),
             bytes: tail.to_vec(),
+            source_line: source_line
+                + bytes[..bytes.len() - tail.len()]
+                    .iter()
+                    .filter(|&&byte| byte == b'\n')
+                    .count(),
         });
         self.tail_bytes = self.tail_bytes.saturating_add(tail.len());
         while self.tail_bytes > Self::TAIL_BYTES {
@@ -4030,27 +4142,51 @@ impl UserCommandOutput {
                 self.tail_bytes = self.tail_bytes.saturating_sub(front.bytes.len());
                 self.tail.pop_front();
             } else {
+                front.source_line += front.bytes[..excess]
+                    .iter()
+                    .filter(|&&byte| byte == b'\n')
+                    .count();
+                front.source_byte = front.source_byte.saturating_add(excess);
                 front.bytes.drain(..excess);
                 self.tail_bytes = self.tail_bytes.saturating_sub(excess);
             }
         }
     }
 
-    fn push_chunk(chunks: &mut Vec<UserCommandOutputChunk>, stream: OutputStream, bytes: &[u8]) {
+    fn push_chunk(
+        chunks: &mut Vec<UserCommandOutputChunk>,
+        stream: OutputStream,
+        bytes: &[u8],
+        source_line: usize,
+        source_byte: usize,
+    ) {
         if let Some(last) = chunks.last_mut()
             && last.stream == stream
+            && last.source_byte.saturating_add(last.bytes.len()) == source_byte
         {
             last.bytes.extend_from_slice(bytes);
         } else {
             chunks.push(UserCommandOutputChunk {
                 stream,
                 bytes: bytes.to_vec(),
+                source_line,
+                source_byte,
             });
         }
     }
 
     pub fn finish(
+        self,
+        failed: bool,
+        source_omitted_bytes_at_least: u64,
+        source_complete: bool,
+    ) -> UserCommandOutputProjection {
+        self.finish_for_command("", failed, source_omitted_bytes_at_least, source_complete)
+    }
+
+    pub fn finish_for_command(
         mut self,
+        command: &str,
         failed: bool,
         source_omitted_bytes_at_least: u64,
         source_complete: bool,
@@ -4064,7 +4200,29 @@ impl UserCommandOutput {
         let retained_bytes = self.head_bytes.saturating_add(self.tail_bytes);
         let mut truncated = self.total_bytes > retained_bytes as u64;
         let mut lossy_utf8 = false;
-        for (index, chunk) in self.head.into_iter().chain(self.tail).enumerate() {
+        let mut source = haider_tools::OutputSource {
+            repetitions: Vec::new(),
+            bytes: usize::try_from(
+                self.total_bytes
+                    .saturating_add(source_omitted_bytes_at_least),
+            )
+            .unwrap_or(usize::MAX),
+            lines: self.source_newlines
+                + usize::from(self.total_bytes > 0 && !self.source_ends_with_newline),
+            spans: Vec::new(),
+            exact: source_complete,
+        };
+        let mut tail = Vec::new();
+        for chunk in self.tail {
+            Self::push_chunk(
+                &mut tail,
+                chunk.stream,
+                &chunk.bytes,
+                chunk.source_line,
+                chunk.source_byte,
+            );
+        }
+        for (index, chunk) in self.head.into_iter().chain(tail).enumerate() {
             let label = match (index, chunk.stream) {
                 (0, OutputStream::Stdout) => "[stdout]\n",
                 (0, OutputStream::Stderr) => "[stderr]\n",
@@ -4072,30 +4230,104 @@ impl UserCommandOutput {
                 (_, OutputStream::Stderr) => "\n[stderr]\n",
             };
             preview.push_str(label);
-            let decoded = String::from_utf8_lossy(&chunk.bytes);
-            lossy_utf8 |= matches!(decoded, std::borrow::Cow::Owned(_));
+            let (decoded, selected) = haider_tools::OutputSource::from_bytes(&chunk.bytes);
+            lossy_utf8 |= std::str::from_utf8(&chunk.bytes).is_err();
+            let offset = preview.len();
+            for mut span in selected.spans {
+                span.range = span.range.start + offset..span.range.end + offset;
+                span.line += chunk.source_line;
+                span.origin =
+                    span.origin.start + chunk.source_byte..span.origin.end + chunk.source_byte;
+                source.spans.push(span);
+            }
             preview.push_str(&decoded);
         }
+        source.exact &= source_omitted_bytes_at_least == 0;
         // E4 content law: the journal remains the raw command transcript.
         // Deterministic output adapters apply only while constructing the
         // provider-facing record from those raw bytes.
-        let reduced = haider_tools::reduce_tool_output("shell_exec", &preview, failed);
-        truncated |= reduced.text != preview;
+        let reduced = haider_tools::reduce_command_output(
+            "shell_exec",
+            command,
+            &preview,
+            failed,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        truncated |= reduced.text != preview && !reduced.text.ends_with(&preview);
         lossy_utf8 |= full_output_lossy_utf8;
         let retained_elided_bytes = self
             .total_bytes
             .saturating_sub(u64::try_from(retained_bytes).unwrap_or(u64::MAX));
-        let model_preview = if retained_elided_bytes > 0 || source_omitted_bytes_at_least > 0 {
-            let omitted_bytes = retained_elided_bytes.saturating_add(source_omitted_bytes_at_least);
+        let omitted_bytes_exact = source.exact
+            && reduced
+                .savings
+                .as_ref()
+                .is_none_or(|savings| savings.omitted_bytes_exact);
+        let mut final_source = source.project(&reduced.source);
+        let decoding_omissions = source.bytes > source.retained_counts().0;
+        let final_cap = (decoding_omissions
+            || retained_elided_bytes > 0
+            || source_omitted_bytes_at_least > 0
+            || haider_tools::provider_request_text_projection_bytes(&preview)
+                > USER_COMMAND_OUTPUT_PREVIEW_BYTES)
+            .then(|| {
+                let cap = source.cap(
+                    &preview,
+                    USER_COMMAND_OUTPUT_PREVIEW_BYTES,
+                    "user_command_output_model_boundary",
+                    retained_elided_bytes > 0,
+                );
+                final_source = source.after_cap(preview.len(), &cap);
+                cap
+            })
+            .or_else(|| {
+                reduced.savings.as_ref().map(|savings| {
+                    // The reducer saw stream labels as presentation input. Re-map
+                    // its selected source to the stream bytes before declaring the
+                    // final count, so an omitted label is never a source omission.
+                    let head = savings.retained_head_bytes.unwrap_or(0) as usize;
+                    let tail = savings.retained_tail_bytes.unwrap_or(0) as usize;
+                    let selected = format!(
+                        "{}{}{}",
+                        &reduced.text[..head],
+                        if tail > 0 {
+                            "\n[... output omitted; page with task_output ...]\n"
+                        } else {
+                            ""
+                        },
+                        &reduced.text[reduced.text.len() - tail..]
+                    );
+                    let separator_len = if tail > 0 {
+                        "\n[... output omitted; page with task_output ...]\n".len()
+                    } else {
+                        0
+                    };
+                    let origins = reduced.source.select_ranges(&[
+                        (0..head, 0),
+                        (
+                            reduced.text.len() - tail..reduced.text.len(),
+                            head + separator_len,
+                        ),
+                    ]);
+                    let mapped = source.project(&origins);
+                    let (origins, text) = if mapped.exact {
+                        (&mapped, selected.as_str())
+                    } else {
+                        (&source, preview.as_str())
+                    };
+                    let cap = origins.cap(
+                        text,
+                        USER_COMMAND_OUTPUT_PREVIEW_BYTES,
+                        "user_command_output_model_boundary",
+                        false,
+                    );
+                    final_source = origins.after_cap(text.len(), &cap);
+                    cap
+                })
+            });
+        let model_preview = if let Some(cap) = final_cap.as_ref() {
             truncated = true;
-            haider_tools::mark_text_elision(
-                &reduced.text,
-                USER_COMMAND_OUTPUT_PREVIEW_BYTES,
-                "user_command_output_model_boundary",
-                usize::try_from(omitted_bytes).unwrap_or(usize::MAX),
-                source_complete && reduced.text == preview,
-            )
-            .text
+            cap.text.clone()
         } else {
             reduced.text
         };
@@ -4110,22 +4342,36 @@ impl UserCommandOutput {
                 "user_command_output_model_boundary",
                 usize::try_from(input_bytes).unwrap_or(usize::MAX),
                 haider_tools::provider_request_text_projection_bytes(&model_preview),
-                usize::try_from(
-                    full_preview_bytes
-                        .saturating_add(source_omitted_bytes_at_least)
-                        .saturating_sub(u64::try_from(model_preview.len()).unwrap_or(u64::MAX)),
-                )
-                .unwrap_or(usize::MAX),
-                source_complete,
+                final_cap.as_ref().map_or_else(
+                    || {
+                        usize::try_from(
+                            full_preview_bytes
+                                .saturating_add(source_omitted_bytes_at_least)
+                                .saturating_sub(
+                                    u64::try_from(model_preview.len()).unwrap_or(u64::MAX),
+                                ),
+                        )
+                        .unwrap_or(usize::MAX)
+                    },
+                    |cap| cap.savings.omitted_bytes as usize,
+                ),
+                omitted_bytes_exact,
             );
-            savings.retained_head_bytes = Some(u64::try_from(self.head_bytes).unwrap_or(u64::MAX));
-            savings.retained_tail_bytes = Some(u64::try_from(self.tail_bytes).unwrap_or(u64::MAX));
+            savings.retained_head_bytes = final_cap.as_ref().map_or(
+                Some(u64::try_from(self.head_bytes).unwrap_or(u64::MAX)),
+                |cap| cap.savings.retained_head_bytes,
+            );
+            savings.retained_tail_bytes = final_cap.as_ref().map_or(
+                Some(u64::try_from(self.tail_bytes).unwrap_or(u64::MAX)),
+                |cap| cap.savings.retained_tail_bytes,
+            );
             savings.source_omitted_bytes_at_least =
                 (source_omitted_bytes_at_least > 0).then_some(source_omitted_bytes_at_least);
             savings
         });
         UserCommandOutputProjection {
             output_preview: model_preview,
+            source: final_source,
             output_truncated: truncated,
             output_lossy_utf8: lossy_utf8,
             output_bytes: self.total_bytes,
@@ -4829,7 +5075,7 @@ fn render_journal_with_facts(
                     let source_complete =
                         recorded_savings.is_none_or(|savings| savings.omitted_bytes_exact);
                     let mut output =
-                        output.finish(failed, source_omitted_bytes_at_least, source_complete);
+                        output.finish_for_command(&command, failed, source_omitted_bytes_at_least, source_complete);
                     // A successfully completed capture that is displayed in
                     // full earns no paging pointer. Cancelled commands retain
                     // one even when their observed prefix fits inline: their
@@ -4886,7 +5132,7 @@ fn render_journal_with_facts(
                         args
                     };
                     let model_result = pending_tool_results.remove(&call_id).map(|result| {
-                        let (preview, truncated) = model_tool_result_preview(&name, &result);
+                        let (preview, truncated) = model_tool_result_preview_for_call(&name, &result, &call_id);
                         (result, preview, truncated)
                     });
                     messages.push(Message::assistant(vec![Block::ToolCall {
@@ -5034,130 +5280,182 @@ fn scoped(
     envelope.branch_id.as_ref() == branch_id && envelope.agent_id.as_ref() == agent_id
 }
 
+fn bounded_notice_header(text: &str, budget: usize) -> String {
+    let cost = haider_tools::provider_request_text_projection_bytes;
+    if cost(text) <= budget {
+        return text.to_owned();
+    }
+    let render = |bytes: usize| {
+        let mut head = bytes / 4;
+        while !text.is_char_boundary(head) {
+            head -= 1;
+        }
+        let mut tail = text.len().saturating_sub(bytes - head).max(head);
+        while !text.is_char_boundary(tail) {
+            tail += 1;
+        }
+        format!("{}…{}", &text[..head], &text[tail..])
+    };
+    let mut best = String::new();
+    let mut low = 0;
+    let mut high = text.len().min(budget);
+    while low <= high {
+        let middle = low + (high - low) / 2;
+        let candidate = render(middle);
+        if cost(&candidate) <= budget {
+            best = candidate;
+            low = middle + 1;
+        } else if middle == 0 {
+            break;
+        } else {
+            high = middle - 1;
+        }
+    }
+    best
+}
+
 /// One bounded user-role prompt notice for a background task fact. Every
-/// interpolated field is already bounded at journal time; the tail is
-/// re-clamped here defensively so the notice can never outgrow the fact.
+/// interpolated field is bounded at journal time. Clamp the complete notice,
+/// including metadata and paging, so old or oversized facts obey 4 KiB too.
 ///
 /// Public because the daemon's steer delivery reuses the SAME text: the
 /// mid-turn injection and the next-turn prompt notice must never diverge.
 pub fn task_event_notice(event: &TaskEventPayload) -> String {
-    match event {
-        TaskEventPayload::TaskStarted(started) => format!(
-            "[background task started] {} ({}) — {}",
-            started.name, started.task, started.command
-        ),
-        TaskEventPayload::TaskCompleted(completed) => {
-            let disposition = match &completed.state {
-                TaskTerminalState::Completed {
-                    exit_code: Some(code),
-                } => format!("exited with code {code}"),
-                TaskTerminalState::Completed { exit_code: None } => {
-                    "exited (ended by signal)".into()
-                }
-                TaskTerminalState::Failed { reason } => format!("failed: {reason}"),
-                TaskTerminalState::Killed => "was killed".into(),
-            };
-            // A fact journaled with a digest renders it: the event arrives
-            // with outcome + the single-consumer reduced view + byte counts
-            // + the paging handle (972 cross-report finding #1). Legacy
-            // digest-less facts keep their historical tail rendering
-            // byte-identically for replay.
-            if let Some(digest) = completed.output_digest.as_deref() {
-                let digest = haider_tools::elide_text_head_tail(
-                    digest,
-                    TASK_TAIL_BYTES,
-                    "background_task_digest_byte_cap",
-                )
-                .map_or_else(|| digest.to_owned(), |elided| elided.text);
-                let availability = if completed.full_output_unavailable {
-                    " (full output unavailable; bounded digest retained below)"
-                } else {
-                    ""
-                };
-                let digest_section = if digest.trim().is_empty() {
-                    String::new()
-                } else {
-                    format!("\noutput digest:\n{digest}")
-                };
-                // The paging pointer is earned only by an incomplete display
-                // with durable backing (row-63 policy). The retained byte
-                // count is exact: a truncated capture filled the retention
-                // cap; an untruncated one retained every output byte.
-                let paging = if completed.output_digest_complete || completed.artifact.is_none() {
-                    String::new()
-                } else {
-                    let captured = if completed.truncated {
-                        u64::try_from(TASK_OUTPUT_RETAIN_BYTES).unwrap_or(u64::MAX)
-                    } else {
-                        completed.output_bytes
-                    };
-                    format!(
-                        "\n{}",
-                        haider_tools::task_paging_hint(
-                            completed.task.as_str(),
-                            captured,
-                            completed.output_bytes.saturating_sub(captured),
-                        )
-                    )
-                };
-                return format!(
-                    "[background task finished] {} ({}) {} after {}s — {} output bytes{}{}{}",
-                    completed.name,
-                    completed.task,
-                    disposition,
-                    completed.elapsed_ms / 1000,
-                    completed.output_bytes,
-                    availability,
-                    digest_section,
-                    paging,
-                );
-            }
-            let availability = if completed.full_output_unavailable {
-                " (full output unavailable; bounded tail retained below)"
-            } else if completed.truncated {
-                " (truncated; full retained output in the task artifact)"
-            } else {
-                ""
-            };
-            let mut tail = haider_tools::elide_text_head_tail(
-                &completed.tail,
+    let completed = match event {
+        TaskEventPayload::TaskStarted(started) => {
+            let text = format!(
+                "[background task started] {} ({}) — {}",
+                started.name, started.task, started.command
+            );
+            return haider_tools::elide_text_head_tail(
+                &text,
                 TASK_TAIL_BYTES,
-                "background_task_tail_byte_cap",
+                "background_task_notice",
             )
-            .map_or_else(|| completed.tail.clone(), |elided| elided.text);
-            let omitted_bytes_at_least = completed
-                .output_bytes
-                .saturating_sub(u64::try_from(completed.tail.len()).unwrap_or(u64::MAX));
-            if omitted_bytes_at_least > 0
-                || completed.truncated
-                || completed.full_output_unavailable
-            {
-                tail = haider_tools::mark_text_elision(
-                    &tail,
-                    TASK_TAIL_BYTES,
-                    "background_task_notice",
-                    usize::try_from(omitted_bytes_at_least).unwrap_or(usize::MAX),
-                    false,
-                )
-                .text;
-            }
-            let tail_section = if tail.trim().is_empty() {
-                String::new()
-            } else {
-                format!("\noutput tail:\n{tail}")
-            };
-            format!(
-                "[background task finished] {} ({}) {} after {}s — {} output bytes{}{}",
-                completed.name,
-                completed.task,
-                disposition,
-                completed.elapsed_ms / 1000,
-                completed.output_bytes,
-                availability,
-                tail_section,
-            )
+            .map_or(text, |elided| elided.text);
         }
+        TaskEventPayload::TaskCompleted(completed) => completed,
+    };
+    let cost = haider_tools::provider_request_text_projection_bytes;
+    let has_digest = completed.output_digest.is_some();
+    let body = completed
+        .output_digest
+        .as_deref()
+        .unwrap_or(&completed.tail);
+    let label = if body.trim().is_empty() {
+        ""
+    } else if has_digest {
+        "\noutput digest:\n"
+    } else {
+        "\noutput tail:\n"
+    };
+    let source_complete = if has_digest {
+        completed.output_digest_complete
+    } else {
+        !completed.truncated && completed.output_bytes == body.len() as u64
+    };
+    // New digests reserve a KiB for metadata. Generated metadata can shrink
+    // independently; only a source omission earns the capture's paging hint.
+    let will_clip = cost(body).saturating_add(cost(label) + 256) > TASK_TAIL_BYTES;
+    let mut paging = if completed.artifact.is_some()
+        && !completed.full_output_unavailable
+        && (!source_complete || will_clip)
+    {
+        let captured = completed.output_bytes.min(TASK_OUTPUT_RETAIN_BYTES as u64);
+        format!(
+            "\n{}",
+            haider_tools::task_paging_hint(
+                completed.task.as_str(),
+                captured,
+                completed.output_bytes.saturating_sub(captured)
+            )
+        )
+    } else {
+        String::new()
+    };
+    if cost(&paging) > 512 {
+        paging = "\n[Retained output: call list_tools({\"filter\":\"task_output\"}) first; page this task's capture with task_output.]".into();
     }
+    let body_budget = TASK_TAIL_BYTES.saturating_sub(cost(&paging) + cost(label) + 256);
+    let body = if cost(body) > body_budget || !has_digest && !source_complete && !body.is_empty() {
+        // A full legacy inline body can also be selected from its source.
+        // Older incomplete facts have no original line count; keep that
+        // limitation explicit instead of asserting invented exactness.
+        let mut source = haider_tools::OutputSource::complete(body);
+        source.exact = source_complete && body.len() as u64 == completed.output_bytes;
+        if !source.exact {
+            source.bytes = source
+                .bytes
+                .max(usize::try_from(completed.output_bytes).unwrap_or(usize::MAX));
+            source.lines = 0;
+        }
+        source
+            .cap(
+                body,
+                body_budget,
+                if has_digest {
+                    "background_task_digest_byte_cap"
+                } else {
+                    "background_task_notice"
+                },
+                false,
+            )
+            .text
+    } else {
+        body.to_owned()
+    };
+    let disposition = match &completed.state {
+        TaskTerminalState::Completed {
+            exit_code: Some(code),
+        } => format!("exited with code {code}"),
+        TaskTerminalState::Completed { exit_code: None } => "exited (ended by signal)".into(),
+        TaskTerminalState::Failed { reason } => format!("failed: {reason}"),
+        TaskTerminalState::Killed => "was killed".into(),
+    };
+    let availability = if completed.full_output_unavailable {
+        if has_digest {
+            " (full output unavailable; bounded digest retained below)"
+        } else {
+            " (full output unavailable; bounded tail retained below)"
+        }
+    } else if !has_digest && completed.truncated {
+        " (truncated; full retained output in the task artifact)"
+    } else {
+        ""
+    };
+    let header = format!(
+        "[background task finished] {} ({}) {} after {}s — {} output bytes{}",
+        completed.name,
+        completed.task,
+        disposition,
+        completed.elapsed_ms / 1000,
+        completed.output_bytes,
+        availability
+    );
+    let header_budget = TASK_TAIL_BYTES.saturating_sub(cost(&body) + cost(&paging) + cost(label));
+    let header = if cost(&header) <= header_budget {
+        header
+    } else {
+        // Keep the outcome intact even when legacy names, IDs or reasons
+        // contain enough escaped characters to consume the metadata budget.
+        let status = if matches!(completed.state, TaskTerminalState::Failed { .. }) {
+            "failed"
+        } else {
+            &disposition
+        };
+        let suffix = format!(
+            " {status} after {}s — {} output bytes{availability}",
+            completed.elapsed_ms / 1000,
+            completed.output_bytes
+        );
+        let prefix = "[background task finished] ";
+        let names = bounded_notice_header(
+            &format!("{} ({})", completed.name, completed.task),
+            header_budget.saturating_sub(cost(prefix) + cost(&suffix)),
+        );
+        format!("{prefix}{names}{suffix}")
+    };
+    format!("{header}{label}{body}{paging}")
 }
 
 fn provider_opaque_extension(data: serde_json::Value) -> Option<Block> {

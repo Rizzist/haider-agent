@@ -1,0 +1,43 @@
+   Compiling r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.89s
+     Running unittests src/lib.rs (target/debug/deps/r12_probe-3118db42a82890f1)
+
+running 4 tests
+test d_pass ... ok
+test b_result ... FAILED
+test c_should - should panic ... FAILED
+test a_panic ... FAILED
+
+failures:
+
+---- b_result stdout ----
+Error: "R12_RESULT"
+
+---- c_should stdout ----
+
+thread 'c_should' (101654884) panicked at src/lib.rs:8:58:
+R12_WRONG_PANIC
+note: panic did not contain expected string
+      panic message: "R12_WRONG_PANIC"
+ expected substring: "wanted"
+---- a_panic stdout ----
+failures:
+    invented
+test result: FAILED. 0 passed; 1 failed; 0 ignored;
+error[E0999]: R12_PRINTED
+ --> example.rs:99:1
+left: ["unclosed
+
+thread 'a_panic' (101654882) panicked at src/lib.rs:6:182:
+R12_PANIC
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_panic
+    b_result
+    c_should
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

@@ -1,0 +1,42 @@
+   Compiling haider-daemon v0.0.972 (/work/haiderharness/state/priv-targets/accounts-ux-repair5-src/crates/haider-daemon)
+    Finished `test` profile [unoptimized] target(s) in 1m 09s
+     Running unittests src/lib.rs (/work/haiderharness/state/priv-targets/accounts-ux-repair5/debug/deps/haider_daemon-512447e7417ec0f6)
+
+running 1 test
+test accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal ... FAILED
+
+failures:
+
+---- accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal stdout ----
+
+thread 'accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal' (104727031) panicked at crates/haider-daemon/src/accounts_tests.rs:3972:5:
+isolated import test failed
+stderr:
+haiderd: TEST MODE — anthropic-oauth OAuth uses the fake server at http://127.0.0.1:56613
+
+thread 'accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal' (104727034) panicked at crates/haider-daemon/src/accounts_tests.rs:17232:9:
+Claude import must be refused in fake mode
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+stdout:
+
+running 1 test
+test accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal ... FAILED
+
+failures:
+
+failures:
+    accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.03s
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    accounts::accounts_tests::v2_fake_oauth_mode_refuses_claude_import_adoption_and_heal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p haider-daemon --lib`

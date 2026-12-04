@@ -1,6 +1,72 @@
 #![allow(clippy::expect_used)]
 
 use super::*;
+
+/// Commit-time publication must decode only the reducer's payload unions.
+/// The first run-scoped fact still supplies the budget origin, even when its
+/// payload is irrelevant. Terminal run facts must still remove that origin.
+/// MUTATION CHECK: decode the general/headless union without the kind guard;
+/// the irrelevant-fact decode count then exceeds zero.
+#[test]
+fn warm_commit_projection_does_not_decode_unrelated_payloads() {
+    let mut projection = WarmJournalProjection::default();
+    let run = RunId::new("decode-bound-run");
+    let mut envelope = projection_envelope(
+        &SessionId::new("decode-bound-session"),
+        Some(&run),
+        None,
+        "decode-bound",
+        serde_json::json!({"type": "unknown"}),
+    );
+    envelope.committed_at_ms = 123;
+    for kind in [
+        "provider_view_attempt_v1",
+        "agent_metrics",
+        "user_message",
+        "unknown",
+    ] {
+        envelope.payload = serde_json::json!({"type": kind, "body": "x".repeat(1_048_576)}).into();
+        projection
+            .observe_envelope(&envelope)
+            .expect("irrelevant fact");
+    }
+    // These large facts use the real additive item carrier. Filtering only
+    // the outer `type` would still decode provider-view and metrics ledgers.
+    for kind in [
+        haider_protocol::cache::PROVIDER_VIEW_ATTEMPT_EXTENSION_KIND,
+        "cache_request_attempt_v1",
+        "agent_metrics",
+        "unknown_extension",
+    ] {
+        for event in ["started", "completed"] {
+            envelope.payload = serde_json::json!({
+                "type": "item", "event": event, "item_id": "unrelated-item",
+                "item": {"item": "extension", "kind": kind,
+                    "data": {"body": "x".repeat(1_048_576)}}
+            })
+            .into();
+            projection
+                .observe_envelope(&envelope)
+                .expect("irrelevant item fact");
+        }
+    }
+    assert_eq!(
+        projection.payload_decodes, 0,
+        "irrelevant facts must not decode"
+    );
+    assert_eq!(projection.headless_runs[&run].accepted_at_ms, 123);
+    envelope.payload = serde_json::to_value(EventPayload::RunState(RunState::Done))
+        .expect("terminal payload")
+        .into();
+    projection
+        .observe_envelope(&envelope)
+        .expect("terminal fact");
+    assert_eq!(projection.payload_decodes, 1, "one terminal decode");
+    assert!(
+        !projection.headless_runs.contains_key(&run),
+        "ordinary terminal origin is released"
+    );
+}
 use haider_protocol::envelope::write_envelope_messagepack;
 use haider_protocol::session::SessionPermissionOverridesV1;
 use haider_protocol::state::RunState;

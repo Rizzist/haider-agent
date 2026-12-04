@@ -1,0 +1,8 @@
+   Compiling r10-controls v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-crate)
+error: doctest failed, to rerun pass `--doc`
+ --> src/lib.rs:1:1
+  |
+1 | compile_error!("doctest failed, to rerun pass `--doc`");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: could not compile `r10-controls` (lib) due to 1 previous error

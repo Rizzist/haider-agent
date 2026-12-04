@@ -5,7 +5,7 @@
 #[cfg(target_os = "macos")]
 pub use haider_tools::presence::{
     PRESENCE_EVIDENCE_CAPTURABLE_ENV, PresenceCommand, PresenceEvent, PresenceMark, PresencePoint,
-    SYNTHETIC_INPUT_TAG, art, encode_event, parse_command_line,
+    PresenceSurface, SYNTHETIC_INPUT_TAG, art, encode_event, parse_command_line,
 };
 
 #[cfg(target_os = "macos")]
@@ -19,11 +19,20 @@ mod overlay_macos_logic;
 mod overlay_macos;
 
 #[cfg(target_os = "macos")]
+#[path = "support/overlay_macos_transport_tests.rs"]
+mod overlay_macos_transport_tests;
+
+#[cfg(target_os = "macos")]
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--presence-transport-child") {
+        std::process::exit(overlay_macos::run());
+    }
     overlay_macos::run_native_gate();
+    overlay_macos_transport_tests::run();
 }
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
     eprintln!("NATIVE_GATE: SKIP: AppKit is available only on macOS");
+    std::process::exit(77);
 }

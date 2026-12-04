@@ -531,6 +531,7 @@ async fn discovery_is_committed_before_the_next_request_advertises_it() {
 fn capability_profiles_preserve_promotions_across_refresh_and_grant_narrowing() {
     for profile in [
         ToolCapabilityProfile::Coding,
+        ToolCapabilityProfile::HeadlessCoding,
         ToolCapabilityProfile::Inspection,
         ToolCapabilityProfile::Automation,
         ToolCapabilityProfile::Discovery,
@@ -615,6 +616,162 @@ fn task_outcome_is_initially_visible_only_when_granted() {
     allowed.enable_tool_discovery(Vec::new());
     assert!(names(&allowed).contains(&"task_outcome"));
     assert!(!names(&config()).contains(&"task_outcome"));
+}
+
+#[test]
+fn headless_tracking_discovery_preserves_interactive_pack_and_authorization() {
+    let mut interactive = config();
+    interactive.restore_owned_tool_exposure();
+    interactive.shared_tools = None;
+    interactive.tools.push(definition("task_outcome"));
+    interactive.enable_tool_discovery(Vec::new());
+    let full = interactive
+        .tool_exposure
+        .as_ref()
+        .expect("full catalog")
+        .current
+        .clone();
+    let expected = interactive.tool_definitions().to_vec();
+    for profile in [
+        ToolCapabilityProfile::HeadlessCoding,
+        ToolCapabilityProfile::Automation,
+    ] {
+        let mut headless = interactive.clone();
+        headless.tools = full.to_vec();
+        headless.shared_tools = None;
+        headless.enable_tool_discovery_with_profile(profile, Vec::new());
+        assert!(!names(&headless).contains(&"todo_write"));
+        assert!(!names(&headless).contains(&"task_outcome"));
+        for name in ["todo_write", "task_outcome"] {
+            assert!(!tool_call_within_advertised_ceiling(&headless, name));
+        }
+        let result = headless.discovered_tool_result(
+            serde_json::json!({"filter":" TODO_WRITE ,task_OUTCOME,todo_write "}),
+        );
+        let Some(haider_protocol::tool::ToolResultData::ToolsDiscovered { promoted }) =
+            &result.data
+        else {
+            panic!("discovery receipt")
+        };
+        assert_eq!(promoted, &["todo_write", "task_outcome"]);
+        assert!(
+            !names(&headless).contains(&"todo_write"),
+            "commit before promotion"
+        );
+        let mut rejected = result.clone();
+        rejected.status = ToolResultStatus::Rejected;
+        headless.promote_committed_tools(&rejected);
+        assert!(!names(&headless).contains(&"task_outcome"));
+        headless.promote_committed_tools(&result);
+        assert!(names(&headless).contains(&"todo_write"));
+        assert!(names(&headless).contains(&"task_outcome"));
+        for name in ["todo_write", "task_outcome"] {
+            assert!(tool_call_within_advertised_ceiling(&headless, name));
+        }
+        let mut restored = headless.clone();
+        restored.tools = restored
+            .tool_exposure
+            .as_ref()
+            .expect("exposure")
+            .current
+            .to_vec();
+        restored.shared_tools = None;
+        restored.enable_tool_discovery_with_profile(profile, promoted.clone());
+        assert_eq!(restored.tool_definitions(), headless.tool_definitions());
+        // Refresh narrows the authorization ceiling, even after discovery.
+        headless.tools = vec![definition("list_tools"), definition("fs_read")];
+        headless.shared_tools = None;
+        headless.refresh_tool_exposure();
+        assert!(!names(&headless).contains(&"todo_write"));
+        assert!(!names(&headless).contains(&"task_outcome"));
+        assert!(
+            !headless.tool_definitions()[0]
+                .description
+                .contains("todo_write,task_outcome")
+        );
+    }
+    assert_eq!(
+        interactive.tool_definitions(),
+        expected,
+        "interactive pack unchanged"
+    );
+    assert_eq!(
+        ToolCapabilityProfile::HeadlessCoding.initial_tools(),
+        ToolCapabilityProfile::Coding
+            .initial_tools()
+            .iter()
+            .copied()
+            .filter(|name| !["todo_write", "task_outcome"].contains(name))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn discovery_filter_union_keeps_exact_priority_bounds_and_catalog_order() {
+    let original = config();
+    let mut config = HarnessConfig::for_session(
+        SessionId::new("discovery-union"),
+        DeviceId::new("discovery-device"),
+        1,
+        1,
+    );
+    config.tools = original
+        .tool_exposure
+        .as_ref()
+        .expect("authorized catalog")
+        .current
+        .to_vec();
+    config.tools.push(definition("monitor_archive"));
+    config.enable_tool_discovery(Vec::new());
+    for filter in [
+        "todo_write,monitor",
+        " MONITOR , TODO_WRITE ",
+        "todo_write,todo_write,monitor",
+        ",monitor,,todo_write,",
+        "absent,todo_write,monitor",
+    ] {
+        let result = config.discovered_tool_result(serde_json::json!({"filter":filter}));
+        let Some(haider_protocol::tool::ToolResultData::ToolsDiscovered { promoted }) = result.data
+        else {
+            panic!("receipt")
+        };
+        assert_eq!(promoted, ["todo_write", "monitor"], "filter={filter}");
+    }
+    // An exact term excludes overlapping names, while another term can
+    // still use keyword matching in the same union.
+    for (filter, expected) in [
+        ("monitor", vec!["monitor"]),
+        ("monitor_", vec!["monitor_archive"]),
+        ("monitor,use web_fetch", vec!["monitor", "web_fetch"]),
+    ] {
+        let result = config.discovered_tool_result(serde_json::json!({"filter":filter}));
+        let Some(haider_protocol::tool::ToolResultData::ToolsDiscovered { promoted }) = result.data
+        else {
+            panic!("receipt")
+        };
+        assert_eq!(
+            promoted.iter().map(String::as_str).collect::<Vec<_>>(),
+            expected,
+            "filter={filter}"
+        );
+    }
+    for filter in [",,,", "不存在", "absent,missing", "*", "todo_write monitor"] {
+        let result = config.discovered_tool_result(serde_json::json!({"filter":filter}));
+        let Some(haider_protocol::tool::ToolResultData::ToolsDiscovered { promoted }) = result.data
+        else {
+            panic!("receipt")
+        };
+        assert!(promoted.is_empty());
+    }
+    let result = config.discovered_tool_result(serde_json::json!({"filter":"use,monitor"}));
+    let Some(haider_protocol::tool::ToolResultData::ToolsDiscovered { promoted }) = result.data
+    else {
+        panic!("receipt")
+    };
+    assert_eq!(promoted.len(), DISCOVERY_ROW_CAP);
+    assert!(result.truncated);
+    let result = config.discovered_tool_result(serde_json::json!({"filter":"x".repeat(129)}));
+    assert_eq!(result.status, ToolResultStatus::Rejected);
 }
 
 #[test]

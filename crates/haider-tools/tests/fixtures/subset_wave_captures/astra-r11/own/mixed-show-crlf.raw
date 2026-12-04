@@ -1,0 +1,51 @@
+   Compiling r11_extended_output v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r11/extended-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.37s
+     Running unittests src/lib.rs (target/debug/deps/r11_extended_output-06280c3df7bcf596)
+
+running 4 tests
+test a_panic ... FAILED
+test b_result ... FAILED
+test c_should - should panic ... FAILED
+test d_pass ... ok
+
+successes:
+
+---- d_pass stdout ----
+R11_PASS
+
+
+successes:
+    d_pass
+
+failures:
+
+---- a_panic stdout ----
+test result: ok. 1 passed; 0 failed; 0 ignored;
+failures:
+error[E0999]: R11_PRINTED_CODE
+ --> printed.rs:99:1
+left: ["unclosed
+
+thread 'a_panic' (98562705) panicked at src/lib.rs:5:169:
+R11_REAL_PANIC
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- b_result stdout ----
+Error: "R11_REAL_RESULT"
+
+---- c_should stdout ----
+
+thread 'c_should' (98562707) panicked at src/lib.rs:7:61:
+R11_REAL_SHOULD
+note: panic did not contain expected string
+      panic message: "R11_REAL_SHOULD"
+ expected substring: "expected"
+
+failures:
+    a_panic
+    b_result
+    c_should
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

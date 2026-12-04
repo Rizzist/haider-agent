@@ -15,6 +15,310 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering as AtomicOrdering};
 
 struct NoArtifacts;
 
+#[derive(Default)]
+struct PausedPromptStore {
+    inner: RevisionStore,
+    pause: std::sync::atomic::AtomicBool,
+    reached: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl StoreHandle for PausedPromptStore {
+    async fn append(&self, events: &mut [RawEnvelope]) -> Result<CommittedRange, HaiderError> {
+        self.inner.append(events).await
+    }
+    async fn read(
+        &self,
+        id: &SessionId,
+        cursor: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner.read(id, cursor, limit).await
+    }
+    async fn latest_seq(&self, id: &SessionId) -> Result<u64, HaiderError> {
+        self.inner.latest_seq(id).await
+    }
+    async fn branch_lineage(
+        &self,
+        id: &SessionId,
+        branch: Option<&BranchId>,
+    ) -> Result<Vec<BranchDescriptor>, HaiderError> {
+        self.inner.branch_lineage(id, branch).await
+    }
+    async fn read_reducer_page_with_boundary(
+        &self,
+        id: &SessionId,
+        cursor: ReducerPageCursor,
+        limit: usize,
+        budget: usize,
+        kinds: &'static [&'static str],
+    ) -> Result<ReducerPage, HaiderError> {
+        if self.pause.swap(false, AtomicOrdering::SeqCst) {
+            self.reached.notify_one();
+            self.release.notified().await;
+        }
+        self.inner
+            .read_reducer_page_with_boundary(id, cursor, limit, budget, kinds)
+            .await
+    }
+}
+
+#[tokio::test]
+async fn overlapping_prompt_readers_keep_the_warm_cursor_while_a_reader_awaits_the_store() {
+    let store = Arc::new(PausedPromptStore::default());
+    let cache = Arc::new(PromptHistoryCache::default());
+    let session = SessionId::new("prompt-overlap");
+    let run = RunId::new("prompt-overlap-run");
+    store
+        .append(&mut [visible_user(
+            &session,
+            &run,
+            "overlap-user",
+            "retained prompt",
+        )])
+        .await
+        .expect("journal");
+    let expected = cache
+        .compile_provider_projection_with_artifacts(
+            store.as_ref(),
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("warm");
+    store.inner.reset_read_counts();
+    store.pause.store(true, AtomicOrdering::SeqCst);
+    let first = tokio::spawn({
+        let (store, cache, session, run) =
+            (store.clone(), cache.clone(), session.clone(), run.clone());
+        async move {
+            cache
+                .compile_provider_projection_with_artifacts(
+                    store.as_ref(),
+                    &NoArtifacts,
+                    &session,
+                    None,
+                    None,
+                    &run,
+                )
+                .await
+        }
+    });
+    store.reached.notified().await;
+    let second = tokio::spawn({
+        let (store, cache, session, run) =
+            (store.clone(), cache.clone(), session.clone(), run.clone());
+        async move {
+            cache
+                .compile_provider_projection_with_artifacts(
+                    store.as_ref(),
+                    &NoArtifacts,
+                    &session,
+                    None,
+                    None,
+                    &run,
+                )
+                .await
+        }
+    });
+    // Let the overlapping reader reach cache admission while the first owns
+    // its resident entry outside the map. The old path rebuilt from zero.
+    tokio::task::yield_now().await;
+    store.release.notify_one();
+    assert_eq!(first.await.expect("first joins").expect("first"), expected);
+    assert_eq!(
+        second.await.expect("second joins").expect("second"),
+        expected
+    );
+    assert_eq!(
+        store.inner.full_read_count(),
+        0,
+        "overlapping warm readers replayed history"
+    );
+}
+
+#[tokio::test]
+async fn omitted_turn_setup_items_keep_prompt_history_incremental_for_120_turns() {
+    let store = RevisionStore::default();
+    let cache = PromptHistoryCache::default();
+    let session = SessionId::new("prompt-setup-metadata");
+    let mut parent = None;
+    for turn in 0..120 {
+        let run = RunId::new(format!("metadata-run-{turn}"));
+        let user_node = NodeId::new(format!("metadata-user-{turn}"));
+        let mut events = vec![visible_user(
+            &session,
+            &run,
+            &format!("metadata-input-{turn}"),
+            &format!("turn {turn}"),
+        )];
+        let mut node = pressure_envelope(&session, 0);
+        node.event_id = EventId::new(format!("metadata-user-node-{turn}"));
+        node.run_id = Some(run.clone());
+        node.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+            node: user_node.clone(),
+            parent,
+            kind: NodeKind::UserTurn {
+                text: format!("turn {turn}"),
+                attachments: Vec::new(),
+            },
+        }))
+        .expect("user node")
+        .into();
+        events.push(node);
+        for kind in [
+            "run_output_pair_pinned_v1",
+            "run_worker_pickup_v1",
+            "cache_request_attempt_v1",
+            "context_footprint_v1",
+            "future_omitted_metadata",
+        ] {
+            let mut metadata = pressure_envelope(&session, 0);
+            metadata.event_id = EventId::new(format!("metadata-{kind}-{turn}"));
+            metadata.run_id = Some(run.clone());
+            metadata.payload = serde_json::to_value(EventPayload::Item(ItemEvent::Completed {
+                item_id: ItemId::new(format!("metadata-{kind}-{turn}")),
+                item: TurnItem::Extension {
+                    kind: kind.into(),
+                    data: serde_json::json!({}),
+                },
+            }))
+            .expect("metadata item")
+            .into();
+            events.push(metadata);
+        }
+        store
+            .append(&mut events)
+            .await
+            .expect("accept with setup facts");
+        let expected = PromptHistoryCompiler::compile(&store, &session, None, None, &run)
+            .await
+            .expect("full oracle");
+        store.reset_read_counts();
+        let actual = cache
+            .compile_provider_projection_with_artifacts(
+                &store,
+                &NoArtifacts,
+                &session,
+                None,
+                None,
+                &run,
+            )
+            .await
+            .expect("cached history");
+        assert_eq!(actual.messages, expected, "turn {turn}");
+        if turn > 0 {
+            assert_eq!(
+                store.full_read_count(),
+                0,
+                "turn {turn} replayed the journal after omitted setup facts"
+            );
+        }
+        let answer_node = NodeId::new(format!("metadata-answer-node-{turn}"));
+        let mut terminal = Vec::new();
+        for (label, fact) in [
+            (
+                "answer",
+                EventPayload::Item(ItemEvent::Completed {
+                    item_id: ItemId::new(format!("metadata-answer-{turn}")),
+                    item: TurnItem::AgentMessage {
+                        text: format!("answer {turn}").into(),
+                    },
+                }),
+            ),
+            (
+                "node",
+                EventPayload::NodeCommitted(TreeNode {
+                    node: answer_node.clone(),
+                    parent: Some(user_node),
+                    kind: NodeKind::AssistantCommit {
+                        text: format!("answer {turn}").into(),
+                        verdict: VerifyVerdict::NotApplicable,
+                    },
+                }),
+            ),
+            ("done", EventPayload::RunState(RunState::Done)),
+        ] {
+            let mut envelope = pressure_envelope(&session, 0);
+            envelope.event_id = EventId::new(format!("metadata-terminal-{label}-{turn}"));
+            envelope.run_id = Some(run.clone());
+            if label == "answer" {
+                envelope.render.prompt = PromptRender::Verbatim;
+            }
+            envelope.payload = serde_json::to_value(fact).expect("terminal fact").into();
+            terminal.push(envelope);
+        }
+        store.append(&mut terminal).await.expect("terminal history");
+        cache.compact_session_history(&session).await;
+        assert!(
+            !cache
+                .sessions
+                .lock()
+                .await
+                .get(&session)
+                .expect("resident")
+                .bodies_evicted,
+            "turn {turn} could not retain its compiled prefix"
+        );
+        parent = Some(answer_node);
+    }
+}
+
+#[test]
+fn prompt_prefix_admission_keeps_output_and_prepass_facts_as_negative_controls() {
+    let session = SessionId::new("prompt-metadata-controls");
+    for event in ["started", "completed"] {
+        let mut envelope = pressure_envelope(&session, 0);
+        envelope.payload = serde_json::json!({"type":"item", "event":event, "item_id":"metadata-control", "item":{"item":"extension", "kind":"future_metadata", "data":{}}}).into();
+        assert!(omitted_prompt_metadata(&envelope));
+        envelope.render.prompt = PromptRender::Verbatim;
+        assert!(
+            !omitted_prompt_metadata(&envelope),
+            "visible metadata must retain the conservative admission check"
+        );
+    }
+    for kind in [
+        haider_protocol::item::USER_COMMAND_ORIGIN_EXTENSION_KIND,
+        haider_protocol::context::CONTEXT_SAVINGS_EXTENSION_KIND,
+        haider_protocol::context::CONTEXT_SAVINGS_OUTPUT_EXTENSION_KIND,
+    ] {
+        let mut envelope = pressure_envelope(&session, 0);
+        envelope.payload = serde_json::to_value(EventPayload::Item(ItemEvent::Completed {
+            item_id: ItemId::new("control-item"),
+            item: TurnItem::Extension {
+                kind: kind.into(),
+                data: serde_json::json!({}),
+            },
+        }))
+        .expect("prepass item")
+        .into();
+        assert!(!omitted_prompt_metadata(&envelope), "prepass fact {kind}");
+    }
+    for item in [
+        TurnItem::AgentMessage {
+            text: "visible answer".into(),
+        },
+        TurnItem::Extension {
+            kind: haider_protocol::request_budget::PROVIDER_REQUEST_BUDGET_EXTENSION_KIND.into(),
+            data: serde_json::json!({}),
+        },
+    ] {
+        let mut envelope = pressure_envelope(&session, 0);
+        envelope.render.prompt = PromptRender::Verbatim;
+        envelope.payload = serde_json::to_value(EventPayload::Item(ItemEvent::Completed {
+            item_id: ItemId::new("visible-control"),
+            item,
+        }))
+        .expect("visible item")
+        .into();
+        assert!(!omitted_prompt_metadata(&envelope));
+    }
+}
+
 #[async_trait]
 impl ArtifactReader for NoArtifacts {
     async fn read_artifact(&self, artifact: &ArtifactRef) -> Result<Vec<u8>, HaiderError> {
@@ -1677,5 +1981,186 @@ async fn retracted_prompt_is_excluded_from_cold_warm_compacted_and_evicted_histo
             .await
             .expect("cold parity");
         assert_eq!(projection, cold, "{cache_mode}");
+    }
+}
+
+/// Counts rows returned past a reader's seal. Rows a writer committed after
+/// a captured head must be neither fetched nor decoded.
+struct SealWatchStore {
+    inner: MemoryStore,
+    seal: AtomicU64,
+    rows: AtomicUsize,
+    beyond_seal: AtomicUsize,
+}
+
+#[async_trait]
+impl StoreHandle for SealWatchStore {
+    async fn append(&self, envelopes: &mut [RawEnvelope]) -> Result<CommittedRange, HaiderError> {
+        self.inner.append(envelopes).await
+    }
+
+    async fn read(
+        &self,
+        session_id: &SessionId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let page = self.inner.read(session_id, since_seq, limit).await?;
+        let seal = self.seal.load(AtomicOrdering::Relaxed);
+        self.rows.fetch_add(page.len(), AtomicOrdering::Relaxed);
+        self.beyond_seal.fetch_add(
+            page.iter().filter(|envelope| envelope.seq > seal).count(),
+            AtomicOrdering::Relaxed,
+        );
+        Ok(page)
+    }
+
+    async fn latest_seq(&self, session_id: &SessionId) -> Result<u64, HaiderError> {
+        self.inner.latest_seq(session_id).await
+    }
+
+    async fn branch_lineage(
+        &self,
+        session_id: &SessionId,
+        branch_id: Option<&haider_protocol::ids::BranchId>,
+    ) -> Result<Vec<haider_protocol::branch::BranchDescriptor>, HaiderError> {
+        self.inner.branch_lineage(session_id, branch_id).await
+    }
+}
+
+#[test]
+fn sealed_read_limit_is_the_remaining_admitted_rows_capped_by_the_page() {
+    assert_eq!(crate::sealed_read_limit(1, 2, HISTORY_PAGE), 1);
+    assert_eq!(crate::sealed_read_limit(0, 300, HISTORY_PAGE), HISTORY_PAGE);
+    assert_eq!(crate::sealed_read_limit(256, 300, HISTORY_PAGE), 44);
+    assert_eq!(crate::sealed_read_limit(9, 3, HISTORY_PAGE), 0);
+}
+
+/// MUTATION CHECK: request `HISTORY_PAGE` rows in the cold prompt replay
+/// instead of the sealed limit. Expected runtime failure: rows 3..=6, which a
+/// writer committed after the captured head 2, are fetched (`beyond_seal`).
+#[tokio::test]
+async fn cold_prompt_replay_reads_only_through_its_captured_head() {
+    let session_id = SessionId::new("prompt-sealed-cold");
+    let store = SealWatchStore {
+        inner: MemoryStore::new(),
+        seal: AtomicU64::new(2),
+        rows: AtomicUsize::new(0),
+        beyond_seal: AtomicUsize::new(0),
+    };
+    let mut journal = (1..=6)
+        .map(|ordinal| pressure_envelope(&session_id, ordinal))
+        .collect::<Vec<_>>();
+    store.append(&mut journal).await.expect("journal");
+    let cached = replay_cached_session_without_authority(&store, &session_id, 2)
+        .await
+        .expect("sealed cold replay");
+    assert_eq!(cached.head_seq, 2);
+    assert_eq!(store.rows.load(AtomicOrdering::Relaxed), 2);
+    assert_eq!(store.beyond_seal.load(AtomicOrdering::Relaxed), 0);
+
+    // Mirror control: the newer seal folds every later row.
+    store.seal.store(6, AtomicOrdering::Relaxed);
+    store.rows.store(0, AtomicOrdering::Relaxed);
+    let cached = replay_cached_session_without_authority(&store, &session_id, 6)
+        .await
+        .expect("newer cold replay");
+    assert_eq!(cached.head_seq, 6);
+    assert_eq!(store.rows.load(AtomicOrdering::Relaxed), 6);
+    assert_eq!(store.beyond_seal.load(AtomicOrdering::Relaxed), 0);
+}
+
+/// Journal-only stores have no SQL reducer index. A filtered read must still
+/// stop scanning at the seal when every matching fact is in the future.
+#[tokio::test]
+async fn sealed_journal_only_reducer_does_not_scan_future_matching_rows() {
+    let session = SessionId::new("sealed-journal-only-reducer");
+    let store = SealWatchStore {
+        inner: MemoryStore::new(),
+        seal: AtomicU64::new(2),
+        rows: AtomicUsize::new(0),
+        beyond_seal: AtomicUsize::new(0),
+    };
+    let mut rows = (1..=6)
+        .map(|n| {
+            let mut row = pressure_envelope(&session, n);
+            row.payload =
+                serde_json::json!({"type": if n <= 2 {"unrelated"} else {"selected"}}).into();
+            row
+        })
+        .collect::<Vec<_>>();
+    store.append(&mut rows).await.expect("journal");
+    let old = store
+        .read_reducer_page_through_for(
+            haider_platform::phase_trace::StoreReadCaller::PromptHistory,
+            &session,
+            0,
+            2,
+            HISTORY_PAGE,
+            usize::MAX,
+            &["selected"],
+        )
+        .await
+        .expect("old seal");
+    assert!(old.is_empty());
+    assert_eq!(store.rows.load(AtomicOrdering::Relaxed), 2);
+    assert_eq!(store.beyond_seal.load(AtomicOrdering::Relaxed), 0);
+    store.seal.store(6, AtomicOrdering::Relaxed);
+    let advanced = store
+        .read_reducer_page_through_for(
+            haider_platform::phase_trace::StoreReadCaller::PromptHistory,
+            &session,
+            0,
+            6,
+            HISTORY_PAGE,
+            usize::MAX,
+            &["selected"],
+        )
+        .await
+        .expect("new seal");
+    assert_eq!(
+        advanced.iter().map(|row| row.seq).collect::<Vec<_>>(),
+        [3, 4, 5, 6]
+    );
+    assert_eq!(store.beyond_seal.load(AtomicOrdering::Relaxed), 0);
+}
+
+/// The warm prompt suffix and the checkpoint tree-anchor scan are sealed by
+/// a head observed under journal authority; both request through it.
+#[test]
+fn warm_suffix_and_checkpoint_anchor_reads_request_through_their_seal() {
+    let source = include_str!("prompt_history.rs");
+    for (signature, bound) in [
+        (
+            "\n    async fn compile_provider_projection_with_artifacts(",
+            "crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE)",
+        ),
+        (
+            "async fn load_prompt_checkpoint(",
+            "crate::sealed_read_limit(anchor_cursor, decoded.through_seq, HISTORY_PAGE)",
+        ),
+        (
+            "async fn replay_cached_session_without_authority(",
+            "crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE)",
+        ),
+    ] {
+        assert_eq!(source.matches(signature).count(), 1, "unique sealed reader");
+        let start = source.find(signature).expect("sealed prompt reader");
+        let rest = &source[start + 1..];
+        let end = [
+            "\nasync fn ",
+            "\nfn ",
+            "\n    async fn ",
+            "\n    fn ",
+            "\npub",
+        ]
+        .iter()
+        .filter_map(|marker| rest.find(marker))
+        .min()
+        .unwrap_or(rest.len());
+        assert!(
+            rest[..end].contains(bound),
+            "`{signature}` must request through its seal"
+        );
     }
 }

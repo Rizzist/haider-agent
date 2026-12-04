@@ -220,7 +220,9 @@ pub(super) fn run() -> i32 {
             .map(|mut queue| queue.drain(..).collect())
             .unwrap_or_default();
         for command in pending {
-            overlay.apply(command);
+            if let Some(event) = overlay.apply(command) {
+                emit(&event);
+            }
         }
         overlay.animate(Instant::now());
         if closed.load(Ordering::Acquire) {
@@ -356,6 +358,7 @@ fn srgb(color: [u8; 4]) -> Retained<NSColor> {
 }
 
 struct Overlay {
+    capturable: bool,
     mtm: MainThreadMarker,
     pointer: Retained<NSPanel>,
     caption: Retained<NSTextField>,
@@ -464,6 +467,7 @@ impl Overlay {
         badge_content.addSubview(&stop_text);
 
         Ok(Self {
+            capturable: evidence_capturable(),
             mtm,
             pointer,
             caption,
@@ -513,7 +517,7 @@ impl Overlay {
         (point.0, self.primary_height() - point.1)
     }
 
-    fn apply(&mut self, command: PresenceCommand) {
+    fn apply(&mut self, command: PresenceCommand) -> Option<PresenceEvent> {
         match command {
             PresenceCommand::Show { label, .. } => {
                 self.badge_text.setStringValue(&NSString::from_str(&label));
@@ -540,12 +544,11 @@ impl Overlay {
             // The daemon also conceals before it has read `Ready`; panels
             // that are sharing-none are already absent from captures.
             PresenceCommand::Conceal { seq, .. } => {
-                if evidence_capturable() {
-                    let event = self.conceal_capturable(seq, |_| {});
-                    emit(&event);
+                return Some(if self.capturable {
+                    self.conceal_capturable(seq, |_| {})
                 } else {
-                    emit(&PresenceEvent::Ack { seq });
-                }
+                    PresenceEvent::Ack { seq }
+                });
             }
             PresenceCommand::Reveal { .. } => {
                 if self.visibility.reveal() {
@@ -556,6 +559,7 @@ impl Overlay {
                 }
             }
         }
+        None
     }
 
     /// The hook lets the native gate keep a panel on screen after the real

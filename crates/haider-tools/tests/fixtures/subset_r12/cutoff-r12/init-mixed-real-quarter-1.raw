@@ -1,0 +1,24 @@
+    Checking r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)
+error[E0308]: mismatched types
+ --> src/lib.rs:5:59
+  |
+5 | #[cfg(feature="bad")] fn real_compile_failure(){let _:u32="R12_REAL_BEFORE_TEST";}
+  |                                                       --- ^^^^^^^^^^^^^^^^^^^^^^ expected `u32`, found `&str`
+  |                                                       |
+  |                                                       expected due to this
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `r12_probe` (lib) due to 1 previous error
+   Compiling r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.38s
+     Running unittests src/lib.rs (target/debug/deps/r12_probe-3118db42a82890f1)
+error[E0999]: R12_EARLY_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_00.rs:99:1
+error[E0999]: R12_EARLY_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_01.rs:99:1
+error[E0999]: R12_EARLY_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_02.rs:99:1
+error[E0999]: R12_EARLY_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_03.rs:99:1
+error[E0999]: R12_EARLY_PRINTED_04 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> early_example_04.rs:99:1

@@ -40,6 +40,52 @@ mod cas_publication_tests;
 /// Process-wide counter making temp-file names unique across threads.
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// A cheap change detector for a CAS object already hashed in this process.
+/// Changed metadata causes a full hash before the object is reused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CasObjectStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    created: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    device_and_inode: (u64, u64),
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+impl CasObjectStamp {
+    fn from_metadata(metadata: &fs::Metadata, path: &Path) -> StoreResult<Self> {
+        if !metadata.file_type().is_file() {
+            return Err(corrupt_object(path));
+        }
+        Ok(Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            created: metadata.created().ok(),
+            #[cfg(unix)]
+            device_and_inode: {
+                use std::os::unix::fs::MetadataExt as _;
+                (metadata.dev(), metadata.ino())
+            },
+            #[cfg(unix)]
+            changed: {
+                use std::os::unix::fs::MetadataExt as _;
+                (metadata.ctime(), metadata.ctime_nsec())
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static CAS_VERIFY_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_cas_verify_count_for_test() -> usize {
+    CAS_VERIFY_COUNT.with(|count| count.replace(0))
+}
+
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CasSyncTarget {
@@ -359,6 +405,8 @@ impl FileCas {
     /// Returns whether the object at `path` exists with bytes matching
     /// `artifact`; missing is `Ok(false)`, unreadable is an error.
     fn verify_existing(&self, artifact: &ArtifactRef, path: &Path) -> StoreResult<bool> {
+        #[cfg(test)]
+        CAS_VERIFY_COUNT.with(|count| count.set(count.get().saturating_add(1)));
         let mut trace = haider_platform::phase_trace::cas_hash_scope(true);
         trace.note_reverify_call();
         match File::open(path) {
@@ -379,6 +427,12 @@ impl FileCas {
     pub(crate) fn verify_artifact(&self, artifact: &ArtifactRef) -> StoreResult<bool> {
         let path = self.path_for(artifact)?;
         self.verify_existing(artifact, &path)
+    }
+
+    pub(crate) fn object_stamp(&self, artifact: &ArtifactRef) -> StoreResult<CasObjectStamp> {
+        let path = self.path_for(artifact)?;
+        let metadata = fs::symlink_metadata(&path).map_err(|_| corrupt_object(&path))?;
+        CasObjectStamp::from_metadata(&metadata, &path)
     }
 
     /// Copies and hashes one reader in the same pass. The temporary lives in
@@ -501,12 +555,18 @@ impl FileCas {
 
     /// Streams one already-addressed member of a provider-view durability
     /// group. The adapter supplies the incrementally finalized address; this
-    /// seam verifies the exact byte length while writing and never re-hashes
+    /// seam verifies the exact byte length for new writes and never re-hashes
     /// the completed reply.
+    /// Provider-view callers may pass `known_verified` for an object checked
+    /// during this store generation. A metadata check catches removal,
+    /// substitution by a symlink, and changes to size or file timestamps.
+    /// Changed metadata triggers a full hash. Replay, explicit
+    /// verification, and cold reads retain full content hashing.
     pub(crate) fn put_batched_stream(
         &self,
         expected: &ArtifactRef,
         expected_len: u64,
+        known_verified: Option<&CasObjectStamp>,
         write_source: impl FnOnce(&mut dyn Write) -> std::io::Result<()>,
     ) -> StoreResult<ArtifactRef> {
         struct CountingWriter<'a> {
@@ -529,6 +589,15 @@ impl FileCas {
         }
 
         let path = self.path_for(expected)?;
+        if let Some(known) = known_verified {
+            let current = self.object_stamp(expected)?;
+            if current.len != expected_len {
+                return Err(corrupt_object(&path));
+            }
+            if &current == known {
+                return Ok(expected.clone());
+            }
+        }
         if self.verify_existing(expected, &path)? {
             return Ok(expected.clone());
         }

@@ -2996,3 +2996,268 @@ fn session_config_clear_notices_survive_rpc_and_cli_projection() {
     }
     fixture.stop();
 }
+
+/// A committed child may still be awaiting its parent's AgentSpawned fact.
+/// Recovery and shutdown must not turn that handle into a false not-found.
+/// The finite waits deliberately expire: this fixture never publishes the
+/// pending spawn, so no child report is available to collect.
+#[cfg(unix)]
+#[test]
+fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
+    use haider_protocol::ids::{AgentId, DeviceId, EventId, ItemId, RunId, SessionId, TaskId};
+    use haider_store::{DelegationState, SessionCreateCommand, Store};
+    use std::os::unix::process::CommandExt as _;
+
+    struct Orphan {
+        pid: rustix::process::Pid,
+        exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        reaper: Option<std::thread::JoinHandle<()>>,
+    }
+    impl Drop for Orphan {
+        fn drop(&mut self) {
+            if !self.exited.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ =
+                    rustix::process::kill_process_group(self.pid, rustix::process::Signal::KILL);
+            }
+            if let Some(reaper) = self.reaper.take() {
+                let _ = reaper.join();
+            }
+        }
+    }
+    let profile = Profile::new(report_script("seed report"));
+    let seed = profile.spawn();
+    profile.wait(&seed, 0);
+    profile.stop();
+    let parent = SessionId::new(field(&seed, "session_id"));
+    let task = TaskId::new("pending-child-recovery-orphan");
+    let ready = profile.root.path().join("orphan-ready");
+    let reaping = profile.root.path().join("orphan-reaping");
+    // The TERM witness proves shutdown overlaps actual process recovery;
+    // the ordinary two-second reaper grace remains unchanged.
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg("trap 'echo reaping > \"$2\"' TERM; echo ready > \"$1\"; while :; do sleep 1; done")
+        .arg("orphan-fixture")
+        .arg(&ready)
+        .arg(&reaping)
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("owned orphan group");
+    let pid = rustix::process::Pid::from_raw(i32::try_from(child.id()).expect("owned PID"))
+        .expect("positive PID");
+    let exited = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let child_exited = std::sync::Arc::clone(&exited);
+    let orphan = Orphan {
+        pid,
+        exited,
+        reaper: Some(std::thread::spawn(move || {
+            child
+                .wait()
+                .expect("reap fixture leader during daemon cleanup");
+            child_exited.store(true, std::sync::atomic::Ordering::SeqCst);
+        })),
+    };
+    wait_for("orphan ready", STOP_OBSERVATION, || ready.exists());
+    let pending_agent = AgentId::new("pending-child-during-recovery");
+    {
+        let store = Store::open(&profile.profile).expect("offline fixture store");
+        let mut pending = store
+            .delegation(&AgentId::new(field(&seed, "agent_id")))
+            .expect("seed relation")
+            .expect("seed child");
+        pending.agent_id = pending_agent.clone();
+        pending.child_session_id = SessionId::new("pending-recovery-child");
+        pending.child_run_id = RunId::new("pending-recovery-child-run");
+        pending.call_id = "pending-recovery-call".into();
+        pending.tool_item_id = ItemId::new("pending-recovery-tool");
+        pending.state = DelegationState::Spawned;
+        pending.report = None;
+        pending.manifest.agent = pending_agent.clone();
+        let coordinates = pending
+            .manifest
+            .coordinates
+            .as_mut()
+            .expect("seed coordinates");
+        coordinates["child_session_id"] = json!(pending.child_session_id);
+        coordinates["child_run_id"] = json!(pending.child_run_id);
+        store
+            .create_session(&SessionCreateCommand {
+                resolved_model: None,
+                command_id: "pending-recovery-create".into(),
+                request_digest: "pending-recovery-create".into(),
+                request_json: "{}".into(),
+                session_id: pending.child_session_id.clone(),
+                cwd: profile.workspace.to_string_lossy().into_owned(),
+                provider: "fake".into(),
+                model_catalog_key: None,
+                model: "fake-model".into(),
+                max_tokens: 4096,
+                max_tokens_source: None,
+                permission_overrides: None,
+                effort: None,
+                fast: false,
+                cache_policy: Default::default(),
+                system_prompt_version: "fixture".into(),
+                event_id: EventId::new("pending-recovery-created"),
+                device_id: DeviceId::new("fixture"),
+            })
+            .expect("child committed before acceptance");
+        store
+            .create_delegation(&pending)
+            .expect("pending durable spawn relation");
+        let mut fact = store
+            .read_for(
+                haider_platform::phase_trace::StoreReadCaller::Unattributed,
+                &parent,
+                0,
+                1,
+            )
+            .expect("seed envelope")
+            .remove(0);
+        fact.seq = 0;
+        fact.event_id = EventId::new("pending-child-orphan-start");
+        fact.run_id = Some(pending.parent_run_id.clone());
+        fact.worker_generation = store.worker_generation();
+        fact.payload = haider_protocol::task::TaskStarted {
+            task: task.clone(),
+            name: "owned recovery fixture".into(),
+            command: "fixture orphan".into(),
+            pid: orphan.pid.as_raw_nonzero().get(),
+            started_at_ms: 1,
+        }
+        .to_payload_value()
+        .expect("orphan payload")
+        .into();
+        // Task facts commit independently of the delegating run's state.
+        store
+            .append_owned(&mut [fact])
+            .expect("durable orphan start");
+    }
+    // Finish daemon startup before launching concurrent wait/control clients.
+    profile.json(
+        &["agent", "list", parent.as_str(), "--json"],
+        "haider.agent.list.v1",
+        0,
+    );
+    let mut waiter = profile
+        .command(&[
+            "agent",
+            "wait",
+            parent.as_str(),
+            pending_agent.as_str(),
+            "--json",
+            "--timeout",
+            "30s",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("real pending child waiter");
+    // View-only wait/read operations deliberately do not start recovery.
+    // Register through the public task-monitor door, whose ownership check
+    // admits adoption without waiting for the orphan's output projection.
+    let status: Value =
+        serde_json::from_slice(&profile.run(&["status", "--json", "--no-spawn"]).stdout)
+            .expect("running daemon status");
+    let endpoint = PathBuf::from(field(&status["daemon"], "socket_path"));
+    tokio::runtime::Builder::new_current_thread().enable_all().build().expect("monitor runtime")
+        .block_on(async {
+            let connection = haider_client::connect(&endpoint, haider_client::ClientConfig::default())
+                .await.expect("recovery control connection");
+            let attached = connection.client.request(haider_rpc::RequestBody::SessionAttach {
+                session_id: parent.clone(), after_seq: 0, mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            }).await.expect("attach recovery owner");
+            let haider_rpc::ResponseBody::SessionAttach { attach_state, .. } = attached else {
+                panic!("expected control attach: {attached:?}");
+            };
+            let registered = connection.client.request(haider_rpc::RequestBody::MonitorRegister {
+                command_id: haider_rpc::CommandId::new("pending-child-orphan-monitor"),
+                session_id: parent.clone(), worker_generation: attach_state.worker_generation,
+                source: haider_rpc::MonitorSourceWire::Task { task_id: task.to_string() },
+                filter: Some(haider_rpc::MonitorFilterWire {
+                    field: haider_rpc::MonitorFilterFieldWire::Payload,
+                    operator: haider_rpc::MonitorFilterOperatorWire::Contains,
+                    value: "MATCH_NEVER_RECOVERY_FIXTURE".into(), case_sensitive: true,
+                }),
+                action: haider_rpc::MonitorActionWire { report: true, follow_up: None },
+                occurrence: haider_rpc::MonitorOccurrenceWire::Every,
+                lifetime: haider_rpc::MonitorLifetimeWire::Session,
+            }).await.expect("admit real orphan recovery");
+            assert!(matches!(&registered, haider_rpc::ResponseBody::MonitorRegister { receipt }
+                if matches!(&receipt.outcome, haider_rpc::MonitorRegisterOutcomeWire::Registered { .. })), "{registered:?}");
+            let _ = connection.client.close();
+        });
+    wait_for("TERM proves orphan recovery", STOP_OBSERVATION, || {
+        reaping.exists()
+    });
+    assert!(
+        waiter.try_wait().expect("wait status").is_none(),
+        "pending owned child remains observable"
+    );
+    assert!(
+        !profile.journal(parent.as_str()).iter().any(|event| {
+            event["payload"]["type"] == "agent_spawned"
+                && event["payload"]["agent"] == pending_agent.as_str()
+        }),
+        "spawn publication is still pending during recovery"
+    );
+    profile.stop();
+    let (exit, document) = holder_exit(waiter, STOP_OBSERVATION);
+    assert!(exit.is_some_and(|code| code != 0), "{exit:?}: {document}");
+    assert_eq!(document["ok"], false, "{document}");
+
+    assert_ne!(
+        document["error"]["code"], "not_found",
+        "{exit:?}: {document}"
+    );
+    assert!(
+        orphan.exited.load(std::sync::atomic::Ordering::SeqCst),
+        "shutdown joins orphan recovery"
+    );
+    // Keep daemon startup outside the observation deadline, so a timeout
+    // proves the owned pending handle was observed rather than a cold start.
+    profile.json(
+        &["agent", "list", parent.as_str(), "--json"],
+        "haider.agent.list.v1",
+        0,
+    );
+    let output = profile.run(&[
+        "agent",
+        "wait",
+        parent.as_str(),
+        pending_agent.as_str(),
+        "--json",
+        "--timeout",
+        "1s",
+        "--no-spawn",
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(124),
+        "{} / {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let waited: Value = serde_json::from_slice(&output.stdout).expect("bounded pending wait JSON");
+    assert_eq!(waited["error"]["code"], "timeout", "{waited}");
+    let unknown = profile.json(
+        &[
+            "agent",
+            "wait",
+            parent.as_str(),
+            "missing-r9-child",
+            "--json",
+            "--timeout",
+            "1s",
+            "--no-spawn",
+        ],
+        "haider.agent.wait.v1",
+        70,
+    );
+    assert_eq!(unknown["error"]["code"], "not_found", "{unknown}");
+    profile.stop();
+}

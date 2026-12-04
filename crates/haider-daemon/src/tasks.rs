@@ -3,7 +3,8 @@
 //! The JOURNAL is the truth: `task_started` / `task_completed` facts (the
 //! additive [`TaskEventPayload`] union) are appended on the session's own
 //! timeline, and [`TaskRegistry`] — held by the hub — is an in-memory
-//! projection rebuilt lazily per session ([`TaskFacade::adopt_session`]).
+//! projection seeded from indexed live starts ([`TaskFacade::adopt_session`]);
+//! explicit historical output reads select the requested task's two facts.
 //! Re-adoption after a daemon restart reaps stale process groups through an
 //! injectable pid-liveness seam and journals the orphaned completion
 //! honestly.
@@ -16,6 +17,8 @@
 //! journals with `PromptRender::Omit` so exactly one prompt copy exists.
 
 use crate::session_hub::SessionHub;
+use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, Shared};
 use haider_core::{TurnAcceptCommand, TurnAdmissionDisposition, TurnCancelCommand};
 use haider_protocol::DeliveryMode;
 use haider_protocol::envelope::{
@@ -23,7 +26,6 @@ use haider_protocol::envelope::{
 };
 use haider_protocol::error::{ErrorCode, HaiderError};
 use haider_protocol::ids::{AgentId, BranchId, EventId, RunId, SessionId, TaskId};
-use haider_protocol::state::RunState;
 use haider_protocol::task::{
     TASK_CONCURRENCY_CAP, TASK_OUTPUT_RETAIN_BYTES, TASK_TAIL_BYTES, TaskCompleted,
     TaskCompletionDelivery, TaskEventPayload, TaskStarted, TaskTerminalState,
@@ -36,9 +38,13 @@ use haider_tools::{
     shared_task_output, supervise_background, task_kill_channel,
 };
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Automatic foreground transfers have their own admission capacity.
+const AUTO_BACKGROUND_CONCURRENCY_CAP: usize = 64;
 
 /// Bounded command summary carried by the started fact (display only).
 const TASK_COMMAND_SUMMARY_BYTES: usize = 512;
@@ -63,6 +69,7 @@ pub(crate) enum TaskLiveState {
 pub(crate) struct TaskEntry {
     pub(crate) task: TaskId,
     pub(crate) name: String,
+    pub(crate) command: String,
     pub(crate) pid: i32,
     pub(crate) started_at_ms: u64,
     pub(crate) state: TaskLiveState,
@@ -83,58 +90,298 @@ pub(crate) struct TaskEntry {
 #[derive(Default)]
 struct SessionTasks {
     adopted: bool,
+    adoption_serial: Arc<tokio::sync::Mutex<()>>,
+    reserved_foreground: usize,
     tasks: HashMap<TaskId, TaskEntry>,
     /// Shared by all observe callers, including batch reads and reconnects.
     progress: HashMap<TaskId, (tokio::time::Instant, haider_rpc::ObserveTaskWire)>,
     captures: std::collections::VecDeque<(String, haider_protocol::ids::ArtifactRef)>,
 }
 
+impl SessionTasks {
+    fn has_owned_work(&self) -> bool {
+        self.reserved_foreground > 0
+            || self
+                .tasks
+                .values()
+                .any(|entry| entry.state == TaskLiveState::Running)
+    }
+}
+
+/// A stop fences the admitted cohort; a full hub shutdown also seals admission.
+#[derive(Clone, Copy, Default)]
+struct TaskShutdownState {
+    generation: u64,
+    closed: bool,
+}
+
+impl TaskShutdownState {
+    fn cancels_generation(self, generation: u64) -> bool {
+        self.closed || self.generation != generation
+    }
+}
+
 /// In-memory projection of every session's background tasks (hub-owned).
-#[derive(Default)]
 pub(crate) struct TaskRegistry {
     sessions: StdMutex<HashMap<SessionId, SessionTasks>>,
-    pipelines: StdMutex<HashMap<SessionId, Vec<tokio::task::JoinHandle<()>>>>,
+    pipelines: StdMutex<TaskPipelines>,
+    shutdown: tokio::sync::watch::Sender<TaskShutdownState>,
+}
+
+type PipelineResult = Result<(), Arc<tokio::task::JoinError>>;
+
+#[derive(Clone)]
+struct TaskPipeline {
+    completed: Shared<BoxFuture<'static, PipelineResult>>,
+    lifetime: tokio::task::AbortHandle,
+}
+
+impl TaskPipeline {
+    fn new(task: tokio::task::JoinHandle<()>) -> Self {
+        Self {
+            lifetime: task.abort_handle(),
+            completed: task.map(|result| result.map_err(Arc::new)).boxed().shared(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct SessionPipelines {
+    tasks: Vec<TaskPipeline>,
+    failure: Option<Arc<tokio::task::JoinError>>,
+}
+
+impl SessionPipelines {
+    fn prune_finished(&mut self) {
+        let failure = &mut self.failure;
+        self.tasks.retain(|task| {
+            if !task.lifetime.is_finished() {
+                return true;
+            }
+            match task.completed.clone().now_or_never() {
+                Some(Err(error)) => {
+                    failure.get_or_insert(error);
+                    false
+                }
+                Some(Ok(())) => false,
+                None => true,
+            }
+        });
+    }
+
+    fn settled(&mut self, tasks: &[(TaskPipeline, PipelineResult)], forced: bool) {
+        let joined: HashSet<_> = tasks.iter().map(|(task, _)| task.lifetime.id()).collect();
+        self.tasks
+            .retain(|task| !joined.contains(&task.lifetime.id()));
+        for (_, result) in tasks {
+            if let Err(error) = result
+                && !(forced && error.is_cancelled())
+            {
+                self.failure.get_or_insert_with(|| Arc::clone(error));
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct TaskPipelines {
+    sealed: bool,
+    sessions: HashMap<SessionId, SessionPipelines>,
+}
+
+/// Whether the full hub's completion owners settled within their grace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TaskPipelineDrain {
+    Graceful,
+    Forced,
+}
+
+impl Default for TaskRegistry {
+    fn default() -> Self {
+        let (shutdown, _) = tokio::sync::watch::channel(TaskShutdownState::default());
+        Self {
+            sessions: StdMutex::default(),
+            pipelines: StdMutex::default(),
+            shutdown,
+        }
+    }
 }
 
 impl TaskRegistry {
+    pub(crate) fn has_owned_work(&self) -> bool {
+        self.lock().values().any(SessionTasks::has_owned_work)
+            || self.pipeline_lock().sessions.values().any(|session| {
+                session
+                    .tasks
+                    .iter()
+                    .any(|task| !task.lifetime.is_finished())
+            })
+    }
+
+    fn has_session_owned_work(&self, session_id: &SessionId) -> bool {
+        self.lock()
+            .get(session_id)
+            .is_some_and(SessionTasks::has_owned_work)
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn has_session_projection(&self, session_id: &SessionId) -> bool {
+        self.lock().contains_key(session_id)
+    }
+
+    /// Spawn and publish ownership under the same lock used by the final
+    /// quiescence check. An admitted parent may publish cleanup until that
+    /// check seals the fully drained registry.
+    pub(crate) fn spawn_pipeline(
+        &self,
+        session: &SessionId,
+        work: impl std::future::Future<Output = ()> + Send + 'static,
+    ) -> bool {
+        let mut pipelines = self.pipeline_lock();
+        if pipelines.sealed {
+            // A rejected future can own a reservation whose destructor takes
+            // the session lock. Never run that destructor under this lock.
+            drop(pipelines);
+            drop(work);
+            return false;
+        }
+        let session = pipelines.sessions.entry(session.clone()).or_default();
+        session.prune_finished();
+        session.tasks.push(TaskPipeline::new(tokio::spawn(work)));
+        true
+    }
+
+    #[cfg(test)]
     pub(crate) fn track_pipeline(&self, session: &SessionId, task: tokio::task::JoinHandle<()>) {
-        let mut pipelines = self
-            .pipelines
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let tasks = pipelines.entry(session.clone()).or_default();
-        tasks.retain(|task| !task.is_finished());
-        tasks.push(task);
+        let task = TaskPipeline::new(task);
+        let mut pipelines = self.pipeline_lock();
+        let sealed = pipelines.sealed;
+        let session = pipelines.sessions.entry(session.clone()).or_default();
+        session.prune_finished();
+        session.tasks.push(task.clone());
+        drop(pipelines);
+        if sealed {
+            task.lifetime.abort();
+        }
     }
 
     pub(crate) async fn join_session(&self, session: &SessionId) -> Result<(), HaiderError> {
-        let mut failure = None;
         loop {
-            let tasks = self
-                .pipelines
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(session)
-                .unwrap_or_default();
-            if tasks.is_empty() {
-                break;
-            }
-            // Cancellation and recovery can register final cleanup while
-            // their producer is being joined. Drain those cohorts too.
-            for task in tasks {
-                if let Err(error) = task.await {
-                    failure = Some(error);
+            let tasks = {
+                let mut pipelines = self.pipeline_lock();
+                let tasks = pipelines.sessions.entry(session.clone()).or_default();
+                if tasks.tasks.is_empty() {
+                    let failure = tasks.failure.take();
+                    pipelines.sessions.remove(session);
+                    return pipeline_join_result(failure);
                 }
+                tasks.tasks.clone()
+            };
+            let settled = Self::join_readers(tasks).await;
+            // Readers never take the registry's owners. Cancellation leaves
+            // every still-owned cohort visible to another join or full stop.
+            self.pipeline_lock()
+                .sessions
+                .entry(session.clone())
+                .or_default()
+                .settled(&settled, false);
+        }
+    }
+
+    /// Join every admitted wave, including children published by a parent
+    /// while it is being joined. Session projections and the pipeline seal
+    /// are checked together, in session-then-pipeline lock order.
+    async fn join_all_pipelines(&self, forced: bool) -> Result<(), HaiderError> {
+        loop {
+            let cohorts = {
+                let sessions = self.lock();
+                let mut pipelines = self.pipeline_lock();
+                let cohorts: Vec<_> = pipelines
+                    .sessions
+                    .iter()
+                    .filter(|(_, session)| !session.tasks.is_empty())
+                    .map(|(id, session)| (id.clone(), session.tasks.clone()))
+                    .collect();
+                if cohorts.is_empty()
+                    && (forced || !sessions.values().any(SessionTasks::has_owned_work))
+                {
+                    pipelines.sealed = true;
+                    let failure = pipelines
+                        .sessions
+                        .values_mut()
+                        .filter_map(|session| session.failure.take())
+                        .find(|error| !(forced && error.is_cancelled()));
+                    pipelines.sessions.clear();
+                    return pipeline_join_result(failure);
+                }
+                cohorts
+            };
+            if cohorts.is_empty() {
+                tokio::time::sleep(KILL_SETTLE_POLL).await;
+                continue;
+            }
+            for (id, tasks) in cohorts {
+                let settled = Self::join_readers(tasks).await;
+                self.pipeline_lock()
+                    .sessions
+                    .entry(id)
+                    .or_default()
+                    .settled(&settled, forced);
             }
         }
-        if let Some(error) = failure {
-            return Err(HaiderError::new(
-                ErrorCode::Internal,
-                format!("background task pipeline failed during session close: {error}"),
-                true,
-            ));
+    }
+
+    /// The full hub close owns this bounded drain. A slow completion cannot
+    /// outlive the actors it needs, and an expired grace cannot be reported
+    /// as a graceful shutdown. Abort only after raising the store fence.
+    pub(crate) async fn close_pipelines(
+        &self,
+        force_stop: &AtomicBool,
+        deadline: tokio::time::Instant,
+    ) -> Result<TaskPipelineDrain, HaiderError> {
+        if let Ok(joined) = tokio::time::timeout_at(deadline, self.join_all_pipelines(false)).await
+        {
+            joined?;
+            // timeout_at may poll ready work before its expired timer. The
+            // elapsed budget still requires an honest Forced outcome.
+            if tokio::time::Instant::now() < deadline {
+                return Ok(TaskPipelineDrain::Graceful);
+            }
         }
-        Ok(())
+        force_stop.store(true, Ordering::Release);
+        self.abort_pipelines();
+        self.join_all_pipelines(true).await?;
+        Ok(TaskPipelineDrain::Forced)
+    }
+
+    pub(crate) fn abort_pipelines(&self) {
+        let tasks: Vec<_> = {
+            let mut pipelines = self.pipeline_lock();
+            pipelines.sealed = true;
+            pipelines
+                .sessions
+                .values()
+                .flat_map(|session| session.tasks.iter().map(|task| task.lifetime.clone()))
+                .collect()
+        };
+        for task in tasks {
+            task.abort();
+        }
+    }
+
+    async fn join_readers(tasks: Vec<TaskPipeline>) -> Vec<(TaskPipeline, PipelineResult)> {
+        let mut settled = Vec::with_capacity(tasks.len());
+        for task in tasks {
+            let result = task.completed.clone().await;
+            settled.push((task, result));
+        }
+        settled
+    }
+
+    fn pipeline_lock(&self) -> std::sync::MutexGuard<'_, TaskPipelines> {
+        self.pipelines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<SessionId, SessionTasks>> {
@@ -174,7 +421,31 @@ impl TaskRegistry {
             .map(|(_, artifact)| artifact.clone())
     }
 
-    /// Marks the session adopted; returns whether THIS caller owns adoption.
+    fn is_adopted(&self, session_id: &SessionId) -> bool {
+        self.lock()
+            .get(session_id)
+            .is_some_and(|session| session.adopted)
+    }
+
+    fn adoption_serial(&self, session_id: &SessionId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            &self
+                .lock()
+                .entry(session_id.clone())
+                .or_default()
+                .adoption_serial,
+        )
+    }
+
+    fn finish_adoption(&self, session_id: &SessionId) {
+        if let Some(session) = self.lock().get_mut(session_id) {
+            session.adopted = true;
+        }
+    }
+
+    /// Seed a complete projection in registry-only tests. Production recovery
+    /// publishes readiness only after its journal scan and restoration finish.
+    #[cfg(test)]
     fn begin_adoption(&self, session_id: &SessionId) -> bool {
         let mut sessions = self.lock();
         let session = sessions.entry(session_id.clone()).or_default();
@@ -185,14 +456,22 @@ impl TaskRegistry {
         true
     }
 
-    fn abandon_adoption(&self, session_id: &SessionId) {
-        if let Some(session) = self.lock().get_mut(session_id) {
-            session.adopted = false;
-        }
+    #[cfg(test)]
+    fn insert(&self, session_id: &SessionId, entry: TaskEntry) {
+        let generation = self.shutdown.borrow().generation;
+        self.insert_at_generation(session_id, entry, generation);
     }
 
-    fn insert(&self, session_id: &SessionId, entry: TaskEntry) {
-        self.lock()
+    fn insert_at_generation(&self, session_id: &SessionId, entry: TaskEntry, generation: u64) {
+        let mut sessions = self.lock();
+        // Linearize late admission against the shutdown scan: either the
+        // scan sees this entry, or this entry sees the sticky stop request.
+        if self.shutdown.borrow().cancels_generation(generation)
+            && let Some(kill) = entry.kill.as_ref()
+        {
+            kill.kill();
+        }
+        sessions
             .entry(session_id.clone())
             .or_default()
             .tasks
@@ -208,22 +487,28 @@ impl TaskRegistry {
             .or_insert(entry);
     }
 
+    /// A foreground reservation requires an existing session projection.
+    /// A delete fence removing it must not be undone by late registration.
+    fn insert_foreground(&self, session_id: &SessionId, entry: TaskEntry, generation: u64) -> bool {
+        let mut sessions = self.lock();
+        if (self.shutdown.borrow().cancels_generation(generation)
+            || !sessions.contains_key(session_id))
+            && let Some(kill) = entry.kill.as_ref()
+        {
+            kill.kill();
+        }
+        let Some(session) = sessions.get_mut(session_id) else {
+            return false;
+        };
+        session.tasks.insert(entry.task.clone(), entry);
+        true
+    }
+
     pub(crate) fn get(&self, session_id: &SessionId, task: &TaskId) -> Option<TaskEntry> {
         self.lock()
             .get(session_id)
             .and_then(|session| session.tasks.get(task))
             .cloned()
-    }
-
-    /// The monitor sees only a task owned by this session and its durable
-    /// terminal digest. It never reads a process or an output side-effect file.
-    pub(crate) fn monitor_completion(
-        &self,
-        session_id: &SessionId,
-        task: &TaskId,
-    ) -> Option<TaskCompleted> {
-        self.get(session_id, task)
-            .and_then(|entry| entry.terminal_fact)
     }
 
     fn known(&self, session_id: &SessionId, task: &TaskId) -> bool {
@@ -324,7 +609,7 @@ impl TaskRegistry {
             })
             .collect();
         tasks.sort_by(|left, right| left.task_id.as_str().cmp(right.task_id.as_str()));
-        tasks.truncate(TASK_CONCURRENCY_CAP);
+        tasks.truncate(AUTO_BACKGROUND_CONCURRENCY_CAP.max(TASK_CONCURRENCY_CAP));
         tasks
     }
 
@@ -360,20 +645,33 @@ impl TaskRegistry {
             .map_or_else(Vec::new, |session| session.tasks.into_values().collect())
     }
 
-    fn sessions_with_running(&self) -> Vec<SessionId> {
-        self.lock()
+    pub(crate) fn close_admission(&self) {
+        let _sessions = self.lock();
+        self.shutdown.send_modify(|state| state.closed = true);
+    }
+
+    fn stop_current_generation(&self) -> Vec<SessionId> {
+        let sessions = self.lock();
+        self.shutdown
+            .send_modify(|state| state.generation = state.generation.wrapping_add(1));
+        sessions
             .iter()
-            .filter(|(_, session)| {
-                session
-                    .tasks
-                    .values()
-                    .any(|entry| entry.state == TaskLiveState::Running)
-            })
+            .filter(|(_, session)| session.has_owned_work())
             .map(|(session_id, _)| session_id.clone())
             .collect()
     }
 }
 
+fn pipeline_join_result(failure: Option<Arc<tokio::task::JoinError>>) -> Result<(), HaiderError> {
+    match failure {
+        Some(error) => Err(HaiderError::new(
+            ErrorCode::Internal,
+            format!("background task pipeline failed during close: {error}"),
+            true,
+        )),
+        None => Ok(()),
+    }
+}
 /// The one `task_kill` control effect (existing process ceiling).
 struct TaskKillEffect {
     task: TaskId,
@@ -428,29 +726,52 @@ impl TaskFacade {
         Self { hub, kill_grace }
     }
 
-    /// Rebuilds one session's registry projection from its journal, exactly
+    /// Rebuilds live orphan recovery from indexed durable facts, exactly
     /// once per daemon life, reaping orphans through the REAL liveness probe.
     pub(crate) async fn adopt_session(&self, session_id: &SessionId) -> Result<(), HaiderError> {
         self.adopt_session_with_probe(session_id, probe_group_liveness)
             .await
     }
 
-    /// Ownership survives an adoption already in progress: its registry
-    /// marker is set before the scan has restored every completed task.
+    /// Ownership survives completion and cache eviction while serialized
+    /// recovery is in progress. Read the named durable start without waiting
+    /// for an orphan to be reaped or reading a partial output projection.
     pub(crate) async fn owns_task(
         &self,
         session_id: &SessionId,
         task_id: &TaskId,
     ) -> Result<bool, HaiderError> {
-        self.adopt_session(session_id).await?;
+        self.start_session_adoption(session_id)?;
         if self.hub.task_registry().get(session_id, task_id).is_some() {
             return Ok(true);
         }
         Ok(self
-            .scan_session_tasks(session_id)
+            .hub
+            .task_started_fact(session_id, task_id)
             .await?
-            .started
-            .contains_key(task_id))
+            .is_some())
+    }
+
+    /// Read one requested terminal digest without restoring historical tasks.
+    pub(crate) async fn monitor_completion(
+        &self,
+        session_id: &SessionId,
+        task_id: &TaskId,
+    ) -> Result<Option<TaskCompleted>, HaiderError> {
+        if let Some(entry) = self.hub.task_registry().get(session_id, task_id) {
+            return Ok(entry.terminal_fact);
+        }
+        Ok(self
+            .hub
+            .task_terminal_facts(session_id, task_id)
+            .await?
+            .into_iter()
+            .find_map(
+                |envelope| match TaskEventPayload::from_payload_value(&envelope.payload) {
+                    Some(TaskEventPayload::TaskCompleted(completed)) => Some(completed),
+                    _ => None,
+                },
+            ))
     }
 
     /// Supervisor startup must admit recovery before spawning it. Otherwise
@@ -482,7 +803,7 @@ impl TaskFacade {
         let activity = self.hub.try_session_activity(session_id)?;
         let facade = self.clone();
         let session = session_id.clone();
-        let task = tokio::spawn(async move {
+        let admitted = self.hub.task_registry().spawn_pipeline(session_id, async move {
             if let Err(error) = facade
                 .adopt_session_with_activity(&session, probe, activity)
                 .await
@@ -490,7 +811,13 @@ impl TaskFacade {
                 tracing::warn!(session_id = %session, ?error, "background-task adoption failed at supervisor start");
             }
         });
-        self.hub.task_registry().track_pipeline(session_id, task);
+        if !admitted {
+            return Err(HaiderError::new(
+                ErrorCode::Busy,
+                "background task admission is closed",
+                false,
+            ));
+        }
         Ok(())
     }
 
@@ -510,13 +837,14 @@ impl TaskFacade {
         let facade = self.clone();
         let session = session_id.clone();
         let (send, receive) = tokio::sync::oneshot::channel();
-        let task = tokio::spawn(async move {
-            let result = facade
-                .adopt_session_with_activity(&session, probe, activity)
-                .await;
-            let _ = send.send(result);
-        });
-        self.hub.task_registry().track_pipeline(session_id, task);
+        self.hub
+            .task_registry()
+            .spawn_pipeline(session_id, async move {
+                let result = facade
+                    .adopt_session_with_activity(&session, probe, activity)
+                    .await;
+                let _ = send.send(result);
+            });
         receive.await.map_err(|error| {
             HaiderError::new(
                 ErrorCode::Internal,
@@ -536,41 +864,19 @@ impl TaskFacade {
         P: Fn(i32) -> PidLiveness + Send + Sync,
     {
         let registry = self.hub.task_registry();
-        if !registry.begin_adoption(session_id) {
+        if registry.is_adopted(session_id) {
             return Ok(());
         }
-        let scan = match self.scan_session_tasks(session_id).await {
-            Ok(scan) => scan,
-            Err(error) => {
-                registry.abandon_adoption(session_id);
-                return Err(error);
-            }
-        };
+        // The session cohort owns this guard, so dropping a caller cannot
+        // release recovery early. Cancellation or a failed scan leaves the
+        // readiness flag false and permits the next owner to retry.
+        let _adoption_owner = registry.adoption_serial(session_id).lock_owned().await;
+        if registry.is_adopted(session_id) {
+            return Ok(());
+        }
+        let scan = self.scan_session_tasks(session_id).await?;
         for (task, started) in scan.started {
             if registry.known(session_id, &task) {
-                continue;
-            }
-            if let Some(completed) = scan.completed.get(&task) {
-                let state = completed.state.clone();
-                registry.insert_if_absent(
-                    session_id,
-                    TaskEntry {
-                        task: task.clone(),
-                        name: completed.name.clone(),
-                        pid: started.fact.pid,
-                        started_at_ms: started.fact.started_at_ms,
-                        state: TaskLiveState::Terminal(state),
-                        run_id: started.run_id.clone(),
-                        branch_id: started.branch_id.clone(),
-                        agent_id: started.agent_id.clone(),
-                        output: completed
-                            .artifact
-                            .is_none()
-                            .then(|| shared_task_output(0, 0)),
-                        kill: None,
-                        terminal_fact: Some(completed.clone()),
-                    },
-                );
                 continue;
             }
             // Orphan: a prior daemon life started it and never completed it.
@@ -583,18 +889,15 @@ impl TaskFacade {
                 // orphan PGID after the original sweep relinquishes it.
                 let pid = started.fact.pid;
                 let retained_activity = Arc::clone(&activity);
-                registry.track_pipeline(
-                    session_id,
-                    tokio::spawn(async move {
-                        let _activity = retained_activity;
-                        while !matches!(
-                            haider_tools::probe_group_liveness_evidence(pid),
-                            haider_tools::EvidencePidLiveness::Dead
-                        ) {
-                            tokio::time::sleep(Duration::from_millis(10)).await;
-                        }
-                    }),
-                );
+                registry.spawn_pipeline(session_id, async move {
+                    let _activity = retained_activity;
+                    while !matches!(
+                        haider_tools::probe_group_liveness_evidence(pid),
+                        haider_tools::EvidencePidLiveness::Dead
+                    ) {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                });
             }
             let reason = match reap {
                 haider_tools::OrphanReap::AlreadyDead => {
@@ -646,6 +949,7 @@ impl TaskFacade {
                 TaskEntry {
                     task: task.clone(),
                     name: started.fact.name.clone(),
+                    command: started.fact.command.clone(),
                     pid: started.fact.pid,
                     started_at_ms: started.fact.started_at_ms,
                     state: TaskLiveState::Terminal(state),
@@ -658,6 +962,7 @@ impl TaskFacade {
                 },
             );
         }
+        registry.finish_adoption(session_id);
         Ok(())
     }
 
@@ -674,10 +979,11 @@ impl TaskFacade {
         broker: &mut EffectBroker,
         policy: &PermissionPolicy,
     ) -> ToolResult<BoundedResult> {
+        let registry = self.hub.task_registry();
+        let generation = registry.shutdown.borrow().generation;
         self.adopt_session(&context.session_id)
             .await
             .map_err(runtime_tool_error)?;
-        let registry = self.hub.task_registry();
         let running = registry.running_count(&context.session_id);
         if running >= TASK_CONCURRENCY_CAP {
             return Ok(BoundedResult {
@@ -719,13 +1025,9 @@ impl TaskFacade {
                 let (kill, kill_signal) = task_kill_channel();
                 kill.kill();
                 let grace = self.kill_grace;
-                registry.track_pipeline(
-                    &context.session_id,
-                    tokio::spawn(async move {
-                        supervise_background(spawn, kill_signal, shared_task_output(0, 0), grace)
-                            .await;
-                    }),
-                );
+                registry.spawn_pipeline(&context.session_id, async move {
+                    supervise_background(spawn, kill_signal, shared_task_output(0, 0), grace).await;
+                });
                 return Err(ToolError::Runtime {
                     message: format!("cannot register background shell: {error}"),
                 });
@@ -735,12 +1037,9 @@ impl TaskFacade {
             let (kill, kill_signal) = task_kill_channel();
             kill.kill();
             let grace = self.kill_grace;
-            registry.track_pipeline(
-                &context.session_id,
-                tokio::spawn(async move {
-                    supervise_background(spawn, kill_signal, shared_task_output(0, 0), grace).await;
-                }),
-            );
+            registry.spawn_pipeline(&context.session_id, async move {
+                supervise_background(spawn, kill_signal, shared_task_output(0, 0), grace).await;
+            });
             return Err(ToolError::Runtime {
                 message: format!("cannot start registered background shell: {error}"),
             });
@@ -779,22 +1078,20 @@ impl TaskFacade {
             let (kill, kill_signal) = task_kill_channel();
             kill.kill();
             let grace = self.kill_grace;
-            registry.track_pipeline(
-                &context.session_id,
-                tokio::spawn(async move {
-                    supervise_background(spawn, kill_signal, shared_task_output(0, 0), grace).await;
-                }),
-            );
+            registry.spawn_pipeline(&context.session_id, async move {
+                supervise_background(spawn, kill_signal, shared_task_output(0, 0), grace).await;
+            });
             let _ = shell.exited(None);
             return Err(runtime_tool_error(error));
         }
         let (kill, kill_signal) = task_kill_channel();
         let output = shared_task_output(TASK_OUTPUT_RETAIN_BYTES, TASK_TAIL_BYTES);
-        registry.insert(
+        registry.insert_at_generation(
             &context.session_id,
             TaskEntry {
                 task: task.clone(),
                 name: name.clone(),
+                command: command.clone(),
                 pid,
                 started_at_ms,
                 state: TaskLiveState::Running,
@@ -805,13 +1102,14 @@ impl TaskFacade {
                 kill: Some(kill.clone()),
                 terminal_fact: None,
             },
+            generation,
         );
         let facade = self.clone();
         let session_id = context.session_id.clone();
         let pipeline_task = task.clone();
         let output_for_shell = Arc::clone(&output);
         let supervision = supervise_background(spawn, kill_signal, output, self.kill_grace);
-        let pipeline = tokio::spawn(async move {
+        registry.spawn_pipeline(&context.session_id, async move {
             tokio::pin!(supervision);
             let mut close = shell.close_receiver();
             let mut close_open = true;
@@ -834,7 +1132,6 @@ impl TaskFacade {
                 .complete_task(&session_id, &pipeline_task, status)
                 .await;
         });
-        registry.track_pipeline(&context.session_id, pipeline);
         Ok(BoundedResult {
             preview: json!({
                 "task_id": task,
@@ -856,15 +1153,25 @@ impl TaskFacade {
         })
     }
 
-    /// Terminal half of the pipeline: bound the output into a CAS artifact,
-    /// deliver the completion (steer when a run is active, otherwise the
-    /// fact carries the next-turn prompt notice), journal the completed
-    /// fact, and settle the registry projection.
+    /// Terminal half of the pipeline: bound output into a CAS artifact,
+    /// atomically journal completion evidence and its optional steer, settle
+    /// the registry projection, then wake the active run after commit.
     async fn complete_task(
         &self,
         session_id: &SessionId,
         task: &TaskId,
         status: BackgroundExitStatus,
+    ) {
+        self.complete_task_with_process_signal(session_id, task, status, None)
+            .await;
+    }
+
+    async fn complete_task_with_process_signal(
+        &self,
+        session_id: &SessionId,
+        task: &TaskId,
+        status: BackgroundExitStatus,
+        process_signal: Option<haider_protocol::graph::ProcessSignalRecorded>,
     ) {
         let registry = self.hub.task_registry();
         let Some(mut entry) = registry.get(session_id, task) else {
@@ -902,28 +1209,37 @@ impl TaskFacade {
             tracing::warn!(%session_id, task = %task, "running task lost its live output buffer");
             return;
         };
-        let (output_bytes, output_sha256, truncated, tail, retained) = {
+        let (output_bytes, output_lines, output_sha256, truncated, tail, retained) = {
             let buffer = lock_task_output(output);
             (
                 buffer.total_bytes(),
+                buffer.source_lines(),
                 buffer.output_sha256(),
                 buffer.truncated(),
                 buffer.tail_lossy(),
                 buffer.retained().to_vec(),
             )
         };
-        // The completion event ARRIVES with its digest: the SAME reduced
-        // inline view a foreground process_exec result would show for the
-        // secret-redacted retained bytes (single reduction path), so the
+        // The completion event ARRIVES with its digest: the shared foreground
+        // adapter selects secret-redacted output under the notice budget
+        // (single reduction path), so the
         // model can decide without a wake-up read. A digest displays the
         // complete output only when nothing was dropped beyond the
         // retention cap either.
         let failed = !matches!(state, TaskTerminalState::Completed { .. });
         let (output_digest, output_digest_complete) =
-            haider_tools::task_completion_digest(&retained, failed)
-                .map_or((None, false), |(digest, complete)| {
-                    (Some(digest), complete && !truncated)
-                });
+            haider_tools::task_completion_digest_with_source(
+                &entry.command,
+                &retained,
+                failed,
+                Some((
+                    usize::try_from(output_bytes).unwrap_or(usize::MAX),
+                    output_lines,
+                )),
+            )
+            .map_or((None, false), |(digest, complete)| {
+                (Some(digest), complete && !truncated)
+            });
         let (artifact, full_output_unavailable) = if retained.is_empty() {
             (None, false)
         } else {
@@ -964,63 +1280,87 @@ impl TaskFacade {
         }
         let notice =
             haider_core::task_event_notice(&TaskEventPayload::TaskCompleted(completed.clone()));
-        let mut completion_consumer = None;
-        let delivery = match self.active_run(session_id).await {
-            Ok(Some((active_run, active_branch))) => {
-                completion_consumer = Some(haider_protocol::task::TaskCompletionConsumer {
-                    run_id: active_run.clone(),
-                    branch_id: active_branch.clone(),
-                });
-                match self
-                    .steer_completion(session_id, &active_run, active_branch, &entry, &notice)
-                    .await
-                {
-                    Ok(true) => TaskCompletionDelivery::DeliveredSteer,
-                    Ok(false) => TaskCompletionDelivery::DeliveredQueued,
+        let steer = match self.active_run(session_id).await {
+            Ok(Some((run, branch))) => {
+                match self.completion_steer_command(session_id, &run, branch, &entry, &notice) {
+                    Ok(command) => Some(command),
                     Err(error) => {
-                        tracing::warn!(%session_id, task = %task, ?error, "task completion steer fell back to queued delivery");
-                        TaskCompletionDelivery::DeliveredQueued
+                        tracing::warn!(%session_id, task = %task, ?error, "task completion steer could not be encoded; delivering queued");
+                        None
                     }
                 }
             }
-            Ok(None) => TaskCompletionDelivery::DeliveredQueued,
+            Ok(None) => None,
             Err(error) => {
-                tracing::warn!(%session_id, task = %task, ?error, "active-run scan failed; task completion delivers queued");
-                TaskCompletionDelivery::DeliveredQueued
+                tracing::warn!(%session_id, task = %task, ?error, "active-run scan failed; delivering queued");
+                None
             }
         };
-        completed.delivery = delivery;
-        completed.completion_consumer = if delivery == TaskCompletionDelivery::DeliveredSteer {
-            completion_consumer
-        } else {
-            None
+        let payload = match completed.to_payload_value() {
+            Ok(payload) => payload,
+            Err(error) => {
+                completed.state = TaskTerminalState::Failed {
+                    reason: "process exited, but completion evidence could not be encoded".into(),
+                };
+                tracing::warn!(%session_id, task = %task, ?error, "task completion fact was not encodable");
+                registry.set_terminal(session_id, task, completed.state.clone(), completed);
+                return;
+            }
         };
-        // Exactly ONE prompt copy: the durable steer user message owns it on
-        // the steer path, the fact owns it on the queued path.
-        let prompt = match delivery {
-            TaskCompletionDelivery::DeliveredSteer => PromptRender::Omit,
-            TaskCompletionDelivery::DeliveredQueued => PromptRender::Verbatim,
-        };
-        match completed.to_payload_value() {
-            Ok(payload) => {
-                let mut envelopes = [self.task_fact_envelope(
-                    session_id,
-                    &entry.run_id,
-                    entry.branch_id.as_ref(),
-                    entry.agent_id.as_ref(),
-                    &format!("task-completed-{}", task.as_str()),
-                    payload,
-                    prompt,
-                )];
-                if let Err(error) = self.hub.append(&mut envelopes).await {
-                    tracing::warn!(%session_id, task = %task, ?error, "task completion fact was not journaled");
+        let envelope = self.task_fact_envelope(
+            session_id,
+            &entry.run_id,
+            entry.branch_id.as_ref(),
+            entry.agent_id.as_ref(),
+            &format!("task-completed-{}", task.as_str()),
+            payload,
+            PromptRender::Verbatim,
+        );
+        let process = process_signal.map(|signal| haider_core::ProcessSignalCommand {
+            session_id: session_id.clone(),
+            worker_generation: self.hub.worker_generation(),
+            branch_id: entry.branch_id.clone(),
+            signal,
+            stamp_workspace_revision: true,
+            device_id: self.hub.device_id(),
+        });
+        let had_steer = steer.is_some();
+        let mut committed = self
+            .hub
+            .record_task_completion(envelope.clone(), process.clone(), steer)
+            .await;
+        if committed.is_err() && had_steer {
+            // Acceptance and completion rolled back together. Retry only the
+            // queued completion; never expose a notice without its evidence.
+            tracing::warn!(%session_id, task = %task, error = ?committed.as_ref().err(), "task completion steer transaction failed; retrying queued");
+            committed = self
+                .hub
+                .record_task_completion(envelope, process, None)
+                .await;
+        }
+        match committed {
+            Ok(commit) => {
+                let completed = commit.completion;
+                registry.set_terminal(session_id, task, completed.state.clone(), completed);
+                if let Some(wake) = commit.wake
+                    && let Err(error) = self
+                        .hub
+                        .wake_task_completion(session_id, wake, notice)
+                        .await
+                {
+                    // The committed steer owns the single prompt copy even
+                    // when the best-effort live wake fails (the S1 law).
+                    tracing::warn!(%session_id, task = %task, ?error, "durable task-completion steer wake was not delivered");
                 }
             }
             Err(error) => {
-                tracing::warn!(%session_id, task = %task, ?error, "task completion fact was not encodable");
+                completed.state = TaskTerminalState::Failed {
+                    reason: "process exited, but completion evidence could not be journaled".into(),
+                };
+                tracing::warn!(%session_id, task = %task, ?error, "task completion fact was not journaled");
+                registry.set_terminal(session_id, task, completed.state.clone(), completed);
             }
         }
-        registry.set_terminal(session_id, task, state, completed);
     }
 
     /// Bounded tail/cursor read (LT5): no broker — reading output is not an
@@ -1040,7 +1380,11 @@ impl TaskFacade {
             .await
             .map_err(runtime_tool_error)?;
         let task = TaskId::new(task_id);
-        let Some(entry) = self.hub.task_registry().get(session_id, &task) else {
+        let Some(entry) = self
+            .task_entry(session_id, &task)
+            .await
+            .map_err(runtime_tool_error)?
+        else {
             return Ok(unknown_task_result(task_id));
         };
         let terminal_fact = entry.terminal_fact.clone();
@@ -1200,7 +1544,11 @@ impl TaskFacade {
             .await
             .map_err(runtime_tool_error)?;
         let task = TaskId::new(task_id);
-        let Some(entry) = self.hub.task_registry().get(session_id, &task) else {
+        let Some(entry) = self
+            .task_entry(session_id, &task)
+            .await
+            .map_err(runtime_tool_error)?
+        else {
             return Ok(unknown_task_result(task_id));
         };
         if let TaskLiveState::Terminal(state) = &entry.state {
@@ -1293,40 +1641,7 @@ impl TaskFacade {
         &self,
         session_id: &SessionId,
     ) -> Result<Option<(RunId, Option<BranchId>)>, HaiderError> {
-        let mut cursor = 0;
-        let mut states = HashMap::<RunId, (RunState, Option<BranchId>, u64)>::new();
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Tasks,
-                    session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                break;
-            }
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            for envelope in page {
-                let Some(run_id) = envelope.run_id.clone() else {
-                    continue;
-                };
-                if let Ok(haider_protocol::EventPayload::RunState(state)) =
-                    envelope.payload.decode_event()
-                {
-                    states.insert(run_id, (state, envelope.branch_id, envelope.seq));
-                }
-            }
-        }
-        Ok(states
-            .into_iter()
-            .filter(|(_, (state, _, _))| {
-                !state.is_terminal() && *state != RunState::Cancelling && *state != RunState::Queued
-            })
-            .max_by_key(|(_, (_, _, seq))| *seq)
-            .map(|(run_id, (_, branch_id, _))| (run_id, branch_id)))
+        self.hub.task_active_run(session_id).await
     }
 
     /// Delivers a durable typed subsystem notification to an active run
@@ -1404,18 +1719,16 @@ impl TaskFacade {
         Ok(true)
     }
 
-    /// Durable STEER into the active run + best-effort live wake — exactly
-    /// the S1 delivered_steer seam. A disposition race (the run ended
-    /// between the scan and the accept) cancels the stray admission and
-    /// falls back to queued delivery.
-    async fn steer_completion(
+    /// Prepare receipt coordinates; the store admits this only in the
+    /// same transaction as the evidence it announces.
+    fn completion_steer_command(
         &self,
         session_id: &SessionId,
         run_id: &RunId,
         branch_id: Option<BranchId>,
         entry: &TaskEntry,
         notice: &str,
-    ) -> Result<bool, HaiderError> {
+    ) -> Result<TurnAcceptCommand, HaiderError> {
         let identity = format!("{}-{}", entry.task.as_str(), run_id.as_str());
         let request_json = serde_json::to_string(&json!({
             "session_id": session_id,
@@ -1425,106 +1738,100 @@ impl TaskFacade {
             "mode": DeliveryMode::Steer,
         }))
         .map_err(internal_serialization)?;
-        let accepted = self
-            .hub
-            .accept_internal_turn(TurnAcceptCommand {
-                command_id: format!("task-steer-{identity}"),
-                request_digest: crate::delegation::digest_bytes(request_json.as_bytes()),
-                request_json,
-                session_id: session_id.clone(),
-                worker_generation: self.hub.worker_generation(),
-                branch_id,
-                run_id: run_id.clone(),
-                agent_id: entry.agent_id.clone(),
-                text: notice.to_owned(),
-                attachments: Vec::new(),
-                mode: DeliveryMode::Steer,
-                queued_event_id: EventId::new(format!("task-steer-queued-{identity}")),
-                user_event_id: EventId::new(format!("task-steer-user-{identity}")),
-                active_event_id: EventId::new(format!("task-steer-active-{identity}")),
-                device_id: self.hub.device_id(),
-            })
-            .await?;
-        if accepted.disposition != TurnAdmissionDisposition::SteerPending {
-            // The run went terminal in the race window and the admission
-            // became a fresh queued turn: cancel it — a task completion must
-            // never START provider work on its own.
-            let request_json = serde_json::to_string(&json!({
-                "session_id": session_id,
-                "run_id": accepted.run_id,
-                "reason": "task-steer-race",
-            }))
-            .map_err(internal_serialization)?;
-            let cancel = TurnCancelCommand {
-                command_id: format!("task-steer-race-cancel-{identity}"),
-                request_digest: crate::delegation::digest_bytes(request_json.as_bytes()),
-                request_json,
-                session_id: session_id.clone(),
-                worker_generation: self.hub.worker_generation(),
-                run_id: accepted.run_id.clone(),
-                cancelling_event_id: EventId::new(format!("task-steer-race-cancelling-{identity}")),
-                device_id: self.hub.device_id(),
-            };
-            if let Err(error) = self.hub.cancel_internal_turn(cancel).await {
-                tracing::warn!(%session_id, ?error, "stray task-steer admission was not cancelled");
-            }
-            return Ok(false);
-        }
-        // The durable steer IS the delivery (the S1 law): a restarted turn
-        // recompiles its prompt with this committed steer message, so a
-        // failed live wake never demotes the delivery to queued — that
-        // would journal a SECOND prompt copy through the Verbatim fact.
-        if let Err(error) = self
-            .hub
-            .submit_internal_nudge(accepted, notice.to_owned())
-            .await
-        {
-            tracing::warn!(%session_id, ?error, "durable task-completion steer wake was not delivered");
-        }
-        Ok(true)
+        Ok(TurnAcceptCommand {
+            command_id: format!("task-steer-{identity}"),
+            request_digest: crate::delegation::digest_bytes(request_json.as_bytes()),
+            request_json,
+            session_id: session_id.clone(),
+            worker_generation: self.hub.worker_generation(),
+            branch_id,
+            run_id: run_id.clone(),
+            agent_id: entry.agent_id.clone(),
+            text: notice.to_owned(),
+            attachments: Vec::new(),
+            mode: DeliveryMode::Steer,
+            queued_event_id: EventId::new(format!("task-steer-queued-{identity}")),
+            user_event_id: EventId::new(format!("task-steer-user-{identity}")),
+            active_event_id: EventId::new(format!("task-steer-active-{identity}")),
+            device_id: self.hub.device_id(),
+        })
     }
 
     async fn scan_session_tasks(&self, session_id: &SessionId) -> Result<TaskScan, HaiderError> {
-        let mut cursor = 0;
         let mut scan = TaskScan::default();
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Tasks,
-                    session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                return Ok(scan);
-            }
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            for envelope in page {
-                let Some(event) = TaskEventPayload::from_payload_value(&envelope.payload) else {
-                    continue;
-                };
-                match event {
-                    TaskEventPayload::TaskStarted(fact) => {
-                        scan.started.insert(
-                            fact.task.clone(),
-                            ScannedStart {
-                                fact,
-                                run_id: envelope
-                                    .run_id
-                                    .unwrap_or_else(|| RunId::new("task-unknown-run")),
-                                branch_id: envelope.branch_id,
-                                agent_id: envelope.agent_id,
-                            },
-                        );
-                    }
-                    TaskEventPayload::TaskCompleted(fact) => {
-                        scan.completed.insert(fact.task.clone(), fact);
-                    }
-                }
+        for envelope in self.hub.task_adoption_facts(session_id).await? {
+            if let Some(TaskEventPayload::TaskStarted(fact)) =
+                TaskEventPayload::from_payload_value(&envelope.payload)
+            {
+                scan.started.insert(
+                    fact.task.clone(),
+                    ScannedStart {
+                        fact,
+                        run_id: envelope
+                            .run_id
+                            .unwrap_or_else(|| RunId::new("task-unknown-run")),
+                        branch_id: envelope.branch_id,
+                        agent_id: envelope.agent_id,
+                    },
+                );
             }
         }
+        Ok(scan)
+    }
+
+    /// Historical output is read only for the requested task. Startup and
+    /// live observation need no completed-task materialization.
+    async fn task_entry(
+        &self,
+        session_id: &SessionId,
+        task: &TaskId,
+    ) -> Result<Option<TaskEntry>, HaiderError> {
+        let registry = self.hub.task_registry();
+        if let Some(entry) = registry.get(session_id, task) {
+            return Ok(Some(entry));
+        }
+        let mut started = None;
+        let mut completed = None;
+        for envelope in self.hub.task_terminal_facts(session_id, task).await? {
+            match TaskEventPayload::from_payload_value(&envelope.payload) {
+                Some(TaskEventPayload::TaskStarted(fact)) => {
+                    started = Some(ScannedStart {
+                        fact,
+                        run_id: envelope
+                            .run_id
+                            .unwrap_or_else(|| RunId::new("task-unknown-run")),
+                        branch_id: envelope.branch_id,
+                        agent_id: envelope.agent_id,
+                    });
+                }
+                Some(TaskEventPayload::TaskCompleted(fact)) => completed = Some(fact),
+                None => {}
+            }
+        }
+        let (Some(started), Some(completed)) = (started, completed) else {
+            return Ok(None);
+        };
+        registry.insert_if_absent(
+            session_id,
+            TaskEntry {
+                task: task.clone(),
+                name: completed.name.clone(),
+                command: started.fact.command,
+                pid: started.fact.pid,
+                started_at_ms: started.fact.started_at_ms,
+                state: TaskLiveState::Terminal(completed.state.clone()),
+                run_id: started.run_id,
+                branch_id: started.branch_id,
+                agent_id: started.agent_id,
+                output: completed
+                    .artifact
+                    .is_none()
+                    .then(|| shared_task_output(0, 0)),
+                kill: None,
+                terminal_fact: Some(completed),
+            },
+        );
+        Ok(registry.get(session_id, task))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1586,7 +1893,6 @@ pub(crate) fn test_task_fact_envelope(
 #[derive(Default)]
 struct TaskScan {
     started: HashMap<TaskId, ScannedStart>,
-    completed: HashMap<TaskId, TaskCompleted>,
 }
 
 struct ScannedStart {
@@ -1650,16 +1956,10 @@ impl SessionHub {
         }
     }
 
-    /// Daemon-shutdown fence (LT7): every running task's pgid dies with the
-    /// daemon. Kills are requested through the supervised ladders and given
-    /// a bounded settle so completion facts can still journal before the
-    /// hub drains.
-    pub(crate) async fn shutdown_background_tasks(&self) {
+    /// Signal the admitted background cohort without awaiting completion.
+    fn request_background_task_stop(&self) -> Vec<SessionId> {
         let registry = self.task_registry();
-        let sessions = registry.sessions_with_running();
-        if sessions.is_empty() {
-            return;
-        }
+        let sessions = registry.stop_current_generation();
         for session_id in &sessions {
             for entry in registry.running_entries(session_id) {
                 if let Some(kill) = entry.kill.as_ref() {
@@ -1667,17 +1967,31 @@ impl SessionHub {
                 }
             }
         }
+        sessions
+    }
+
+    /// Daemon-shutdown fence (LT7): every running task's pgid dies with the
+    /// daemon. Kills are requested through the supervised ladders and given
+    /// a bounded settle so completion facts can still journal before the
+    /// hub drains. Return that same deadline for the full completion drain.
+    pub(crate) async fn shutdown_background_tasks(&self) -> tokio::time::Instant {
         let deadline = tokio::time::Instant::now() + BACKGROUND_KILL_GRACE + KILL_SETTLE_MARGIN;
+        let registry = self.task_registry();
+        let sessions = self.request_background_task_stop();
+        if sessions.is_empty() {
+            return deadline;
+        }
         while tokio::time::Instant::now() < deadline {
             if sessions
                 .iter()
-                .all(|session_id| registry.running_count(session_id) == 0)
+                .all(|session_id| !registry.has_session_owned_work(session_id))
             {
-                return;
+                return deadline;
             }
             tokio::time::sleep(KILL_SETTLE_POLL).await;
         }
         tracing::warn!("background tasks did not settle before shutdown; next start reaps orphans");
+        deadline
     }
 }
 
@@ -1766,6 +2080,23 @@ fn internal_serialization(error: serde_json::Error) -> HaiderError {
         false,
     )
 }
+
+#[path = "tasks_autobackground.rs"]
+mod autobackground;
+pub(crate) use autobackground::{
+    ForegroundTransfer, SCRIPT_PROCESS, TaskCapture, foreground_bounds, foreground_wait,
+};
+
+#[cfg(test)]
+pub(crate) use autobackground::FOREGROUND_WAIT;
+#[cfg(all(test, unix))]
+pub(crate) use autobackground::{
+    TEST_OBSERVATION, TEST_TRANSFER_PAUSE, TransferPause, TransferPausePoint,
+};
+
+#[cfg(test)]
+#[path = "tasks_capture_tests.rs"]
+mod capture_tests;
 
 #[cfg(test)]
 #[path = "tasks_eviction_tests.rs"]
