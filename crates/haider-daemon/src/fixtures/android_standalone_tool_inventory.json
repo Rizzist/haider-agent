@@ -411,7 +411,7 @@
       "name": "fs_path"
     },
     {
-      "description": "foreground Android system shell, Ask by default; app-UID authority, not workspace confinement; 60 s / 1 MiB; process-group cleanup on exit/cancel, escaped descendants and abrupt death are residual risks",
+      "description": "foreground Android system shell, Ask by default; app-UID authority, not workspace confinement; 600 s interim wall (timeout_ms overrides) / 1 MiB; process-group cleanup on exit/cancel, escaped descendants and abrupt death are residual risks",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -420,6 +420,12 @@
           },
           "cwd": {
             "type": "string"
+          },
+          "timeout_ms": {
+            "description": "Opt-in hard wall in milliseconds; terminates the process group at the deadline",
+            "maximum": 86400000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -1524,7 +1530,7 @@
       {
         "default": "ask",
         "manifest": {
-          "description": "Run a foreground command with the Android system shell under ProcessExec policy (Ask by default). Executes as the app UID: cwd is workspace-contained, filesystem/network access is NOT workspace-confined. 60 s / 1 MiB limits; normal exit and cancellation sweep the process group; escaped descendants and abrupt daemon death remain containment risks. No remote or background mode.",
+          "description": "Run a foreground command with the Android system shell under ProcessExec policy (Ask by default). Executes as the app UID: cwd is workspace-contained, filesystem/network access is NOT workspace-confined. 600 s interim wall (timeout_ms overrides) / 1 MiB limits; normal exit and cancellation sweep the process group; escaped descendants and abrupt daemon death remain containment risks. No remote or background mode.",
           "dispatch": "await",
           "effects": [
             {
@@ -1539,6 +1545,12 @@
               },
               "cwd": {
                 "type": "string"
+              },
+              "timeout_ms": {
+                "description": "Opt-in hard wall in milliseconds; terminates the process group at the deadline",
+                "maximum": 86400000,
+                "minimum": 1,
+                "type": "integer"
               }
             },
             "required": [
@@ -2810,7 +2822,7 @@
       {
         "default": "ask",
         "manifest": {
-          "description": "Run a foreground command with the Android system shell under ProcessExec policy (Ask by default). Executes as the app UID: cwd is workspace-contained, filesystem/network access is NOT workspace-confined. 60 s / 1 MiB limits; normal exit and cancellation sweep the process group; escaped descendants and abrupt daemon death remain containment risks. No remote or background mode.",
+          "description": "Run a foreground command with the Android system shell under ProcessExec policy (Ask by default). Executes as the app UID: cwd is workspace-contained, filesystem/network access is NOT workspace-confined. 600 s interim wall (timeout_ms overrides) / 1 MiB limits; normal exit and cancellation sweep the process group; escaped descendants and abrupt daemon death remain containment risks. No remote or background mode.",
           "dispatch": "await",
           "effects": [
             {
@@ -2825,6 +2837,12 @@
               },
               "cwd": {
                 "type": "string"
+              },
+              "timeout_ms": {
+                "description": "Opt-in hard wall in milliseconds; terminates the process group at the deadline",
+                "maximum": 86400000,
+                "minimum": 1,
+                "type": "integer"
               }
             },
             "required": [

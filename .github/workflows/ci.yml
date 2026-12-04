@@ -57,7 +57,7 @@ jobs:
       - name: Android release attachment policy regression tests
         run: python3 -m unittest scripts/tests/test_android_release_asset.py
       - name: pipeline reuse, artifact integrity and shard regression tests
-        run: python3 -m unittest scripts/tests/test_find_evidence.py scripts/tests/test_macos_build_artifact.py scripts/tests/test_ci_test_shards.py
+        run: python3 -m unittest scripts/tests/test_find_evidence.py scripts/tests/test_macos_build_artifact.py scripts/tests/test_ci_test_shards.py scripts/tests/test_fake_oauth_server.py
       - name: self-test
         env:
           # The CLI dispatches its offline actor self-test to the daemon and
@@ -86,6 +86,9 @@ jobs:
       # cap and Cargo --no-fail-fast so every test binary gets a turn.
       - name: test (per-crate, collect all failures)
         run: bash scripts/ci-test.sh
+      - name: heavy output proofs
+        timeout-minutes: 40
+        run: bash scripts/test-output-heavy.sh
       - name: upload failing test logs
         if: failure()
         uses: actions/upload-artifact@v4

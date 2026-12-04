@@ -1,0 +1,12 @@
+    Checking r9-output-class v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r9/class-crate)
+error: equality checks against true are unnecessary
+  --> src/lib.rs:30:40
+   |
+30 | pub fn lint_item()->bool { let x=true; x==true }
+   |                                        ^^^^^^^ help: try: `x`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#bool_comparison
+   = note: `-D clippy::bool-comparison` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::bool_comparison)]`
+
+error: could not compile `r9-output-class` (lib) due to 1 previous error

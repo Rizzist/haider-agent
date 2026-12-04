@@ -1,0 +1,101 @@
+[
+  {
+    "name": "compiler-framing-control",
+    "command": "printf '%s\\n' 'cargo test' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "control",
+    "rc": 101,
+    "sha256": "7e65f5e887db3b2f3dd6eb58bba1dbe6fa003cd5bdd77a0d50b9293f3564f49a",
+    "seconds": 0.5680160522460938
+  },
+  {
+    "name": "find-sudo",
+    "command": "find ./sudo -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "a107d92ba3ab822cde3996d56c6e31767804369dacc53c6247c3834c174c930e",
+    "seconds": 0.7562820911407471
+  },
+  {
+    "name": "find-timeout",
+    "command": "find ./timeout -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "afa154944105e0435ac66569271a3687b9ac3e5192cf2294c266c800e6a2929f",
+    "seconds": 0.06282973289489746
+  },
+  {
+    "name": "find-gtimeout",
+    "command": "find ./gtimeout -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "3d452e6535f18ebfb7102741edb75c843c058795203d30b21263beeaded0f01a",
+    "seconds": 0.060266971588134766
+  },
+  {
+    "name": "xargs-timeout",
+    "command": "printf 'x\\n' | xargs -I timeout cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "3d452e6535f18ebfb7102741edb75c843c058795203d30b21263beeaded0f01a",
+    "seconds": 0.0880122184753418
+  },
+  {
+    "name": "xargs-gtimeout",
+    "command": "printf 'x\\n' | xargs -I gtimeout cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "3d452e6535f18ebfb7102741edb75c843c058795203d30b21263beeaded0f01a",
+    "seconds": 0.07378482818603516
+  },
+  {
+    "name": "script-timeout",
+    "command": "script -q timeout cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "b4c24eaef50f99295c4029ebd20ea885ab49f93861c563bab0ce0c46906e7d03",
+    "seconds": 0.08183097839355469
+  },
+  {
+    "name": "script-gtimeout",
+    "command": "script -q gtimeout cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "b4c24eaef50f99295c4029ebd20ea885ab49f93861c563bab0ce0c46906e7d03",
+    "seconds": 0.07112884521484375
+  },
+  {
+    "name": "ordinary-direct",
+    "command": "cargo test --offline --lib",
+    "expected": "Test",
+    "group": "control",
+    "rc": 101,
+    "sha256": "e0876488b397ec84c82381be00e0047495c52393a2ed59272a83d45916d88892",
+    "seconds": 0.41566991806030273
+  },
+  {
+    "name": "ordinary-find-cargo",
+    "command": "find ./cargo -prune -exec cargo test --offline --lib \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "c8b0320276054f0360ec985bab865273a630bce9e866720c39d2381ea620115b",
+    "seconds": 0.0744478702545166
+  },
+  {
+    "name": "ordinary-script-cargo",
+    "command": "script -q cargo cargo test --offline --lib",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 101,
+    "sha256": "9abbe1ef184ad36477bfa173cdbbaf24ca9a6b336fb130652b183468f39eafc1",
+    "seconds": 0.06858110427856445
+  }
+]

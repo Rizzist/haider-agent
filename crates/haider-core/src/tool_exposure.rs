@@ -1,7 +1,118 @@
 //! Session tool discovery changes presentation, never the authorized catalog.
 
 use super::*;
+use std::any::Any;
 use std::collections::BTreeSet;
+
+/// Opaque immutable admission state owned by the catalog implementation.
+/// The core retains it alongside the matching definitions, never edits it.
+pub trait ToolCatalogSnapshot: Any + Send + Sync + std::fmt::Debug {
+    fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
+}
+
+/// Nested tool schemas and admission share the authorized, exposed names.
+/// Projection is pure so fallback preparation cannot publish active admission.
+pub trait ToolCatalogProjection: Send + Sync + std::fmt::Debug {
+    fn project(
+        &self,
+        authorized: &[ToolDefinition],
+        exposed: &[ToolDefinition],
+    ) -> Arc<[ToolDefinition]>;
+
+    fn activate(&self, exposed: &[ToolDefinition]);
+
+    /// Install already-prepared admission state without constructing a catalog.
+    fn install(&self, snapshot: &Arc<dyn ToolCatalogSnapshot>, authorized: Arc<[ToolDefinition]>);
+}
+
+/// One immutable starting presentation of a scoped tool pack. The full
+/// authorization snapshots remain available for discovery and provider changes.
+#[derive(Debug, Clone)]
+pub struct PreparedToolCatalog {
+    exposure: Option<ToolExposure>,
+    current: Arc<[ToolDefinition]>,
+    digest: String,
+    fallback: Option<(Arc<[ToolDefinition]>, String)>,
+    snapshot: Arc<dyn ToolCatalogSnapshot>,
+}
+
+impl PreparedToolCatalog {
+    /// Packs already contain the scoped nested schemas. Select the starting
+    /// presentation directly; neither full-catalog activation nor reprojection
+    /// is needed before enabling discovery.
+    pub fn new(
+        packs: &SharedToolPacks,
+        discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+        snapshot: Arc<dyn ToolCatalogSnapshot>,
+    ) -> Self {
+        let exposure = discovery.map(|(profile, promoted)| ToolExposure {
+            profile,
+            promoted: promoted.into_iter().collect(),
+            current: Arc::clone(&packs.current),
+            fallback: packs.fallback.as_ref().map(|(tools, _)| Arc::clone(tools)),
+        });
+        let current = exposure.as_ref().map_or_else(
+            || Arc::clone(&packs.current),
+            |exposure| exposure.select(&packs.current),
+        );
+        let digest = exposure.as_ref().map_or_else(
+            || packs.current_digest.clone(),
+            |_| canonical_tool_definitions_digest(&current),
+        );
+        let fallback = packs.fallback.as_ref().map(|(tools, digest)| {
+            exposure.as_ref().map_or_else(
+                || (Arc::clone(tools), digest.clone()),
+                |exposure| {
+                    let tools = exposure.select(tools);
+                    let digest = canonical_tool_definitions_digest(&tools);
+                    (tools, digest)
+                },
+            )
+        });
+        Self {
+            exposure,
+            current,
+            digest,
+            fallback,
+            snapshot,
+        }
+    }
+}
+
+impl HarnessConfig {
+    /// Install cached definitions, discovery ceiling, digest, compactor view and
+    /// admission snapshot together. Cache-hit turn setup only clones handles.
+    pub fn install_prepared_tool_catalog(
+        &mut self,
+        packs: SharedToolPacks,
+        state: &ProviderDerivedRequestState,
+        catalog: &PreparedToolCatalog,
+    ) {
+        self.install_shared_tool_packs_unprojected(packs, state);
+        self.tool_exposure = catalog.exposure.clone();
+        self.enforce_advertised_tool_ceiling |= catalog.exposure.is_some();
+        self.shared_tools = Some(Arc::clone(&catalog.current));
+        self.tool_pack_digest = Some(catalog.digest.clone());
+        let (fallback, digest) = catalog.fallback.clone().unzip();
+        self.shared_provider_tool_fallback_tools = fallback;
+        self.provider_tool_fallback_digest = digest;
+        if let Some(projection) = &self.tool_catalog_projection {
+            let authorized = catalog.exposure.as_ref().map_or_else(
+                || Arc::clone(&catalog.current),
+                |exposure| Arc::clone(&exposure.current),
+            );
+            projection.install(&catalog.snapshot, authorized);
+        }
+        if let Some(compactor) = &self.context_compactor
+            && let Some(updated) = compactor.with_tool_definitions(Arc::clone(&catalog.current))
+        {
+            self.context_compactor = Some(updated);
+        }
+        if let Some(boundaries) = &mut self.usage_scope.cache_boundaries {
+            boundaries.tool_pack = catalog.digest.clone();
+        }
+    }
+}
 
 const CODING_TOOLS: &[&str] = &[
     "fs_read",
@@ -21,6 +132,16 @@ const CODING_TOOLS: &[&str] = &[
     "task_outcome",
     "list_tools",
 ];
+const HEADLESS_CODING_TOOLS: &[&str] = &[
+    "fs_read",
+    "fs_glob",
+    "fs_search",
+    "fs_edit",
+    "fs_write",
+    "process_exec",
+    "spawn_subagent",
+    "list_tools",
+];
 /// Initial schema presentation, intersected with the installed authorized
 /// catalog. Profiles do not grant permissions or remove discoverable tools.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -28,6 +149,8 @@ pub enum ToolCapabilityProfile {
     /// General coding, including first-request delegation and task tracking.
     #[default]
     Coding,
+    /// Headless coding keeps delegation; task tracking is one discovery away.
+    HeadlessCoding,
     /// Locate and inspect files; mutations remain available through discovery.
     Inspection,
     /// Filesystem/process workflows without task-tracking or delegation schemas.
@@ -42,6 +165,7 @@ impl ToolCapabilityProfile {
     pub fn from_name(name: &str) -> Option<Self> {
         match name.trim() {
             "coding" => Some(Self::Coding),
+            "headless" => Some(Self::HeadlessCoding),
             "inspection" => Some(Self::Inspection),
             "automation" => Some(Self::Automation),
             "discovery" => Some(Self::Discovery),
@@ -56,6 +180,7 @@ impl ToolCapabilityProfile {
     pub fn initial_tools(self) -> &'static [&'static str] {
         match self {
             Self::Coding => CODING_TOOLS,
+            Self::HeadlessCoding => HEADLESS_CODING_TOOLS,
             Self::Inspection => &["list_tools", "fs_read", "fs_glob", "fs_search"],
             Self::Automation => &[
                 "list_tools",
@@ -133,6 +258,50 @@ pub(super) struct ToolExposure {
     fallback: Option<Arc<[ToolDefinition]>>,
 }
 
+impl ToolExposure {
+    // Filter in catalog order. Discovery order, duplicate calls and set
+    // iteration can never reorder a stable advertised prefix.
+    fn select(&self, full: &[ToolDefinition]) -> Arc<[ToolDefinition]> {
+        // A restricted catalog without discovery must remain reachable.
+        // This also preserves explicit child/lockdown/standalone packs.
+        let can_discover = full.iter().any(|tool| tool.name == "list_tools");
+        let can_discover_tracking = ["todo_write", "task_outcome"]
+            .iter()
+            .all(|name| full.iter().any(|tool| tool.name == *name));
+        full.iter()
+            .filter(|tool| {
+                !can_discover
+                    || self
+                        .profile
+                        .initial_tools()
+                        .contains(&tool.name.as_str())
+                    || self.promoted.contains(&tool.name)
+            })
+            .map(|tool| {
+                if tool.name == "list_tools"
+                    && self.profile == ToolCapabilityProfile::HeadlessCoding
+                    && can_discover_tracking
+                {
+                    let mut definition = tool.clone();
+                    definition.description.push_str(
+                        " For task tracking use filter=\"todo_write,task_outcome\" to enable both in one call.",
+                    );
+                    return definition;
+                }
+                if can_discover
+                    && !self.promoted.contains(&tool.name)
+                    && let Some(default) = default_delegation_definition(tool)
+                {
+                    default
+                } else {
+                    tool.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .into()
+    }
+}
+
 impl HarnessConfig {
     /// Enables the coding surface plus durable/configured discoveries. The
     /// already-installed pack remains the complete authorization ceiling.
@@ -166,6 +335,43 @@ impl HarnessConfig {
             exposure.current = current;
             exposure.fallback = fallback;
             self.rebuild_tool_exposure();
+        } else {
+            self.project_tool_catalog();
+        }
+    }
+
+    fn project_tool_catalog(&mut self) {
+        let Some(projection) = &self.tool_catalog_projection else {
+            return;
+        };
+        let tools = self.shared_tool_definitions();
+        let current = projection.project(&tools, &tools);
+        if let Some(fallback) = self.full_fallback_tool_definitions() {
+            let fallback = projection.project(&fallback, &fallback);
+            self.provider_tool_fallback_digest = Some(canonical_tool_definitions_digest(&fallback));
+            self.provider_tool_fallback_tools.clear();
+            self.shared_provider_tool_fallback_tools = Some(fallback);
+        }
+        self.publish_tool_catalog(current);
+    }
+
+    /// Publish every active view together after authorization and exposure.
+    /// Preparing a fallback or discovery receipt must never call this method.
+    pub(super) fn publish_tool_catalog(&mut self, current: Arc<[ToolDefinition]>) {
+        if let Some(projection) = &self.tool_catalog_projection {
+            projection.activate(&current);
+        }
+        let digest = canonical_tool_definitions_digest(&current);
+        self.tools.clear();
+        self.shared_tools = Some(Arc::clone(&current));
+        self.tool_pack_digest = Some(digest.clone());
+        if let Some(boundaries) = &mut self.usage_scope.cache_boundaries {
+            boundaries.tool_pack = digest;
+        }
+        if let Some(compactor) = &self.context_compactor
+            && let Some(updated) = compactor.with_tool_definitions(current)
+        {
+            self.context_compactor = Some(updated);
         }
     }
 
@@ -199,48 +405,36 @@ impl HarnessConfig {
         let Some(exposure) = &self.tool_exposure else {
             return;
         };
-        // Filter in catalog order. Discovery order, duplicate calls and
-        // set iteration can never reorder a stable advertised prefix.
-        let select = |full: &[ToolDefinition]| -> Arc<[ToolDefinition]> {
-            // A restricted catalog without discovery must remain reachable.
-            // This also preserves explicit child/lockdown/standalone packs.
-            let can_discover = full.iter().any(|tool| tool.name == "list_tools");
-            full.iter()
-                .filter(|tool| {
-                    !can_discover
-                        || exposure
-                            .profile
-                            .initial_tools()
-                            .contains(&tool.name.as_str())
-                        || exposure.promoted.contains(&tool.name)
-                })
-                .map(|tool| {
-                    if can_discover
-                        && !exposure.promoted.contains(&tool.name)
-                        && let Some(default) = default_delegation_definition(tool)
-                    {
-                        default
-                    } else {
-                        tool.clone()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .into()
+        let select = |full: &[ToolDefinition]| exposure.select(full);
+        let project = |full: &[ToolDefinition]| {
+            self.tool_catalog_projection
+                .as_ref()
+                .map(|projection| projection.project(full, &select(full)))
         };
-        let current = select(&exposure.current);
-        let digest = canonical_tool_definitions_digest(&current);
-        self.tools.clear();
-        self.shared_tools = Some(current);
-        self.tool_pack_digest = Some(digest.clone());
+        let projected_current = project(&exposure.current);
+        let projected_fallback = exposure.fallback.as_deref().and_then(project);
+        let current = select(projected_current.as_deref().unwrap_or(&exposure.current));
+        let fallback = projected_fallback
+            .as_deref()
+            .or(exposure.fallback.as_deref())
+            .map(select);
+        // Discovery receipts describe the same nested schemas that the next
+        // request advertises, without losing the full authorization ceiling.
+        if let Some(exposure) = &mut self.tool_exposure {
+            if let Some(projected) = projected_current {
+                exposure.current = projected;
+            }
+            if let Some(projected) = projected_fallback {
+                exposure.fallback = Some(projected);
+            }
+        }
         self.provider_tool_fallback_tools.clear();
-        self.shared_provider_tool_fallback_tools = exposure.fallback.as_deref().map(select);
+        self.shared_provider_tool_fallback_tools = fallback;
         self.provider_tool_fallback_digest = self
             .shared_provider_tool_fallback_tools
             .as_deref()
             .map(canonical_tool_definitions_digest);
-        if let Some(boundaries) = &mut self.usage_scope.cache_boundaries {
-            boundaries.tool_pack = digest;
-        }
+        self.publish_tool_catalog(current);
     }
 
     fn discovered_tool_result(&self, args: serde_json::Value) -> BoundedResult {
@@ -295,18 +489,62 @@ impl HarnessConfig {
             return result;
         };
         let filter = filter.to_ascii_lowercase();
-        let exact = catalog
-            .iter()
-            .any(|tool| tool.name.eq_ignore_ascii_case(&filter));
+        // Each comma-separated term keeps the existing exact-name priority.
+        // Union in catalog order, so repeated names cannot consume row slots
+        // or change the advertised pack's stable order.
+        let filters = filter
+            .split(',')
+            .map(str::trim)
+            .filter(|term| !term.is_empty())
+            .map(|term| {
+                (
+                    term,
+                    catalog
+                        .iter()
+                        .any(|tool| tool.name.eq_ignore_ascii_case(term)),
+                )
+            })
+            .collect::<Vec<_>>();
         let matches = catalog
             .iter()
             .filter(|tool| {
-                if exact {
-                    tool.name.eq_ignore_ascii_case(&filter)
-                } else {
-                    tool.name.to_ascii_lowercase().contains(&filter)
-                        || tool.description.to_ascii_lowercase().contains(&filter)
-                }
+                filters.iter().any(|(term, exact)| {
+                    if *exact {
+                        tool.name.eq_ignore_ascii_case(term)
+                    } else {
+                        tool.name.to_ascii_lowercase().contains(*term)
+                            || tool.description.to_ascii_lowercase().contains(*term)
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        // Describe the catalog this receipt will enable, including a union
+        // that discovers a wrapper and tool_script together. This projection
+        // is pure: admission changes only after the receipt commits below.
+        let prospective = self
+            .tool_catalog_projection
+            .as_ref()
+            .and_then(|projection| {
+                self.tool_exposure.as_ref().map(|exposure| {
+                    let mut future = exposure.clone();
+                    future.promoted.extend(
+                        matches
+                            .iter()
+                            .take(DISCOVERY_ROW_CAP)
+                            .map(|tool| tool.name.clone()),
+                    );
+                    projection.project(catalog, &future.select(catalog))
+                })
+            });
+        let matches = matches
+            .into_iter()
+            .map(|tool| {
+                prospective
+                    .as_ref()
+                    .and_then(|catalog| {
+                        catalog.iter().find(|candidate| candidate.name == tool.name)
+                    })
+                    .unwrap_or(tool)
             })
             .collect::<Vec<_>>();
         let selected = matches
@@ -354,12 +592,6 @@ impl HarnessConfig {
         exposure.promoted.extend(allowed);
         if before != exposure.promoted.len() {
             self.rebuild_tool_exposure();
-            if let Some(compactor) = &self.context_compactor
-                && let Some(updated) =
-                    compactor.with_tool_definitions(self.shared_tool_definitions())
-            {
-                self.context_compactor = Some(updated);
-            }
         }
     }
 }
@@ -380,7 +612,7 @@ impl HarnessActor {
         // Publication cannot precede the durable receipt, including when
         // a store append fails or the daemon restarts at this boundary.
         self.config.promote_committed_tools(&result);
-        let projection = model_tool_result_projection("list_tools", &result);
+        let projection = model_tool_result_projection_for_call("list_tools", &result, &call_id);
         tools.remove(index);
         Ok(Message::tool_result(
             call_id,

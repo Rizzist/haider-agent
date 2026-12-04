@@ -1,0 +1,43 @@
+     Running tests/first.rs
+running 1 test
+test shared ... FAILED
+failures:
+
+---- shared stdout ----
+thread 'shared' panicked at src/first.rs:7:5:
+after printed data
+
+failures:
+    shared
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;
+     Running tests/second.rs
+running 1 test
+test shared ... FAILED
+failures:
+
+---- shared stdout ----
+thread 'shared' panicked at src/second.rs:7:5:
+failures:
+    shared
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;
+     Running tests/printed.rs
+running 1 test
+test invented ... FAILED
+failures:
+
+---- invented stdout ----
+thread 'invented' panicked at printed.rs:99:5:
+printed nested data
+
+failures:
+    invented
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;
+after printed data
+
+failures:
+    shared
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;

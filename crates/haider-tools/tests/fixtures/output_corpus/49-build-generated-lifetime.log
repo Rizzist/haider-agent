@@ -1,0 +1,15 @@
+   Compiling output_lifetime v0.1.0 (/work/haiderharness/state/scratch/output-reducers-gen/lifetime)
+error[E0515]: cannot return reference to local variable `text`
+ --> src/main.rs:3:5
+  |
+3 |     &text
+  |     ^^^^^ returns a reference to data owned by the current function
+
+error: lifetime may not live long enough
+ --> src/main.rs:5:51
+  |
+5 | fn borrowed<'a>(input: &'a str) -> &'static str { input }
+  |             -- lifetime `'a` defined here         ^^^^^ returning this value requires that `'a` must outlive `'static`
+
+For more information about this error, try `rustc --explain E0515`.
+error: could not compile `output_lifetime` (bin "output_lifetime") due to 2 previous errors

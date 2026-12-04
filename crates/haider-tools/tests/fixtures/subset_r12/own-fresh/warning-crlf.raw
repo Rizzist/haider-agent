@@ -1,0 +1,11 @@
+   Compiling r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)
+warning: function `unused` is never used
+ --> src/lib.rs:1:4
+  |
+1 | fn unused(){ }
+  |    ^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `r12_probe` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized] target(s) in 0.20s

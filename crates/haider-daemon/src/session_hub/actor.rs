@@ -468,20 +468,18 @@ pub(super) async fn run_session_actor(
                                 );
                             }
                         }
-                        // Append callers depend on durability, not on
-                        // synchronous client projection. Wake them as soon as
-                        // the complete batch is durable; this actor still
-                        // publishes in-order before accepting another command.
-                        let _ = completed.send(Ok(Arc::clone(&envelopes)));
+                        // Publish durable summary/worker folds before waking
+                        // append callers; attachment fanout follows in order.
                         let fanout_started =
                             trace.as_ref().map(TurnTraceContext::now_us_from_accept);
+                        hooks.observe_committed(&envelopes);
+                        let _ = completed.send(Ok(Arc::clone(&envelopes)));
                         pipe_sidecar.enqueue(&envelopes);
-                        publish_shared(
+                        publish_shared_attachments(
                             &mut attachments,
                             Arc::clone(&envelopes),
                             catch_up_byte_budget,
                             &metrics,
-                            &hooks,
                         );
                         observer.observe(HubObservation::Published {
                             session_id: session_id.clone(),
@@ -527,13 +525,19 @@ pub(super) async fn run_session_actor(
                         inherited_route,
                     )
                     .await;
-                if let Ok(SessionCreateOutcome::Committed { envelope, .. }) = &result {
+                if let Ok(SessionCreateOutcome::Committed { envelope, created }) = &result {
                     head = envelope.seq;
                     authority_epoch = envelope.authority_epoch;
                     observer.observe(HubObservation::Persisted {
                         session_id: session_id.clone(),
                         through_seq: head,
                     });
+                    // Install the creation-time model before applying the first
+                    // fact. Delayed roster readers must not admit a cold fold
+                    // several turns into a newly created session.
+                    hooks
+                        .observe_digests
+                        .admit_new_session(&session_id, &created.metadata.model);
                     publish(
                         &mut attachments,
                         std::slice::from_ref(envelope.as_ref()),
@@ -988,6 +992,34 @@ pub(super) async fn run_session_actor(
                     )
                     | Err(_) => None,
                 };
+                publish_graph_commit(
+                    envelopes,
+                    worker.as_ref(),
+                    &session_id,
+                    &mut head,
+                    &mut authority_epoch,
+                    &mut attachments,
+                    catch_up_byte_budget,
+                    &observer,
+                    &metrics,
+                    &hooks,
+                );
+                let _ = completed.send(result);
+            }
+            ActorCommand::RecordTaskCompletion {
+                completion,
+                process,
+                steer,
+                completed,
+            } => {
+                let result = store
+                    .record_task_completion(completion, process, steer)
+                    .await;
+                let envelopes = result
+                    .as_ref()
+                    .ok()
+                    .filter(|commit| !commit.envelopes.is_empty())
+                    .map(|commit| commit.envelopes.as_slice());
                 publish_graph_commit(
                     envelopes,
                     worker.as_ref(),
@@ -1583,19 +1615,18 @@ pub(super) async fn run_session_actor(
                                 );
                             }
                         }
-                        // Effects may execute once their complete receipt
-                        // batch is durable. Client projection is synchronous
-                        // but is not an authorization or recovery boundary.
-                        let _ = completed.send(Ok(Arc::clone(&envelopes)));
+                        // Publish durable summary/worker folds before waking
+                        // append callers; attachment fanout follows in order.
                         let fanout_started =
                             trace.as_ref().map(TurnTraceContext::now_us_from_accept);
+                        hooks.observe_committed(&envelopes);
+                        let _ = completed.send(Ok(Arc::clone(&envelopes)));
                         pipe_sidecar.enqueue(&envelopes);
-                        publish_shared(
+                        publish_shared_attachments(
                             &mut attachments,
                             Arc::clone(&envelopes),
                             catch_up_byte_budget,
                             &metrics,
-                            &hooks,
                         );
                         observer.observe(HubObservation::Published {
                             session_id: session_id.clone(),
@@ -1870,7 +1901,10 @@ pub(super) async fn run_session_actor(
                         session_id: session_id.clone(),
                         through_seq: head,
                     });
-                    if !matches!(menu.kind, MenuKind::GraphHumanConfirm { .. })
+                    if !matches!(
+                        menu.kind,
+                        MenuKind::GraphHumanConfirm { .. } | MenuKind::DeferredApproval { .. }
+                    )
                         // A delegated menu is durable in the parent so its
                         // user can answer it, but the answer belongs to the
                         // child's parked harness. The delegation collector
@@ -1936,13 +1970,19 @@ pub(super) async fn run_session_actor(
             }
             ActorCommand::AcquireWorkerLease {
                 lease_id,
+                settings_save_live,
                 cancellation_wake,
                 completed,
             } => {
+                if let Some(current) = worker.as_ref() {
+                    current.settings_save_live.store(false, Ordering::Release);
+                }
+                hooks.lockdown_saves.fence(Some(&session_id), None);
                 // Replacement revokes the old token in this serialized step
                 // before the successor can append or register a wake target.
                 worker = Some(RegisteredWorker {
                     lease_id,
+                    settings_save_live,
                     harness: None,
                     cancellation_wake,
                 });
@@ -1995,6 +2035,10 @@ pub(super) async fn run_session_actor(
                     .as_ref()
                     .is_some_and(|current| current.lease_id == lease_id)
                 {
+                    if let Some(current) = worker.as_ref() {
+                        current.settings_save_live.store(false, Ordering::Release);
+                    }
+                    hooks.lockdown_saves.fence(Some(&session_id), None);
                     worker = None;
                 }
                 let _ = completed.send(());
@@ -2476,7 +2520,9 @@ fn payload_preserves_conversation_tree(payload: &serde_json::Value) -> bool {
             | EventPayload::GraphFinalizationDeferred(_)
             | EventPayload::ProcessSignalRecorded(_)
             | EventPayload::MenuOpened(Menu {
-                kind: MenuKind::GraphHumanConfirm { .. } | MenuKind::GraphAbandonConfirm { .. },
+                kind: MenuKind::GraphHumanConfirm { .. }
+                    | MenuKind::GraphAbandonConfirm { .. }
+                    | MenuKind::DeferredApproval { .. },
                 ..
             })
             | EventPayload::MenuAnswered(_)

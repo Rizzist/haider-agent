@@ -258,10 +258,20 @@ async fn run_link(
     // envelope — the one with no later sequence to expose its hole — was
     // pure silence (review W3c3 P1-2).
     let mut lost_baseline = client.lost_events();
+    let mut loss_fence: Option<(u64, usize)> = None;
     watch_roster(&client, &replies).await;
     loop {
         let lost = client.lost_events();
-        if lost > lost_baseline {
+        // Preserve every frame queued before the observed loss. Waiting for
+        // the channel to become empty would let continuous traffic from a
+        // different attachment starve this notification. Freeze both the
+        // loss count and the queue length, then report after that finite FIFO
+        // prefix is forwarded. Later drops get their own prefix and report.
+        if loss_fence.is_none() && lost > lost_baseline {
+            loss_fence = Some((lost, events.len()));
+        }
+        if let Some((lost, 0)) = loss_fence {
+            loss_fence = None;
             let reply = LiveReply::EventsLost {
                 count: lost - lost_baseline,
             };
@@ -319,6 +329,9 @@ async fn run_link(
             }
             frame = events.recv() => match frame {
                 Some(frame) => {
+                    if let Some((_, remaining)) = loss_fence.as_mut() {
+                        *remaining = remaining.saturating_sub(1);
+                    }
                     for reply in map_frame(frame) {
                         if !deliver(
                             reply,
@@ -346,6 +359,7 @@ async fn run_link(
         // never be published as a live attachment. Replacing the channel
         // orphans the tasks still waiting on the old one.
         held.clear();
+        loss_fence = None;
         outstanding_attaches = 0;
         // The disconnect reattach replays everything from applied cursors;
         // deferred loss is subsumed by it.
@@ -571,6 +585,7 @@ async fn issue(
                 | LiveCommand::CheckpointRollbackTurn { .. }
                 | LiveCommand::ProviderSetTrust { .. }
                 | LiveCommand::WorkspaceSet { .. }
+                | LiveCommand::UsageResetApply { .. }
                 // escretract: a retract MUST be answered. Falling through to
                 // the bare `return false` would leave the durable command in
                 // the outbox with nothing to retire it — resent and re-dropped
@@ -691,6 +706,7 @@ async fn issue(
 #[must_use]
 pub fn command_required_features(command: &LiveCommand) -> &'static [&'static str] {
     match command {
+        LiveCommand::UsageResetApply { .. } => &[haider_rpc::FEATURE_USAGE_RESET_APPLY_V1],
         LiveCommand::Create { .. } => &[haider_rpc::FEATURE_MODEL_OUTPUT_LIMITS_V1],
         LiveCommand::LoomAuthorDraft { .. } | LiveCommand::LoomAuthorRevise { .. } => {
             &[haider_rpc::FEATURE_LOOM_AUTHORING_V1]
@@ -808,6 +824,7 @@ pub struct CommandContext {
     /// This request was a `usage.report` read (U2). Same identity pattern
     /// as `hooks_list`: the error reply lands on the usage screen.
     usage_report: bool,
+    usage_reset_session: Option<haider_protocol::ids::SessionId>,
     usage_history: bool,
     usage_today: bool,
     queue_list: bool,
@@ -934,6 +951,10 @@ impl CommandContext {
             },
             hooks_list: matches!(command, LiveCommand::HooksList { .. }),
             usage_report: matches!(command, LiveCommand::UsageReport),
+            usage_reset_session: match command {
+                LiveCommand::UsageResetApply { session, .. } => Some(session.clone()),
+                _ => None,
+            },
             usage_history: matches!(command, LiveCommand::UsageHistoryRange { .. }),
             usage_today: matches!(command, LiveCommand::UsageHistoryDay { .. }),
             queue_list: matches!(command, LiveCommand::QueueList { .. }),
@@ -1491,6 +1512,15 @@ pub fn request_body_for_features(
         LiveCommand::HooksList { cwd } => RequestBody::HooksList { cwd },
         // U2: parameterless read (U1's wire) — CONSUMED, never redefined.
         LiveCommand::UsageReport => RequestBody::UsageReport,
+        LiveCommand::UsageResetApply {
+            command_id,
+            session,
+            account,
+        } => RequestBody::UsageResetApply {
+            command_id,
+            session_id: session,
+            account,
+        },
         // 954: the bounded heatmap read — CONSUMED, never redefined.
         LiveCommand::UsageHistoryRange { through_date, days } => {
             RequestBody::UsageHistoryRange { through_date, days }
@@ -2228,6 +2258,19 @@ pub fn map_response(context: &CommandContext, body: ResponseBody) -> Vec<LiveRep
             revision,
             hooks,
         }],
+        ResponseBody::UsageResetApply { result, .. } => {
+            match (
+                context.command_id.clone(),
+                context.usage_reset_session.clone(),
+            ) {
+                (Some(command_id), Some(session)) => vec![LiveReply::UsageResetApplyResult {
+                    command_id,
+                    session,
+                    result,
+                }],
+                _ => Vec::new(),
+            }
+        }
         ResponseBody::UsageReport { report, .. } => vec![LiveReply::UsageReport {
             report: Box::new(report),
         }],

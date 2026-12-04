@@ -1,0 +1,127 @@
+    Blocking waiting for file lock on package cache
+    Finished `test` profile [unoptimized] target(s) in 0.03s
+     Running runner.rs (target/debug/deps/custom-7fc1503f5b3ed53a)
+error[E0999]: R17_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_00.rs:99:1
+warning: R17_PRINTED_WARNING_00
+error[E0999]: R17_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_01.rs:99:1
+warning: R17_PRINTED_WARNING_01
+error[E0999]: R17_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_02.rs:99:1
+warning: R17_PRINTED_WARNING_02
+error[E0999]: R17_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_03.rs:99:1
+warning: R17_PRINTED_WARNING_03
+error[E0999]: R17_PRINTED_04 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_04.rs:99:1
+warning: R17_PRINTED_WARNING_04
+error[E0999]: R17_PRINTED_05 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_05.rs:99:1
+warning: R17_PRINTED_WARNING_05
+error[E0999]: R17_PRINTED_06 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_06.rs:99:1
+warning: R17_PRINTED_WARNING_06
+error[E0999]: R17_PRINTED_07 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_07.rs:99:1
+warning: R17_PRINTED_WARNING_07
+error[E0999]: R17_PRINTED_08 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_08.rs:99:1
+warning: R17_PRINTED_WARNING_08
+error[E0999]: R17_PRINTED_09 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_09.rs:99:1
+warning: R17_PRINTED_WARNING_09
+error[E0999]: R17_PRINTED_10 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_10.rs:99:1
+warning: R17_PRINTED_WARNING_10
+error[E0999]: R17_PRINTED_11 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_11.rs:99:1
+warning: R17_PRINTED_WARNING_11
+error[E0999]: R17_PRINTED_12 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_12.rs:99:1
+warning: R17_PRINTED_WARNING_12
+error[E0999]: R17_PRINTED_13 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_13.rs:99:1
+warning: R17_PRINTED_WARNING_13
+error[E0999]: R17_PRINTED_14 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_14.rs:99:1
+warning: R17_PRINTED_WARNING_14
+error[E0999]: R17_PRINTED_15 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_15.rs:99:1
+warning: R17_PRINTED_WARNING_15
+error[E0999]: R17_PRINTED_16 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_16.rs:99:1
+warning: R17_PRINTED_WARNING_16
+error[E0999]: R17_PRINTED_17 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_17.rs:99:1
+warning: R17_PRINTED_WARNING_17
+error[E0999]: R17_PRINTED_18 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_18.rs:99:1
+warning: R17_PRINTED_WARNING_18
+error[E0999]: R17_PRINTED_19 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_19.rs:99:1
+warning: R17_PRINTED_WARNING_19
+error[E0999]: R17_PRINTED_20 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_20.rs:99:1
+warning: R17_PRINTED_WARNING_20
+error[E0999]: R17_PRINTED_21 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_21.rs:99:1
+warning: R17_PRINTED_WARNING_21
+error[E0999]: R17_PRINTED_22 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_22.rs:99:1
+warning: R17_PRINTED_WARNING_22
+error[E0999]: R17_PRINTED_23 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_23.rs:99:1
+warning: R17_PRINTED_WARNING_23
+error[E0999]: R17_PRINTED_24 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_24.rs:99:1
+warning: R17_PRINTED_WARNING_24
+error[E0999]: R17_PRINTED_25 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_25.rs:99:1
+warning: R17_PRINTED_WARNING_25
+error[E0999]: R17_PRINTED_26 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_26.rs:99:1
+warning: R17_PRINTED_WARNING_26
+error[E0999]: R17_PRINTED_27 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_27.rs:99:1
+warning: R17_PRINTED_WARNING_27
+error[E0999]: R17_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_28.rs:99:1
+warning: R17_PRINTED_WARNING_28
+error[E0999]: R17_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_29.rs:99:1
+warning: R17_PRINTED_WARNING_29
+error[E0999]: R17_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_30.rs:99:1
+warning: R17_PRINTED_WARNING_30
+error[E0999]: R17_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_31.rs:99:1
+warning: R17_PRINTED_WARNING_31
+error[E0999]: R17_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_32.rs:99:1
+warning: R17_PRINTED_WARNING_32
+error[E0999]: R17_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_33.rs:99:1
+warning: R17_PRINTED_WARNING_33
+error[E0999]: R17_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_34.rs:99:1
+warning: R17_PRINTED_WARNING_34
+error[E0999]: R17_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_35.rs:99:1
+warning: R17_PRINTED_WARNING_35
+error[E0999]: R17_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_36.rs:99:1
+warning: R17_PRINTED_WARNING_36
+error[E0999]: R17_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_37.rs:99:1
+warning: R17_PRINTED_WARNING_37
+error[E0999]: R17_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_38.rs:99:1
+warning: R17_PRINTED_WARNING_38
+error[E0999]: R17_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_39.rs:99:1
+warning: R17_PRINTED_WARNING_39
+error: test failed, to rerun pass `--test custom`
+
+Caused by:
+  process didn't exit successfully: `/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r17/own-native/target/debug/deps/custom-7fc1503f5b3ed53a` (exit status: 9)

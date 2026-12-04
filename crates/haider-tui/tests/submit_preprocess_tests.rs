@@ -486,7 +486,7 @@ fn voice_card_is_verbatim_and_answers_apply() {
 
 /// Narrow-terminal pin (retires OPTIMIZATIONS.md D3-10): the persistent voice
 /// route chip moved from the status bar to the header top-right
-/// (`render_header_voice_chip`). It draws into a rect sized exactly to the chip
+/// (`render_header_chips`). It draws into a rect sized exactly to the chip
 /// (so a mid-chip clip is structurally impossible) and — the real fix — DROPS
 /// the chip whole when the header's product line leaves no room, instead of
 /// overwriting that line the way the old status-bar chip clipped at 90 cols.
@@ -497,7 +497,7 @@ fn voice_card_is_verbatim_and_answers_apply() {
 /// ABSENT rather than painted over the product line.
 ///
 /// MUTATION CHECK: drop the `<= header_area.width` guard in
-/// `render_header_voice_chip` → at 100 cols the chip renders right-aligned over
+/// `render_header_chips` → at 100 cols the chip renders right-aligned over
 /// the product line, so "absent at 100" fails here. (Verified red-then-green.)
 #[test]
 fn voice_chip_drops_whole_when_the_header_is_too_narrow() {

@@ -1,0 +1,13 @@
+   Compiling r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)
+warning: ignoring -C extra-filename flag due to -o flag
+
+error: R12_COMPILER_HEAD
+       Running unittests marker
+       R12_COMPILER_TAIL
+ --> src/lib.rs:1:1
+  |
+1 | compile_error!("R12_COMPILER_HEAD\nRunning unittests marker\nR12_COMPILER_TAIL");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `r12_probe` (lib) generated 1 warning
+error: could not compile `r12_probe` (lib) due to 1 previous error; 1 warning emitted

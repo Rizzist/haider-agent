@@ -1,0 +1,32 @@
+[
+  {
+    "kind": "parameter word; empty owned PATH prevents Cargo/rustc execution",
+    "command": "printf '[%s]' ${ABSENT:-prefix; cargo test }",
+    "rc": 0,
+    "stdout": "[prefix;][cargo][test]",
+    "stderr": ""
+  },
+  {
+    "kind": "parameter word; empty owned PATH prevents Cargo/rustc execution",
+    "command": "printf '[%s]' \"${ABSENT:-prefix; rustc x }\"",
+    "rc": 0,
+    "stdout": "[prefix; rustc x ]",
+    "stderr": ""
+  },
+  {
+    "kind": "env split-string executes printf only",
+    "command": "env -S 'printf %s ${SUBCOMMAND}'",
+    "value": "printf %s ${SUBCOMMAND}",
+    "rc": 0,
+    "stdout": "test",
+    "stderr": ""
+  },
+  {
+    "kind": "env split-string executes printf only",
+    "command": "env -S \"printf %s '\\${SUBCOMMAND}'\"",
+    "value": "printf %s '${SUBCOMMAND}'",
+    "rc": 0,
+    "stdout": "${SUBCOMMAND}",
+    "stderr": ""
+  }
+]

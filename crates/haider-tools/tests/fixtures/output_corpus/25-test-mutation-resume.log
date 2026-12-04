@@ -1,0 +1,33 @@
+   Compiling haider-daemon v0.0.972 (/work/haiderharness/state/priv-targets/accounts-ux-verify3-src/crates/haider-daemon)
+warning: unused variable: `staged_elsewhere`
+    --> crates/haider-daemon/src/accounts.rs:6999:9
+     |
+6999 |     let staged_elsewhere = if resume {
+     |         ^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_staged_elsewhere`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `haider-daemon` (lib test) generated 1 warning (run `cargo fix --lib -p haider-daemon --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized] target(s) in 1m 12s
+     Running unittests src/lib.rs (/work/haiderharness/state/priv-targets/accounts-ux-verify3/debug/deps/haider_daemon-512447e7417ec0f6)
+
+running 1 test
+test accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle ... FAILED
+
+failures:
+
+---- accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle stdout ----
+
+thread 'accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle' (107013101) panicked at crates/haider-daemon/src/accounts_tests.rs:17051:5:
+assertion `left == right` failed
+  left: "work"
+ right: "anthropic-oauth"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    accounts::accounts_tests::v2_resume_of_an_interrupted_retarget_replays_the_staged_bundle
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1259 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p haider-daemon --lib`

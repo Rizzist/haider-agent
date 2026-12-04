@@ -785,6 +785,7 @@ enum BudgetCaseAction<'a> {
 struct BudgetCaseOptions<'a> {
     action: Option<BudgetCaseAction<'a>>,
     native_pdf: Option<Vec<u8>>,
+    usage_reset_auto_allow: Option<bool>,
 }
 
 // Fixture readiness is an event, not a performance claim. These hang
@@ -892,6 +893,7 @@ async fn run_provider_budget_case_with_action(
         BudgetCaseOptions {
             action,
             native_pdf: None,
+            usage_reset_auto_allow: None,
         },
     )
     .await
@@ -914,6 +916,7 @@ async fn run_provider_budget_case_with_native_pdf(
         BudgetCaseOptions {
             action: None,
             native_pdf: Some(pdf_bytes),
+            usage_reset_auto_allow: None,
         },
     )
     .await
@@ -928,22 +931,66 @@ async fn run_provider_budget_case_inner(
     script: Vec<FakeStep>,
     options: BudgetCaseOptions<'_>,
 ) -> (usize, Vec<RawEnvelope>) {
-    let BudgetCaseOptions { action, native_pdf } = options;
+    let BudgetCaseOptions {
+        action,
+        native_pdf,
+        usage_reset_auto_allow,
+    } = options;
     let root = tempfile::tempdir().expect("temp profile");
     let store = SqliteStoreHandle::open(root.path()).await.expect("store");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    if usage_reset_auto_allow.is_some() {
+        let account = haider_protocol::credential::CredentialDescriptor {
+            credential_digest: None,
+            alias: haider_protocol::ids::CredentialAlias::new("synthetic-openai"),
+            provider: haider_provider::OPENAI_OAUTH_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: haider_protocol::credential::AuthMethod::OAuth,
+            identity: "synthetic account".into(),
+            status: haider_protocol::credential::CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: Some(haider_protocol::credential::AccountIdentity {
+                subject_hash: Some("synthetic-principal".into()),
+                email: Some("synthetic@example.test".into()),
+                display_name: None,
+                account_id: Some("synthetic-account".into()),
+                plan: None,
+                issuer: None,
+                captured_at: 1,
+                verified: false,
+            }),
+            incarnation: 1,
+            created_at_ms: None,
+        };
+        hub.install_usage_report(Arc::new(crate::usage_report::UsageReportService::new(
+            Arc::new(std::sync::Mutex::new(vec![account])),
+            None,
+            Arc::new(crate::usage_report::ReqwestUsageMeterHttp::new()),
+        )))
+        .expect("install fake usage account");
+    }
+    let permission_overrides =
+        usage_reset_auto_allow.map(|auto_allow| SessionPermissionOverridesV1 {
+            auto_allow,
+            ..SessionPermissionOverridesV1::default()
+        });
     // A scripted delegation budget case explicitly requests that feature;
     // ordinary budget cases keep the production default coding surface.
-    let tool_factory: Arc<dyn crate::worker::TurnToolFactory> = if script
-        .iter()
-        .any(|step| matches!(step, FakeStep::EmitToolCall { name, .. } if name == "spawn_subagent"))
-    {
-        crate::worker::DaemonDependencies::default()
-            .with_tool_exposure(Some(vec!["spawn_subagent".into()]))
-            .tool_factory
-    } else {
-        Arc::new(BrokerToolFactory)
-    };
+    let tool_factory: Arc<dyn crate::worker::TurnToolFactory> =
+        if usage_reset_auto_allow.is_some() {
+            crate::worker::DaemonDependencies::default()
+                .with_tool_exposure(Some(vec!["usage_reset_apply".into()]))
+                .tool_factory
+        } else if script.iter().any(
+            |step| matches!(step, FakeStep::EmitToolCall { name, .. } if name == "spawn_subagent"),
+        ) {
+            crate::worker::DaemonDependencies::default()
+                .with_tool_exposure(Some(vec!["spawn_subagent".into()]))
+                .tool_factory
+        } else {
+            Arc::new(BrokerToolFactory)
+        };
     let action_boundary = script
         .iter()
         .position(|step| matches!(step, FakeStep::Delay { .. } | FakeStep::Hang))
@@ -1002,8 +1049,8 @@ async fn run_provider_budget_case_inner(
         model_catalog_key: None,
         model: model.to_owned(),
         max_tokens: max_output_tokens,
+        permission_overrides,
         max_tokens_source: None,
-        permission_overrides: None,
         effort: None,
         fast: false,
         cache_policy: Default::default(),
@@ -1025,7 +1072,7 @@ async fn run_provider_budget_case_inner(
         effort: None,
         fast: false,
         seed: None,
-        permission_overrides: SessionPermissionOverridesV1::default(),
+        permission_overrides: permission_overrides.unwrap_or_default(),
         trust_hooks: false,
         budget,
         request_deadline_unix_ms: None,
@@ -1160,6 +1207,79 @@ async fn run_provider_budget_case_inner(
     hub.shutdown().await.expect("hub shutdown");
     store.close().await.expect("store close");
     (request_count, events)
+}
+
+#[tokio::test]
+async fn agent_usage_reset_call_parks_human_approval_even_with_auto_allow() {
+    for auto_allow in [false, true] {
+        let label = if auto_allow {
+            "usage-reset-auto-allow"
+        } else {
+            "usage-reset-default"
+        };
+        let (_, events) = run_provider_budget_case_inner(
+            label,
+            "fake",
+            "fake-model",
+            4_096,
+            RunBudgetV1::default(),
+            vec![
+                FakeStep::EmitToolCall {
+                    call_id: "reset-call".into(),
+                    name: "usage_reset_apply".into(),
+                    args: serde_json::json!({"account":"synthetic-openai"}),
+                },
+                FakeStep::Finish {
+                    reason: FinishReason::ToolUse,
+                },
+                FakeStep::ExpectToolResult {
+                    call_id: "reset-call".into(),
+                },
+                FakeStep::EmitText {
+                    text: "continued without consuming a credit".into(),
+                },
+                FakeStep::Finish {
+                    reason: FinishReason::EndTurn,
+                },
+            ],
+            BudgetCaseOptions {
+                action: None,
+                native_pdf: None,
+                usage_reset_auto_allow: Some(auto_allow),
+            },
+        )
+        .await;
+        let result = events
+            .iter()
+            .find_map(|event| match event.payload.decode_event() {
+                Ok(EventPayload::ToolResult { call_id, result }) if call_id == "reset-call" => {
+                    Some(
+                        serde_json::from_str::<serde_json::Value>(&result.preview)
+                            .expect("typed reset tool result"),
+                    )
+                }
+                _ => None,
+            })
+            .expect("agent tool result");
+        assert_eq!(result["status"], "approval_pending");
+        assert!(events.iter().any(|event| matches!(
+            event.payload.decode_event(),
+            Ok(EventPayload::MenuOpened(haider_protocol::menu::Menu {
+                kind: haider_protocol::menu::MenuKind::DeferredApproval { .. },
+                blocking: false,
+                ..
+            }))
+        )));
+        assert!(
+            events.iter().all(|event| !matches!(
+                event.payload.decode_event(),
+                Ok(EventPayload::Effect(
+                    haider_protocol::effect::EffectPhase::Dispatched { .. }
+                ))
+            )),
+            "an agent request cannot dispatch the consume operation"
+        );
+    }
 }
 
 fn budget_fact(events: &[RawEnvelope]) -> RunBudgetExhaustedV1 {
@@ -2436,4 +2556,121 @@ async fn never_opening_provider_terminalizes_before_headless_run_deadline() {
     deadline_task.await.expect("deadline observer joins");
     assert!(terminal_observed_at < Instant::now());
     assert_eq!(Instant::now(), deadline);
+}
+
+async fn worker_fact_read_case(
+    terminal_runs: u64,
+    state_payload: serde_json::Value,
+) -> (usize, usize, u64, Option<RunState>) {
+    let root = tempfile::tempdir().expect("worker fact profile");
+    let store = SqliteStoreHandle::open(root.path())
+        .await
+        .expect("worker fact store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("worker fact hub");
+    let session_id = SessionId::new("budget-session");
+    hub.create_internal_session(SessionCreateCommand {
+        command_id: "fact-read-create".into(),
+        resolved_model: None,
+        model_catalog_key: None,
+        request_digest: "fact-read-create-digest".into(),
+        request_json: "{}".into(),
+        session_id: session_id.clone(),
+        cwd: root.path().to_string_lossy().into_owned(),
+        provider: "fake".into(),
+        model: "budget-model".into(),
+        max_tokens: 64,
+        max_tokens_source: None,
+        permission_overrides: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        system_prompt_version: crate::worker::SystemPromptBuilder::VERSION.into(),
+        event_id: EventId::new("fact-read-created"),
+        device_id: DeviceId::new("budget-device"),
+    })
+    .await
+    .expect("create worker fact session");
+    let usage = |input| {
+        serde_json::json!({"type":"usage","input":input,"output":1,
+        "source":"provider_reported"})
+    };
+    let mut journal = Vec::new();
+    for index in 0..terminal_runs {
+        let run = RunId::new(format!("old-fact-run-{index}"));
+        journal.push(envelope(index * 2 + 1, &run, usage(999)));
+        journal.push(envelope(
+            index * 2 + 2,
+            &run,
+            serde_json::to_value(EventPayload::RunState(RunState::Done)).expect("old state"),
+        ));
+    }
+    let target = RunId::new("current-fact-run");
+    journal.push(envelope(terminal_runs * 2 + 1, &target, state_payload));
+    journal.push(envelope(terminal_runs * 2 + 2, &target, usage(7)));
+    for event in &mut journal {
+        event.worker_generation = store.worker_generation();
+    }
+    store
+        .append(&mut journal)
+        .await
+        .expect("seed terminal history and current facts");
+    let lease = hub
+        .acquire_worker_lease(session_id)
+        .await
+        .expect("worker lease");
+    let facts = crate::worker::worker_run_fact_reads_for_test(&lease, &target)
+        .await
+        .expect("worker fact read");
+    hub.shutdown().await.expect("worker fact hub stops");
+    store.close().await.expect("worker fact store closes");
+    facts
+}
+
+/// MUTATION: restore the whole-session worker budget scan; the received row
+/// count grows with old turns even though their usage must not be charged.
+#[tokio::test]
+async fn worker_budget_check_decodes_no_prior_terminal_turns() {
+    for terminal_runs in [10, 100, 1000] {
+        let state = serde_json::to_value(EventPayload::RunState(RunState::Thinking))
+            .expect("current state");
+        let (budget_rows, _, input, _) = worker_fact_read_case(terminal_runs, state).await;
+        assert_eq!(
+            input, 7,
+            "prior terminal usage must not affect the active run"
+        );
+        assert_eq!(
+            budget_rows, 1,
+            "{terminal_runs} prior runs decoded budget history"
+        );
+    }
+}
+
+/// MUTATION: restore the whole-session effect scan; a current-run settle
+/// must not decode terminal states belonging to earlier runs.
+#[tokio::test]
+async fn worker_effect_reconciliation_decodes_no_prior_terminal_turns() {
+    for expected_state in [
+        RunState::Thinking,
+        RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::ProviderBackoff,
+        },
+    ] {
+        for nested_legacy in [false, true] {
+            for terminal_runs in [10, 100, 1000] {
+                let payload = if nested_legacy {
+                    serde_json::json!({"type":"run_state","state":expected_state})
+                } else {
+                    serde_json::to_value(EventPayload::RunState(expected_state.clone()))
+                        .expect("canonical current state")
+                };
+                let (_, effect_rows, _, state) =
+                    worker_fact_read_case(terminal_runs, payload).await;
+                assert_eq!(state, Some(expected_state.clone()));
+                assert_eq!(
+                    effect_rows, 1,
+                    "{terminal_runs} prior runs decoded effect history"
+                );
+            }
+        }
+    }
 }

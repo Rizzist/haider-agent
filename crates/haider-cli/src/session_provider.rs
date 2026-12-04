@@ -2,9 +2,7 @@
 use super::run::{EX_IOERR, EX_PROTOCOL, EX_UNAVAILABLE, EX_USAGE};
 use haider_client::{ClientConfig, EnsureOptions, ProfileEnv, resolve_profile};
 use haider_protocol::ids::SessionId;
-use haider_rpc::{
-    AttachMode, Capability, CapabilitySet, ClientKind, CommandId, RequestBody, ResponseBody,
-};
+use haider_rpc::{Capability, CapabilitySet, ClientKind, CommandId, RequestBody, ResponseBody};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: haider session provider rebind --session <id> --provider <id> [--base-url <url>] [--account <name>]";
@@ -109,12 +107,7 @@ async fn execute(
 ) -> Result<serde_json::Value, String> {
     let session_id = SessionId::new(options.session);
     let response = client
-        .request(RequestBody::SessionAttach {
-            session_id: session_id.clone(),
-            after_seq: 0,
-            mode: AttachMode::Control,
-            sealed_replay: false,
-        })
+        .attach_control_at_head(session_id.clone())
         .await
         .map_err(|e| e.to_string())?;
     let (attachment_id, worker_generation) = match response {

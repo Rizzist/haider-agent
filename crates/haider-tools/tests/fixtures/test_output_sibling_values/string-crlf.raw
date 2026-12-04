@@ -1,0 +1,33 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/astra_r7_review-e2da83256488a27d)
+
+running 5 tests
+test a_first ... FAILED
+test b_second ... FAILED
+test c_result ... ok
+test d_should_panic - should panic ... ok
+test e_pass ... ok
+
+failures:
+
+---- a_first stdout ----
+left: "R7_UNCLOSED
+
+thread 'a_first' (71699780) panicked at src/lib.rs:30:5:
+R7_FIRST_REPAIR 
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- b_second stdout ----
+
+
+thread 'b_second' (71699782) panicked at src/lib.rs:36:9:
+R7_SECOND_REPAIR
+
+
+failures:
+    a_first
+    b_second
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

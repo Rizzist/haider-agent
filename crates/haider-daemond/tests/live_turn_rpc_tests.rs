@@ -5802,6 +5802,9 @@ async fn w8a_shell_busy_builtin_rejection_and_inventory_are_typed() {
             // v0.0.970 modelcat: effect-free cached model/provider inventory.
             "list_models",
             "session_transcript",
+            // 973 usage-data: parks a human-only deferred approval; the
+            // provider reset is dispatched only by the committed menu answer.
+            "usage_reset_apply",
             // 965: peer discovery/messaging and SSH inventory/execution are
             // canonical registry entries with their own typed effects.
             "peer_list",
@@ -8189,7 +8192,7 @@ async fn w4a2_exec_is_cas_gated_streams_output_and_grants_only_the_exact_shape()
     assert_eq!(approved_json["status"], "completed");
     assert_eq!(approved_json["exit_code"], 0);
     assert_eq!(approved_json["limits"]["max_output_bytes"], 1024 * 1024);
-    assert_eq!(approved_json["limits"]["wall_timeout_ms"], 60_000);
+    assert_eq!(approved_json["limits"]["wall_timeout_ms"], 0);
 
     drop(answerer);
     drop(submitter);

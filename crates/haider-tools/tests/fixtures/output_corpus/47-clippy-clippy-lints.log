@@ -1,0 +1,14 @@
+warning: writing `&Vec` instead of `&[_]` involves a new object where a slice will do
+ --> src/lib.rs:2:21
+  |
+2 | pub fn is_empty(xs: &Vec<i32>) -> bool { xs.len() == 0 }
+  |                     ^^^^^^^^^
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#ptr_arg
+  = note: `#[warn(clippy::ptr_arg)]` on by default
+help: change this to
+  |
+2 - pub fn is_empty(xs: &Vec<i32>) -> bool { xs.len() == 0 }
+2 + pub fn is_empty(xs: &[i32]) -> bool { xs.len() == 0 }
+  |
+

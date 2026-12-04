@@ -21,6 +21,9 @@ use ratatui::widgets::{Block, Paragraph, Wrap};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[path = "usage_calendar.rs"]
+mod usage_calendar;
+
 const TRANSCRIPT_OVERSCAN_ROWS: u64 = 2;
 /// The main session transcript's [`crate::app::ScrollAnchor::surface`].
 const SESSION_SURFACE: &str = "session";
@@ -1260,7 +1263,7 @@ fn image_reveal_hits(
         let TurnItem::Extension { kind, data } = &block.item else {
             continue;
         };
-        let Some((image, _)) = crate::projection::image_created_fact(kind, data) else {
+        let Some(image) = crate::projection::image_created(kind, data) else {
             continue;
         };
         let start = prefix_rows.saturating_add(cache.row_start(projection, index));
@@ -1393,7 +1396,7 @@ pub fn render(model: &AppModel, frame: &mut Frame<'_>) -> Vec<(Rect, Hit)> {
     if model.ssh_terminal.is_some() {
         render_ssh_terminal(model, theme, frame, body);
         hits.clear();
-    } else if model.model_picker.is_some() {
+    } else if model.model_picker_visible() {
         render_model_picker(model, theme, frame, body, &mut hits);
     } else {
         match model.screen {
@@ -1731,7 +1734,7 @@ fn cu_presence_header_chip<'a>(model: &AppModel, theme: &Theme) -> Option<Vec<Sp
 /// left-aligned product line on the same row is never cleared. `left_used`
 /// is the display width the product line already occupies; a chip that
 /// would overlap it (narrow terminal) is dropped, presence last.
-fn render_header_voice_chip(
+fn render_header_chips(
     model: &AppModel,
     theme: &Theme,
     frame: &mut Frame<'_>,
@@ -2274,7 +2277,7 @@ fn render_launcher(
     );
     // The voice/dictation chip in the TOP-RIGHT of the launcher header (owner:
     // moved off the status bar).
-    render_header_voice_chip(model, theme, frame, header_area, header_top_used);
+    render_header_chips(model, theme, frame, header_area, header_top_used);
     // Replace the half-block header mark with the crisp حيدر image on a
     // graphics terminal — same 24×2 footprint at the band's lead cell.
     if header_art && header_area.height >= crate::mark::HEADER_ROWS {
@@ -3245,6 +3248,56 @@ fn derived_antigravity_source(row: &crate::app::AccountRow) -> crate::app::Accou
     }
 }
 
+/// The full notice is a separate paged surface; actions and the exit stay pinned.
+fn render_account_notice(
+    model: &AppModel,
+    theme: &Theme,
+    frame: &mut Frame<'_>,
+    area: Rect,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let width = usize::from(area.width.saturating_sub(1)).max(1);
+    let text = model
+        .accounts
+        .message_details
+        .as_ref()
+        .or(model.accounts.message.as_ref())
+        .map_or("", String::as_str);
+    let lines = text
+        .lines()
+        .flat_map(|line| wrap_words(line, width))
+        .map(Line::raw)
+        .collect::<Vec<_>>();
+    let action = model.accounts.message_action.as_deref().unwrap_or("");
+    let action_lines = wrap_words(action, width)
+        .into_iter()
+        .map(|line| Line::styled(line, theme.gold_style()))
+        .collect::<Vec<_>>();
+    let band = bottom_band(model, theme, frame, area, BandHeights::new(1, 1, 1), hits);
+    let [title, body, command] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(1),
+        Constraint::Length(action_lines.len() as u16),
+    ])
+    .areas(band.content);
+    frame.render_widget(Paragraph::new("ACCOUNT NOTICE"), title);
+    let max = lines.len().saturating_sub(usize::from(body.height));
+    model.accounts.message_scroll_max.set(max);
+    let offset = model.accounts.message_scroll.get().min(max);
+    model.accounts.message_scroll.set(offset);
+    let visible = lines
+        .into_iter()
+        .skip(offset)
+        .take(usize::from(body.height))
+        .collect::<Vec<_>>();
+    frame.render_widget(Paragraph::new(visible), body);
+    frame.render_widget(Paragraph::new(action_lines), command);
+    frame.render_widget(
+        Paragraph::new("↑↓ PgUp/PgDn Home/End scroll · F2 / esc close notice"),
+        band.slot,
+    );
+}
+
 fn render_accounts(
     model: &AppModel,
     theme: &Theme,
@@ -3252,6 +3305,10 @@ fn render_accounts(
     area: Rect,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
+    if model.accounts.message_expanded {
+        render_account_notice(model, theme, frame, area, hits);
+        return;
+    }
     // Declared BEFORE `lines` so the derived rows outlive the frame that
     // borrows them. A Google account that the daemon DID enrol a source for
     // keeps that source and gets no second badge.
@@ -3284,7 +3341,10 @@ fn render_accounts(
     // The body line the row cursor sits on, for the follow latch.
     let mut cursor_line: Option<usize> = None;
 
-    lines.push(Line::from(vec![
+    // Action feedback is pinned separately from the scrolling roster so it
+    // remains visible even when the selected account is at the bottom.
+    let mut notice_lines = Vec::new();
+    notice_lines.push(Line::from(vec![
         Span::styled(
             "ACCOUNTS",
             theme
@@ -3296,17 +3356,41 @@ fn render_accounts(
             theme.dim_style(),
         ),
     ]));
-    // The action note rides under the head — EXCEPT while the 971 F1(b)
-    // replace confirm is up: that one line belongs beside the form it is
-    // asking about, down in the card block, not at the top of a body the
-    // reader has scrolled away from.
+    model.accounts.message_expandable.set(false);
+    // Replacement confirmation still belongs beside its owning form.
     if let Some(message) = model
         .accounts
         .message
         .as_ref()
         .filter(|_| model.accounts.pending_replace.is_none())
     {
-        lines.push(Line::styled(message.clone(), theme.gold_style()));
+        // Word-wrapped: a re-login/duplicate notice routinely exceeds the
+        // width, and the body paragraph does not wrap (a clipped notice hid
+        // WHICH alias was saved and that the old one still needs attention).
+        // One column stays free for the `⋮` scroll gutter.
+        let width = usize::from(area.width.saturating_sub(1)).max(1);
+        let wrapped = message
+            .lines()
+            .flat_map(|line| wrap_words(line, width))
+            .collect::<Vec<_>>();
+        let bounded = wrapped.len() > 4;
+        for (index, chunk) in wrapped.iter().enumerate() {
+            // Keep the bounded alias summary at the end even when a long
+            // saved-account explanation consumes the opening rows.
+            if !bounded || index < 2 || index >= wrapped.len() - 2 {
+                notice_lines.push(Line::styled(chunk.clone(), theme.gold_style()));
+            }
+        }
+        let expandable = bounded || model.accounts.message_details.is_some();
+        model.accounts.message_expandable.set(expandable);
+        if expandable {
+            notice_lines.push(Line::styled("… · F2 full notice", theme.gold_style()));
+        }
+        if let Some(action) = &model.accounts.message_action {
+            for chunk in wrap_words(action, width) {
+                notice_lines.push(Line::styled(chunk, theme.gold_style()));
+            }
+        }
     }
     // 970 owner decision: `google-antigravity` ships ENABLED BY DEFAULT with
     // no policy gate and carries this STANDING disclosure instead — one
@@ -3339,10 +3423,16 @@ fn render_accounts(
     lines.push(Line::raw(""));
 
     // Provider groups in FIRST-SEEN order (sim: Set insertion order over
-    // the account list, tui.js:3593).
+    // the account list, tui.js:3593) — the ONE display-order rule, shared
+    // with the cursor: `AccountsState` stores `rows` in this order, so the
+    // stored index drawn here is the index ↑/↓ step through.
+    let ordered_rows = crate::display_order::group_by_first_seen(
+        model.accounts.rows.iter().enumerate().collect::<Vec<_>>(),
+        |&(_, row)| row.provider.as_str(),
+    );
     let mut providers: Vec<&str> = Vec::new();
-    for row in &model.accounts.rows {
-        if !providers.contains(&row.provider.as_str()) {
+    for (_, row) in &ordered_rows {
+        if providers.last() != Some(&row.provider.as_str()) {
             providers.push(&row.provider);
         }
     }
@@ -3371,11 +3461,8 @@ fn render_accounts(
             header.push(Span::styled(format!(" · {url}"), theme.faint_style()));
         }
         lines.push(Line::from(header));
-        for (index, row) in model
-            .accounts
-            .rows
+        for &(index, row) in ordered_rows
             .iter()
-            .enumerate()
             .filter(|(_, row)| row.provider == provider)
         {
             let selected = row.selected;
@@ -3726,7 +3813,13 @@ fn render_accounts(
         theme.faint_style(),
     );
     let band = bottom_band(model, theme, frame, area, BandHeights::new(1, 1, 1), hits);
-    let inner = band.content;
+    let notice_height = u16::try_from(notice_lines.len())
+        .unwrap_or(u16::MAX)
+        .min(band.content.height.saturating_sub(1));
+    let [notice_area, inner] =
+        Layout::vertical([Constraint::Length(notice_height), Constraint::Min(0)])
+            .areas(band.content);
+    frame.render_widget(Paragraph::new(notice_lines), notice_area);
     // The pin ladder INSIDE the band's content. Everything is pinned while
     // the roster still gets a few rows; under pressure the pending FORM
     // unpins first (the scroll body keeps it in view by itself, below), then
@@ -3737,11 +3830,16 @@ fn render_accounts(
         u16::try_from(pinned).is_ok_and(|height| inner.height.saturating_sub(height) >= BODY_MIN)
     };
     let pin_card = room(card_lines.len() + grid_lines.len());
-    let pin_grid = if pin_card {
-        true
-    } else {
-        room(grid_lines.len())
-    };
+    // Once the form joins the scrolling body, reserve its inked rows before
+    // pinning the provider grid. Pinned feedback already consumed part of
+    // `inner`; BODY_MIN alone can leave the form title above the viewport.
+    let card_height = card_lines
+        .iter()
+        .rposition(|line| line.width() > 0)
+        .map_or(0, |last| last + 1);
+    let body_min = usize::from(BODY_MIN).max(card_height);
+    let pin_grid =
+        pin_card || usize::from(inner.height).saturating_sub(grid_lines.len()) >= body_min;
 
     // Column rects that live in BODY coordinates and therefore scroll.
     let mut body_column_hits: Vec<(usize, u16, u16, Hit)> = Vec::new();
@@ -4640,74 +4738,17 @@ fn usage_bar_style(theme: &Theme, utilization: f64) -> ratatui::style::Style {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CalendarResetKind {
-    FiveHour,
-    Weekly,
-}
-
-impl CalendarResetKind {
-    const fn marker(self) -> char {
-        match self {
-            Self::FiveHour => '5',
-            Self::Weekly => 'W',
+/// Account rows change ground when selected. Resolve every span against that
+/// painted ground after composing the row, including metadata and meter states.
+/// Keep each role's ink when readable, otherwise use readable body text.
+fn usage_account_row<'a>(line: Line<'a>, selected: bool, width: u16, theme: &Theme) -> Line<'a> {
+    let mut line = hover_band(line, selected, width, theme);
+    if selected {
+        for span in &mut line.spans {
+            span.style = theme.readable_style_on(span.style, theme.sel_bg);
         }
     }
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::FiveHour => "5h",
-            Self::Weekly => "weekly",
-        }
-    }
-}
-
-/// Pick only provider-published windows whose names have a defined meaning.
-/// In particular, this never derives a reset by adding five hours or seven
-/// days: a missing canonical window/reset stays `reset unknown`.
-fn calendar_reset_window(
-    account: &haider_protocol::usage::AccountUsageReportV1,
-    kind: CalendarResetKind,
-) -> Option<&haider_protocol::usage::UsageWindowV1> {
-    let haider_protocol::usage::AccountMeterStateV1::Metered { windows } = &account.meter else {
-        return None;
-    };
-    let provider = account.provider.to_ascii_lowercase();
-    let names: &[&str] = match (provider.as_str(), kind) {
-        (provider, CalendarResetKind::FiveHour) if provider.starts_with("anthropic") => {
-            &["five_hour"]
-        }
-        (provider, CalendarResetKind::Weekly) if provider.starts_with("anthropic") => {
-            &["seven_day"]
-        }
-        (provider, CalendarResetKind::FiveHour)
-            if provider.starts_with("openai") || provider.contains("codex") =>
-        {
-            &["5h", "five_hour"]
-        }
-        (provider, CalendarResetKind::Weekly)
-            if provider.starts_with("openai") || provider.contains("codex") =>
-        {
-            &["weekly", "seven_day"]
-        }
-        _ => return None,
-    };
-    // OpenAI can publish identically sized named per-model windows. Only an
-    // unlabeled provider window is account-wide; even a lone labeled window
-    // is not a safe account reset and must stay unknown.
-    windows
-        .iter()
-        .find(|window| window.label.is_none() && names.contains(&window.window.as_str()))
-}
-
-fn calendar_account_marker(index: usize) -> String {
-    u8::try_from(index)
-        .ok()
-        .filter(|index| *index < 26)
-        .map_or_else(
-            || (index + 1).to_string(),
-            |index| char::from(b'a' + index).to_string(),
-        )
+    line
 }
 
 fn calendar_month_name(month: u32) -> &'static str {
@@ -4733,17 +4774,6 @@ fn calendar_month_name(month: u32) -> &'static str {
         .unwrap_or("Unknown")
 }
 
-fn calendar_days_in_month(year: i64, month: u32) -> u32 {
-    let (next_year, next_month) = if month == 12 {
-        (year + 1, 1)
-    } else {
-        (year, month + 1)
-    };
-    let first = crate::format::days_from_civil(year, month, 1);
-    let next = crate::format::days_from_civil(next_year, next_month, 1);
-    u32::try_from(next.saturating_sub(first)).unwrap_or(31)
-}
-
 fn calendar_instant(timestamp_ms: u64) -> (i64, String) {
     const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let seconds = timestamp_ms / 1_000;
@@ -4760,338 +4790,6 @@ fn calendar_instant(timestamp_ms: u64) -> (i64, String) {
             calendar_month_name(month)
         ),
     )
-}
-
-fn calendar_compact_instant(timestamp_ms: u64, calendar_year: i64) -> String {
-    const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    let seconds = timestamp_ms / 1_000;
-    let day = i64::try_from(seconds / 86_400).unwrap_or(i64::MAX);
-    let seconds_in_day = seconds % 86_400;
-    let hour = seconds_in_day / 3_600;
-    let minute = (seconds_in_day % 3_600) / 60;
-    let (year, month, date) = crate::format::civil_from_days(day);
-    let weekday = WEEKDAYS[crate::format::weekday_from_days(day) as usize];
-    let year = if year == calendar_year {
-        String::new()
-    } else {
-        format!(" '{:02}", year.rem_euclid(100))
-    };
-    format!(
-        "{weekday} {date:02} {}{year} {hour:02}:{minute:02}",
-        &calendar_month_name(month)[..3]
-    )
-}
-
-/// Provider reset calendar. The report timestamp is the sole `today`
-/// authority, so a frozen RPC fixture produces byte-for-byte stable dates in
-/// every timezone. The grid includes the whole report month and at least the
-/// next fourteen UTC days even when today is at month end.
-fn render_usage_calendar(
-    model: &AppModel,
-    theme: &Theme,
-    area_width: u16,
-    lines: &mut Vec<Line<'_>>,
-    header_lines: &mut Vec<usize>,
-) {
-    use haider_protocol::usage::AccountMeterStateV1;
-
-    let Some(report) = &model.usage.report else {
-        if !model.usage.fetching && model.usage.error.is_none() {
-            lines.push(Line::styled(
-                "  no usage snapshot yet — reset calendar unavailable",
-                theme.dim_style(),
-            ));
-        }
-        return;
-    };
-
-    let groups = model.usage.groups();
-    let mut visible_slots = groups
-        .iter()
-        .flat_map(|group| group.accounts.iter().copied())
-        .collect::<Vec<_>>();
-    visible_slots.sort_unstable();
-    visible_slots.dedup();
-    if visible_slots.is_empty() {
-        lines.push(Line::styled(
-            if report.accounts.is_empty() {
-                "  no accounts known — /login adds one".to_owned()
-            } else {
-                format!(
-                    "  no accounts match \"{}\" — bare /usage clears the filter",
-                    model.usage.filter.as_deref().unwrap_or_default()
-                )
-            },
-            theme.dim_style(),
-        ));
-        return;
-    }
-
-    let generated_seconds = report.generated_at_ms / 1_000;
-    let today = i64::try_from(generated_seconds / 86_400).unwrap_or(i64::MAX);
-    let (year, month, today_date) = crate::format::civil_from_days(today);
-    let month_start = crate::format::days_from_civil(year, month, 1);
-    let grid_start = month_start - i64::from(crate::format::weekday_from_days(month_start));
-    let month_end = month_start + i64::from(calendar_days_in_month(year, month)) - 1;
-    let required_end = month_end.max(today.saturating_add(14));
-    let grid_end = required_end
-        + i64::from(6_u32.saturating_sub(crate::format::weekday_from_days(required_end)));
-
-    let selected_slot = groups
-        .get(model.usage.cursor.min(groups.len().saturating_sub(1)))
-        .and_then(|group| group.accounts.get(model.usage.selected_tab(group)))
-        .copied();
-    let mut events = Vec::new();
-    for &slot in &visible_slots {
-        let Some(account) = report.accounts.get(slot) else {
-            continue;
-        };
-        for kind in [CalendarResetKind::FiveHour, CalendarResetKind::Weekly] {
-            let Some(reset) =
-                calendar_reset_window(account, kind).and_then(|window| window.resets_at_ms)
-            else {
-                continue;
-            };
-            let (day, _) = calendar_instant(reset);
-            events.push((day, slot, kind));
-        }
-    }
-
-    lines.push(Line::from(vec![
-        Span::styled(
-            format!("  {} {year:04}", calendar_month_name(month)),
-            theme
-                .bright_style()
-                .add_modifier(ratatui::style::Modifier::BOLD),
-        ),
-        Span::styled(
-            " · UTC reset calendar · provider timestamps only",
-            theme.dim_style(),
-        ),
-    ]));
-    lines.push(Line::styled(
-        format!(
-            "  [{today_date:02}] today · a5 five-hour · aW weekly · letters map to every account below"
-        ),
-        theme.dim_style(),
-    ));
-    lines.push(Line::raw(""));
-
-    let cell_width = usize::from(area_width.saturating_sub(2) / 7).max(7);
-    let mut weekday_line = vec![Span::raw("  ")];
-    for name in ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] {
-        weekday_line.push(Span::styled(
-            format!("{name:<cell_width$}"),
-            theme.dim_style(),
-        ));
-    }
-    lines.push(Line::from(weekday_line));
-
-    let mut week_start = grid_start;
-    while week_start <= grid_end {
-        let mut week = vec![Span::raw("  ")];
-        for offset in 0_i64..7 {
-            let day = week_start + offset;
-            let (_, cell_month, date) = crate::format::civil_from_days(day);
-            let markers = events
-                .iter()
-                .filter(|(event_day, _, _)| *event_day == day)
-                .filter_map(|(_, slot, kind)| {
-                    let visible_index = visible_slots
-                        .iter()
-                        .position(|candidate| candidate == slot)?;
-                    Some(format!(
-                        "{}{}",
-                        calendar_account_marker(visible_index),
-                        kind.marker()
-                    ))
-                })
-                .collect::<Vec<_>>()
-                .join(",");
-            let date = if day == today {
-                format!("[{date:02}]")
-            } else {
-                format!(" {date:02} ")
-            };
-            let cell = ellipsize(
-                &if markers.is_empty() {
-                    date
-                } else {
-                    format!("{date} {markers}")
-                },
-                cell_width,
-            );
-            let style = if day == today {
-                theme
-                    .gold_style()
-                    .bg(theme.gold_soft.into())
-                    .add_modifier(ratatui::style::Modifier::BOLD)
-            } else if events.iter().any(|(event_day, _, _)| *event_day == day) {
-                theme.gold_style()
-            } else if cell_month == month {
-                theme.text_style()
-            } else {
-                theme.faint_style()
-            };
-            week.push(Span::styled(format!("{cell:<cell_width$}"), style));
-        }
-        lines.push(Line::from(week));
-        week_start += 7;
-    }
-
-    lines.push(Line::raw(""));
-    lines.push(Line::from(vec![
-        Span::styled(
-            "  RESET MARKERS",
-            theme
-                .bright_style()
-                .add_modifier(ratatui::style::Modifier::BOLD),
-        ),
-        Span::styled(
-            " — exact meter fields · unknown is never inferred",
-            theme.dim_style(),
-        ),
-    ]));
-    let mut account_lines = vec![None; report.accounts.len()];
-    if area_width < 100 {
-        for (visible_index, &slot) in visible_slots.iter().enumerate() {
-            let Some(account) = report.accounts.get(slot) else {
-                continue;
-            };
-            account_lines[slot] = Some(lines.len());
-            let marker = calendar_account_marker(visible_index);
-            let selected = selected_slot == Some(slot);
-            let reset = |kind: CalendarResetKind| {
-                calendar_reset_window(account, kind)
-                    .and_then(|window| window.resets_at_ms)
-                    .map_or_else(
-                        || "reset unknown".to_owned(),
-                        |timestamp| calendar_compact_instant(timestamp, year),
-                    )
-            };
-            let suffix = match &account.meter {
-                AccountMeterStateV1::Unavailable { reason } => format!(
-                    " · meter unavailable ({})",
-                    crate::format::fmt_meter_reason(reason)
-                ),
-                AccountMeterStateV1::LocalOnly => " · local only".to_owned(),
-                AccountMeterStateV1::Metered { .. } => String::new(),
-            };
-            lines.push(Line::styled(
-                format!(
-                    "  {} {marker} {} · 5h {} · W {} UTC{suffix}",
-                    if selected { ">" } else { " " },
-                    account.alias.as_str(),
-                    reset(CalendarResetKind::FiveHour),
-                    reset(CalendarResetKind::Weekly),
-                ),
-                if selected {
-                    theme
-                        .gold_style()
-                        .add_modifier(ratatui::style::Modifier::BOLD)
-                } else if matches!(account.meter, AccountMeterStateV1::Unavailable { .. }) {
-                    theme.warn_style()
-                } else {
-                    theme.bright_style()
-                },
-            ));
-        }
-        for group in &groups {
-            let selected = group
-                .accounts
-                .get(model.usage.selected_tab(group))
-                .copied()
-                .or_else(|| group.accounts.first().copied());
-            header_lines.push(
-                selected
-                    .and_then(|slot| account_lines.get(slot).copied().flatten())
-                    .unwrap_or(0),
-            );
-        }
-        return;
-    }
-    for (visible_index, &slot) in visible_slots.iter().enumerate() {
-        let Some(account) = report.accounts.get(slot) else {
-            continue;
-        };
-        account_lines[slot] = Some(lines.len());
-        let marker = calendar_account_marker(visible_index);
-        let selected = selected_slot == Some(slot);
-        let identity = account
-            .identity
-            .as_deref()
-            .map(crate::format::mask_identity)
-            .unwrap_or_else(|| "—".to_owned());
-        let plan = account.plan.as_deref().unwrap_or("plan unknown");
-        lines.push(Line::styled(
-            format!(
-                "  {} {marker}  {} · {} · {identity} · {plan}",
-                if selected { ">" } else { " " },
-                account.alias.as_str(),
-                account.provider,
-            ),
-            if selected {
-                theme
-                    .gold_style()
-                    .add_modifier(ratatui::style::Modifier::BOLD)
-            } else {
-                theme.bright_style()
-            },
-        ));
-        match &account.meter {
-            AccountMeterStateV1::Unavailable { reason } => lines.push(Line::styled(
-                format!(
-                    "      5h reset unknown · weekly reset unknown · meter unavailable · {}",
-                    crate::format::fmt_meter_reason(reason)
-                ),
-                theme.warn_style(),
-            )),
-            AccountMeterStateV1::LocalOnly => lines.push(Line::styled(
-                "      5h reset unknown · weekly reset unknown · local only; no provider meter",
-                theme.dim_style(),
-            )),
-            AccountMeterStateV1::Metered { .. } => {
-                for kind in [CalendarResetKind::FiveHour, CalendarResetKind::Weekly] {
-                    let row = calendar_reset_window(account, kind).map_or_else(
-                        || {
-                            format!(
-                                "      {} reset unknown · exact window not published",
-                                kind.label()
-                            )
-                        },
-                        |window| {
-                            window.resets_at_ms.map_or_else(
-                                || {
-                                    format!(
-                                        "      {} reset unknown · {} published no reset",
-                                        kind.label(),
-                                        window.window
-                                    )
-                                },
-                                |reset| {
-                                    let (_, instant) = calendar_instant(reset);
-                                    format!("      {} {instant} · {}", kind.label(), window.window)
-                                },
-                            )
-                        },
-                    );
-                    lines.push(Line::styled(row, theme.dim_style()));
-                }
-            }
-        }
-    }
-    for group in &groups {
-        let selected = group
-            .accounts
-            .get(model.usage.selected_tab(group))
-            .copied()
-            .or_else(|| group.accounts.first().copied());
-        header_lines.push(
-            selected
-                .and_then(|slot| account_lines.get(slot).copied().flatten())
-                .unwrap_or(0),
-        );
-    }
 }
 
 /// U2 — the `/usage` screen: one block per provider group showing the
@@ -5116,11 +4814,23 @@ fn render_usage(
     let mut chip_hits: Vec<(usize, u16, u16, Hit)> = Vec::new();
     // F2b: each provider group's header line, for cursor-follow scrolling.
     let mut header_lines: Vec<usize> = Vec::new();
+    // 973: the calendar's selected block end (follow) and pinned summary.
+    let mut calendar_layout = usage_calendar::CalendarLayout::default();
 
     let global = model.usage.scope == crate::app::UsageScope::Global;
     let history = model.usage.scope == crate::app::UsageScope::History;
     let models = model.usage.scope == crate::app::UsageScope::Models;
     let calendar = model.usage.scope == crate::app::UsageScope::Calendar;
+    let accent = if calendar {
+        Style::default().fg(crate::theme::readable_fg(theme.gold, theme.bg).into())
+    } else {
+        theme.gold_style()
+    };
+    let failure = if calendar {
+        Style::default().fg(crate::theme::readable_fg(theme.err, theme.bg).into())
+    } else {
+        theme.err_style()
+    };
     lines.push(Line::from(vec![
         Span::styled(
             "USAGE",
@@ -5136,7 +4846,7 @@ fn render_usage(
                 crate::app::UsageScope::Models => " · models",
                 crate::app::UsageScope::Calendar => " · calendar",
             },
-            theme.gold_style(),
+            accent,
         ),
         Span::styled(
             " — meters are provider truth · stats are this device's journal · s switches scope",
@@ -5166,9 +4876,7 @@ fn render_usage(
         scope_spans.push(Span::styled(
             name,
             if model.usage.scope == scope {
-                theme
-                    .gold_style()
-                    .add_modifier(ratatui::style::Modifier::BOLD)
+                accent.add_modifier(ratatui::style::Modifier::BOLD)
             } else {
                 theme.dim_style()
             },
@@ -5176,9 +4884,9 @@ fn render_usage(
         scope_column = scope_column.saturating_add(width);
     }
     scope_spans.extend([
-        Span::styled("    s", theme.gold_style()),
+        Span::styled("    s", accent),
         Span::styled(" next scope · ", theme.dim_style()),
-        Span::styled("← →", theme.gold_style()),
+        Span::styled("← →", accent),
         Span::styled(" account", theme.dim_style()),
     ]);
     lines.push(Line::from(scope_spans));
@@ -5193,7 +4901,7 @@ fn render_usage(
             } else {
                 format!("  filter: {filter}* — bare /usage clears")
             },
-            theme.gold_style(),
+            accent,
         ));
     }
     if model.mode.fabricates_locally() {
@@ -5202,11 +4910,11 @@ fn render_usage(
             theme.dim_style(),
         ));
     } else if model.usage.fetching {
-        lines.push(Line::styled("  fetching…", theme.gold_style()));
+        lines.push(Line::styled("  fetching…", accent));
     } else if let Some(error) = &model.usage.error {
         lines.push(Line::from(vec![
-            Span::styled("  ✗ usage read failed — ", theme.err_style()),
-            Span::styled(error.clone(), theme.err_style()),
+            Span::styled("  ✗ usage read failed — ", failure),
+            Span::styled(error.clone(), failure),
         ]));
     }
     lines.push(Line::raw(""));
@@ -5220,7 +4928,14 @@ fn render_usage(
         render_usage_models(model, theme, &mut lines);
     }
     if calendar {
-        render_usage_calendar(model, theme, area.width, &mut lines, &mut header_lines);
+        usage_calendar::render_usage_calendar(
+            model,
+            theme,
+            area.width,
+            &mut lines,
+            &mut header_lines,
+            &mut calendar_layout,
+        );
     }
 
     if !history && !models && !calendar && model.cache_usage.has_classified_usage() {
@@ -5520,14 +5235,34 @@ fn render_usage(
         // totals footer below. The headline window is the one with the
         // LEAST runway (max utilization): the wall you will hit first.
         if global {
+            // 973: one row per account in the shared display order; the
+            // arrow keys step exactly these rows and the selected one wears
+            // the `>` marker and the hover band.
+            let selected_slot = model.usage.selected_slot();
             for group in &groups {
+                // F2b follow is per GROUP (the cursor indexes groups): each
+                // group contributes its selected account's row.
+                let group_slot = group.accounts.get(model.usage.selected_tab(group)).copied();
                 for &slot in &group.accounts {
                     let Some(account) = report.accounts.get(slot) else {
                         continue;
                     };
                     let alias = account.alias.as_str();
+                    let selected = selected_slot == Some(slot);
+                    if group_slot == Some(slot) {
+                        header_lines.push(lines.len());
+                    }
                     let mut spans = vec![
-                        Span::styled(format!("  {alias:<18}"), theme.bright_style()),
+                        Span::styled(
+                            format!("{} {alias:<18} ", if selected { ">" } else { " " }),
+                            if selected {
+                                theme
+                                    .gold_style()
+                                    .add_modifier(ratatui::style::Modifier::BOLD)
+                            } else {
+                                theme.bright_style()
+                            },
+                        ),
                         Span::styled(
                             format!("{:<14}", ellipsize(&account.provider, 13)),
                             theme.dim_style(),
@@ -5567,11 +5302,13 @@ fn render_usage(
                                 ));
                             }
                         }
-                        haider_protocol::usage::AccountMeterStateV1::Unavailable { reason } => {
+                        haider_protocol::usage::AccountMeterStateV1::Unavailable {
+                            reason, ..
+                        } => {
                             spans.push(Span::styled(
                                 format!(
                                     "meter unavailable · {}",
-                                    crate::format::fmt_meter_reason(reason)
+                                    crate::usage_detail::fmt_meter_reason_friendly(reason)
                                 ),
                                 theme.warn_style(),
                             ));
@@ -5590,7 +5327,12 @@ fn render_usage(
                         ),
                         theme.dim_style(),
                     ));
-                    lines.push(Line::from(spans));
+                    lines.push(usage_account_row(
+                        Line::from(spans),
+                        selected,
+                        area.width,
+                        theme,
+                    ));
                 }
             }
             if !groups.is_empty() {
@@ -5730,11 +5472,14 @@ fn render_usage(
                         lines.push(Line::from(spans));
                     }
                 }
-                AccountMeterStateV1::Unavailable { reason } => {
+                AccountMeterStateV1::Unavailable { reason, .. } => {
                     // The typed reason, honestly — NEVER a fabricated bar.
                     lines.push(Line::from(vec![
                         Span::styled("    meter unavailable · ", theme.warn_style()),
-                        Span::styled(crate::format::fmt_meter_reason(reason), theme.warn_style()),
+                        Span::styled(
+                            crate::usage_detail::fmt_meter_reason_friendly(reason),
+                            theme.warn_style(),
+                        ),
                     ]));
                 }
                 AccountMeterStateV1::LocalOnly => {
@@ -5957,16 +5702,21 @@ fn render_usage(
         }
         crate::app::UsageScope::Models => "↑↓/⇞⇟ scroll · r range · f refresh · s scope · esc back",
         crate::app::UsageScope::History => "PgUp/PgDn scroll · f refresh · s next scope · esc back",
+        // 973: the list scopes step ONE on-screen account per arrow.
         crate::app::UsageScope::Calendar if wide => {
-            "</> account · ↑↓ provider · PgUp/PgDn scroll · f refresh · s next scope · esc back"
+            "↑↓ ←→ account (list order) · b banked reset · PgUp/PgDn scroll · f refresh · s next scope · esc back"
         }
         crate::app::UsageScope::Calendar => {
-            "</> account · ↑↓ provider · f refresh · s scope · esc back"
+            "↑↓ account · ⇞⇟ scroll · b banked · f refresh · s scope · esc back"
         }
-        crate::app::UsageScope::Accounts | crate::app::UsageScope::Global if wide => {
+        crate::app::UsageScope::Global if wide => {
+            "↑↓ ←→ account (list order) · r reveal · f refresh · s next scope · esc back"
+        }
+        crate::app::UsageScope::Global => "↑↓ account · r reveal · f refresh · s scope · esc back",
+        crate::app::UsageScope::Accounts if wide => {
             "←/→ account · ↑↓ provider · r reveal · f refresh · s next scope · esc back"
         }
-        crate::app::UsageScope::Accounts | crate::app::UsageScope::Global => {
+        crate::app::UsageScope::Accounts => {
             "←/→ account · ↑↓ provider · r reveal · f refresh · s scope · esc back"
         }
     };
@@ -5975,32 +5725,77 @@ fn render_usage(
         theme,
         frame,
         area,
-        Line::styled(hint, theme.faint_style()),
+        Line::styled(
+            hint,
+            if calendar {
+                theme.dim_style()
+            } else {
+                theme.faint_style()
+            },
+        ),
         hits,
     );
 
     // RENDER is the single scroll authority (the transcript's law): the
     // frame writes the true max, reconciles the offset, and resolves a
     // cursor-follow latch against ITS OWN line layout.
-    let total = u16::try_from(lines.len()).unwrap_or(u16::MAX);
-    let max_scroll = total.saturating_sub(report_area.height);
+    let visible_height = usize::from(report_area.height);
+    model
+        .usage
+        .scroll_page
+        .set(visible_height.saturating_sub(1).clamp(1, 8));
+    let max_scroll = lines.len().saturating_sub(visible_height);
     model.usage.scroll_max.set(max_scroll);
     let mut scroll = model.usage.scroll.get().min(max_scroll);
     if model.usage.follow_cursor.take() {
-        let header = header_lines
-            .get(model.usage.cursor)
-            .and_then(|&line| u16::try_from(line).ok())
-            .unwrap_or(0);
+        let header = header_lines.get(model.usage.cursor).copied().unwrap_or(0);
         if header < scroll {
             scroll = header;
-        } else if header + 1 >= scroll + report_area.height {
-            scroll = (header + 2)
-                .saturating_sub(report_area.height)
-                .min(max_scroll);
+        } else if header + 1 >= scroll + visible_height {
+            scroll = (header + 2).saturating_sub(visible_height).min(max_scroll);
+        }
+        if let Some(end) = calendar_layout.follow_end {
+            // Bring the block's end into view, but never past its header.
+            if end >= scroll + visible_height {
+                scroll = (end + 1)
+                    .saturating_sub(visible_height)
+                    .min(max_scroll)
+                    .min(header);
+            }
         }
     }
+    // 973: once scrolling hides the calendar's selected-account summary,
+    // it is pinned over the top row so the selected account's reset dates
+    // stay in view (the 80x24 case). A followed header that would sit
+    // under the pin is scrolled one row further up.
+    let pinned = calendar_layout
+        .pinned_summary
+        .filter(|(line, _)| scroll > *line && report_area.height > 2);
+    if pinned.is_some() {
+        let header = header_lines.get(model.usage.cursor).copied();
+        if header == Some(scroll) {
+            scroll = scroll.saturating_sub(1);
+        }
+    }
+    let pinned = pinned.filter(|(line, _)| scroll > *line);
     model.usage.scroll.set(scroll);
-    frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)), report_area);
+    // Slice by the document offset before passing terminal-sized rows to
+    // ratatui, whose Paragraph scroll coordinates are limited to u16.
+    let visible = lines
+        .into_iter()
+        .skip(scroll)
+        .take(visible_height)
+        .collect::<Vec<_>>();
+    frame.render_widget(Paragraph::new(visible), report_area);
+    if let Some((_, summary)) = pinned {
+        frame.render_widget(
+            Paragraph::new(summary),
+            Rect {
+                height: 1,
+                ..report_area
+            },
+        );
+    }
     // The house scroll indicator: `⋮` gutter marks on the edge rows while
     // content hides beyond them.
     if scroll > 0 && report_area.height > 0 {
@@ -6026,14 +5821,16 @@ fn render_usage(
         );
     }
     for (line_index, x, width, hit) in chip_hits {
-        let line = u16::try_from(line_index).unwrap_or(u16::MAX);
-        if line < scroll || line - scroll >= report_area.height || x >= report_area.width {
+        let Ok(row) = u16::try_from(line_index.saturating_sub(scroll)) else {
+            continue;
+        };
+        if line_index < scroll || row >= report_area.height || x >= report_area.width {
             continue;
         }
         hits.push((
             Rect {
                 x: report_area.x + x,
-                y: report_area.y + (line - scroll),
+                y: report_area.y + row,
                 width: width.min(report_area.width - x),
                 height: 1,
             },
@@ -6420,10 +6217,7 @@ fn render_session(
         // A zero-option ask never REPLACES the composer — the composer is
         // its answer line (owner report: select-only chrome rendered an
         // unanswerable question). Its title/body render above the input.
-        model
-            .projection
-            .open_menu()
-            .filter(|menu| !menu.options.is_empty())
+        model.select_menu()
     };
     let ask_menu = if matches!(
         model.input_owner(),
@@ -6920,7 +6714,7 @@ fn render_session(
     );
     // The voice/dictation chip in the TOP-RIGHT of the header (owner: moved off
     // the status bar), opposite the left-aligned wordmark/product line.
-    render_header_voice_chip(model, theme, frame, header_area, header_top_used);
+    render_header_chips(model, theme, frame, header_area, header_top_used);
     // Replace the half-block header mark with the crisp حيدر image on a graphics
     // terminal — same 24×2 footprint, at the fixed slot after the back chip and
     // its two-space gap. No-op (half-block art stays) when header_fits chose the
@@ -7198,6 +6992,7 @@ fn render_session(
         let max_scroll = render_file_review_document(
             review,
             selected,
+            &model.tool_path_context(),
             theme,
             frame,
             transcript_area,
@@ -7752,7 +7547,19 @@ fn render_session(
             .style(theme.text_style()),
             rule_area,
         );
-        let footer = if crate::app::menu_file_review(menu).is_some() {
+        let footer = if crate::app::is_deferred_approval(menu) {
+            // A spend-approval card takes no digits and never wraps: only an
+            // explicit ↓ reaches the spending option.
+            let default = menu
+                .options
+                .first()
+                .map_or("", |option| option.label.as_str());
+            format!(
+                " {} pending · ↓↑ choose · ⏎ confirm (default {default}) · esc later · menu {}",
+                model.projection.pending_menu_count(),
+                menu.id
+            )
+        } else if crate::app::menu_file_review(menu).is_some() {
             format!(
                 " ←→ hunks · ↑↓ scroll · Tab decision · ⏎ apply · 1-{} quick",
                 menu.options.len()
@@ -7767,7 +7574,7 @@ fn render_session(
         };
         let (menu_lines, option_rows) = menu_block(
             menu,
-            model.menu_selection,
+            model.menu_display_selection(menu),
             theme,
             composer_area,
             &footer,
@@ -9673,6 +9480,42 @@ fn graph_strip_line(theme: &Theme, status: &haider_protocol::graph::GraphStatus)
 /// Round 4 — plain character wrap for /loom detail lines: the screen
 /// scrolls VERTICALLY with exact line math (no Paragraph wrap), so long
 /// job/pipe lines fold here instead of clipping.
+/// Greedy word wrap by terminal cells; a word wider than `width` falls back
+/// to [`wrap_plain`]'s cell folding.
+fn wrap_words(text: &str, width: usize) -> Vec<String> {
+    use unicode_width::UnicodeWidthStr;
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split(' ') {
+        let needed = if current.is_empty() {
+            word.width()
+        } else {
+            current.width() + 1 + word.width()
+        };
+        if needed <= width {
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(word);
+            continue;
+        }
+        if !current.is_empty() {
+            lines.push(std::mem::take(&mut current));
+        }
+        if word.width() > width {
+            let mut folded = wrap_plain(word, width);
+            current = folded.pop().unwrap_or_default();
+            lines.extend(folded);
+        } else {
+            current.push_str(word);
+        }
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
 fn wrap_plain(text: &str, width: usize) -> Vec<String> {
     use unicode_width::UnicodeWidthChar;
     // Round 5: fold by TERMINAL CELLS, not scalars — CJK/emoji are two
@@ -11642,7 +11485,10 @@ fn render_subagent(
     ) {
         None
     } else {
-        chip.question_menu()
+        chip.question_menu().filter(|menu| {
+            !crate::app::is_deferred_approval(menu)
+                || model.visible_spend_card().as_ref() == Some(&menu.id)
+        })
     };
     let ask_menu = menu.filter(|menu| menu.options.is_empty());
     let menu = menu.filter(|menu| !menu.options.is_empty());
@@ -12044,13 +11890,24 @@ fn render_subagent(
             .style(theme.text_style()),
             rule_area,
         );
-        let footer = format!(
-            " ↑↓ select · ⏎ confirm · 1-{} quick · the parent turn is not blocked · esc back to session",
-            menu.options.len()
-        );
+        let footer = if crate::app::is_deferred_approval(menu) {
+            let default = menu
+                .options
+                .first()
+                .map_or("", |option| option.label.as_str());
+            format!(
+                " {} pending · ↓↑ choose · ⏎ confirm (default {default}) · esc back to session",
+                chip.transcript.pending_menu_count()
+            )
+        } else {
+            format!(
+                " ↑↓ select · ⏎ confirm · 1-{} quick · the parent turn is not blocked · esc back to session",
+                menu.options.len()
+            )
+        };
         let (menu_lines, option_rows) = menu_block(
             menu,
-            model.menu_selection,
+            model.menu_display_selection(menu),
             theme,
             composer_area,
             &footer,
@@ -12416,6 +12273,15 @@ fn render_aura(
                 lines.push(Line::from(vec![
                     Span::raw("   "),
                     Span::styled(text.as_str(), theme.dim_style()),
+                ]));
+            }
+            TranscriptEntry::Workspace { event } => {
+                lines.push(Line::from(vec![
+                    Span::raw("   "),
+                    Span::styled(
+                        crate::toolview::workspace_event_text(event, &model.tool_path_context()),
+                        theme.dim_style(),
+                    ),
                 ]));
             }
             TranscriptEntry::Refusal {
@@ -12978,6 +12844,7 @@ fn render_plan_document(
 fn render_file_review_document(
     review: &haider_protocol::file_review::FileReview,
     hunk_index: usize,
+    paths: &crate::toolview::PathContext,
     theme: &Theme,
     frame: &mut Frame<'_>,
     area: Rect,
@@ -12997,7 +12864,7 @@ fn render_file_review_document(
         Span::raw(" "),
         Span::styled(format!("◇ {operation} "), theme.gold_style()),
         Span::styled("· ", theme.dim_style()),
-        Span::styled(review.path.clone(), theme.bright_style()),
+        Span::styled(paths.shorten(&review.path), theme.bright_style()),
         Span::styled(
             format!(
                 " · +{} -{} · hunk {}/{}{}",
@@ -14004,7 +13871,7 @@ fn render_composer(
                     "  "
                 };
                 Line::styled(
-                    format!(" {marker}@{}", candidate),
+                    format!(" {marker}@{}", model.display_path(candidate)),
                     if index == completion.selected {
                         theme.menu_style()
                     } else {
@@ -14179,7 +14046,11 @@ fn talk_wave_spans(model: &AppModel, theme: &Theme) -> Vec<Span<'static>> {
 
 /// T2 — the `/talk` setup card's band lines. Handed STATES, never the
 /// key: the key field renders a capped mask length (the login-card law).
-fn talk_setup_lines(card: &crate::talk::TalkSetupCard, theme: &Theme) -> Vec<Line<'static>> {
+fn talk_setup_lines(
+    model: &AppModel,
+    card: &crate::talk::TalkSetupCard,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     use crate::talk::{KeyStage, RuntimeRowState, SetupStage, WhisperRowState};
     const MASK_CAP: usize = 32;
     let mut lines = Vec::new();
@@ -14249,7 +14120,9 @@ fn talk_setup_lines(card: &crate::talk::TalkSetupCard, theme: &Theme) -> Vec<Lin
                 let runtime_selected = card.selection == card.whisper.len();
                 let (runtime_text, runtime_style) = match &card.runtime {
                     RuntimeRowState::Unknown => ("checking…".to_owned(), theme.dim_style()),
-                    RuntimeRowState::Found(path) => (format!("✓ {path}"), theme.ok_style()),
+                    RuntimeRowState::Found(path) => {
+                        (format!("✓ {}", model.display_path(path)), theme.ok_style())
+                    }
                     RuntimeRowState::Missing(hint) => (
                         format!("✗ missing — ⏎ install · {hint}"),
                         theme.warn_style(),
@@ -14501,7 +14374,7 @@ fn composer_lines<'a>(
     // windows, no talk chip (its key field is a secret surface, exactly
     // the login card's reasoning).
     if let Some(card) = model.talk_setup.as_ref() {
-        let mut lines = talk_setup_lines(card, theme);
+        let mut lines = talk_setup_lines(model, card, theme);
         lines.truncate(usize::from(allocated).max(1));
         return (lines, None, Vec::new());
     }
@@ -15057,7 +14930,10 @@ fn render_shells_overlay(
             let line = Line::from(vec![
                 Span::styled(format!("{marker} {kind} · {status} · "), theme.dim_style()),
                 Span::styled(shell.title.clone(), theme.text_style()),
-                Span::styled(format!(" · {}  ", shell.cwd_or_host), theme.dim_style()),
+                Span::styled(
+                    format!(" · {}  ", model.display_path(&shell.cwd_or_host)),
+                    theme.dim_style(),
+                ),
                 Span::styled("[close]", theme.maroon_style()),
             ]);
             close_offsets.push((
@@ -15162,6 +15038,8 @@ fn render_ssh_overlay(
         Constraint::Length(height.min(area.height)),
     ])
     .areas(area);
+    // The saved-profile panel owns blank cells after short metadata too.
+    frame.render_widget(ratatui::widgets::Clear, panel);
     frame.render_widget(
         Paragraph::new(Text::from(lines)).style(theme.text_style().bg(theme.bar_bg.into())),
         panel,
@@ -15197,6 +15075,7 @@ fn render_ssh_form(
         ("port", form.port.clone()),
         ("auth", form.auth_label().to_owned()),
         ("key path / secret", form.credential_display()),
+        // The cwd belongs to the remote SSH host, not this process's HOME.
         ("cwd", form.cwd.clone()),
     ];
     for (index, (label, value)) in fields.into_iter().enumerate() {
@@ -15221,6 +15100,8 @@ fn render_ssh_form(
         Constraint::Length(height.min(area.height)),
     ])
     .areas(area);
+    // The form owns its panel, including blank cells after field values.
+    frame.render_widget(ratatui::widgets::Clear, panel);
     frame.render_widget(
         Paragraph::new(Text::from(lines)).style(theme.text_style().bg(theme.bar_bg.into())),
         panel,
@@ -15403,7 +15284,10 @@ fn render_monitors_overlay(
             let state = model.monitor_row_state(monitor);
             let chip = crate::app::monitor_state_chip(state);
             let head = format!(" {marker} {} · ", monitor.monitor_id);
-            let source = crate::app::monitor_source_summary(monitor);
+            let source = crate::app::monitor_source_summary_with_context(
+                monitor,
+                &model.tool_path_context(),
+            );
             let mut spans = vec![
                 Span::styled(head.clone(), theme.dim_style()),
                 Span::styled(source.clone(), theme.text_style()),
@@ -16004,6 +15888,15 @@ fn transcript_lines<'a>(
             lines.push(Line::from(vec![
                 Span::raw("   "),
                 Span::styled(text.as_str(), theme.dim_style()),
+            ]));
+        }
+        TranscriptEntry::Workspace { event } => {
+            lines.push(Line::from(vec![
+                Span::raw("   "),
+                Span::styled(
+                    crate::toolview::workspace_event_text(event, ctx.paths),
+                    theme.dim_style(),
+                ),
             ]));
         }
         TranscriptEntry::Refusal {
@@ -17486,7 +17379,9 @@ fn item_lines<'a>(
                     format!("  ↩ {}", result.summary_line()),
                     theme.gold_style(),
                 ));
-            } else if let Some((_, label)) = crate::projection::image_created_fact(kind, data) {
+            } else if let Some((_, label)) =
+                crate::projection::image_created_fact_with_context(kind, data, ctx.paths)
+            {
                 let suffix = label.strip_prefix("🖼 image").unwrap_or(&label);
                 lines.push(Line::from(vec![
                     Span::raw("  "),

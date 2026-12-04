@@ -544,6 +544,194 @@ async fn client_side_event_drops_surface_as_events_lost() {
     );
 }
 
+/// THE LAW (973 aged initial open): a loss report FOLLOWS every frame the
+/// client had already queued when it dropped one. A drop happens only while
+/// the client's event channel is full; reporting the loss ahead of that
+/// queue made the driver reattach and discard progress the attachment had
+/// already received, so a slow consumer replayed the same cursor until its
+/// two-attempt budget was spent ("2 journal replays made no progress").
+///
+/// The flood is fully read (queued or dropped) before a single reply is
+/// consumed, so the final loss report follows every surviving event; all
+/// reports accounting for the dropped remainder, then nothing.
+///
+/// MUTATION CHECK: freeze a zero queue length when observing loss. Expected
+/// failure: surviving events follow the final loss report.
+#[tokio::test]
+async fn loss_report_follows_every_event_queued_before_the_drop() {
+    const FLOOD: usize = 3_000;
+    let dir = short_dir();
+    let endpoint = dir.path().join("ordered.sock");
+    let _peer = spawn_fake_peer(&endpoint, |mut stream, mut decoder| async move {
+        // The first request belongs to a private read barrier; the second is
+        // sent by the running link, after its loss baseline is installed.
+        let mut requests = Vec::new();
+        while requests.len() < 2 {
+            for frame in read_frames(&mut stream, &mut decoder).await {
+                if let WireFrame::Request { request_id, .. } = frame {
+                    requests.push(request_id);
+                }
+            }
+        }
+        let att = attachment(8);
+        let sid = session(8);
+        for seq in 1..=FLOOD as u64 {
+            write_frame(
+                &mut stream,
+                &WireFrame::Event {
+                    attachment_id: att.clone(),
+                    session_id: sid.clone(),
+                    envelope: envelope(&sid, seq),
+                },
+            )
+            .await;
+        }
+        write_frame(
+            &mut stream,
+            &WireFrame::Response {
+                request_id: requests.remove(0),
+                body: ResponseBody::Error {
+                    code: "read_barrier".into(),
+                    message: "all flood frames decoded before this response".into(),
+                    retryable: false,
+                    data: None,
+                },
+            },
+        )
+        .await;
+        loop {
+            if read_frames(&mut stream, &mut decoder).await.is_empty() {
+                return;
+            }
+        }
+    });
+
+    let connected = connect(&endpoint, ClientConfig::default())
+        .await
+        .expect("connect fake peer");
+    let barrier = connected
+        .client
+        .begin_request(request_body(LiveCommand::List { cursor: None }))
+        .await
+        .expect("start read barrier");
+    let mut link = Link::start(
+        connected.client,
+        profile_for(dir.path(), &endpoint),
+        ClientConfig::default(),
+    );
+    link.commands
+        .send(LiveCommand::List { cursor: None })
+        .await
+        .expect("start flood");
+    // Correlation bypasses the full events channel. Receiving this response
+    // proves every preceding frame has been queued or dropped, without sleeps.
+    tokio::time::timeout(BOUND, barrier.wait())
+        .await
+        .expect("read barrier deadline")
+        .expect("read barrier response");
+
+    let mut events = 0_usize;
+    let mut last_seq = 0_u64;
+    let mut lost = 0_usize;
+    let mut last_was_loss = false;
+    while events + lost < FLOOD {
+        match next_reply(&mut link).await {
+            LiveReply::Event { envelope, .. } => {
+                events += 1;
+                assert!(envelope.seq > last_seq, "events stay in journal order");
+                last_seq = envelope.seq;
+                last_was_loss = false;
+            }
+            LiveReply::EventsLost { count } => {
+                assert!(count > 0);
+                lost += usize::try_from(count).expect("count fits");
+                last_was_loss = true;
+            }
+            other => panic!("unexpected reply during the flood: {other:?}"),
+        }
+        assert!(
+            events + lost <= FLOOD,
+            "loss accounting must not invent frames"
+        );
+    }
+    assert!(lost > 0, "the flood must overrun the client channel");
+    assert!(
+        last_was_loss,
+        "the final loss report must follow every surviving queued event"
+    );
+    let after = tokio::time::timeout(Duration::from_millis(300), link.replies.recv()).await;
+    assert!(
+        after.is_err(),
+        "no queued event may follow the loss report: {after:?}"
+    );
+}
+
+/// Loss from one attachment must become repairable while another attachment
+/// keeps the connection busy. The peer sends until the test stops it, and a
+/// deliberately slow consumer keeps the client channel under backpressure.
+/// MUTATION CHECK: require `events.is_empty()` before reporting the completed
+/// FIFO prefix; the notification then misses its observation deadline.
+#[tokio::test]
+async fn continuous_other_attachment_traffic_cannot_starve_loss_reporting() {
+    let dir = short_dir();
+    let endpoint = dir.path().join("continuous.sock");
+    let (stop, mut stopped) = tokio::sync::oneshot::channel();
+    let peer = spawn_fake_peer(&endpoint, |mut stream, mut decoder| async move {
+        // The link sends this only after installing its loss baseline.
+        loop {
+            if read_frames(&mut stream, &mut decoder)
+                .await
+                .iter()
+                .any(|frame| matches!(frame, WireFrame::Request { .. }))
+            {
+                break;
+            }
+        }
+        let mut seq = 0;
+        loop {
+            let mut batch = Vec::new();
+            for _ in 0..256 {
+                seq += 1;
+                // The original attachment stops after the initial flood;
+                // another attachment continues indefinitely on this link.
+                let n = if seq <= 3_000 { 8 } else { 9 };
+                let sid = session(n);
+                batch.extend(encoded(&WireFrame::Event {
+                    attachment_id: attachment(n),
+                    session_id: sid.clone(),
+                    envelope: envelope(&sid, seq),
+                }));
+            }
+            tokio::select! {
+                biased;
+                _ = &mut stopped => return,
+                result = stream.write_all(&batch) => result.expect("continuous flood"),
+            }
+        }
+    });
+    let mut link = link_to(dir.path(), &endpoint).await;
+    link.commands
+        .send(LiveCommand::List { cursor: None })
+        .await
+        .expect("start continuous flood");
+    let observed = tokio::time::timeout(BOUND, async {
+        loop {
+            match next_reply(&mut link).await {
+                LiveReply::EventsLost { count } => break count,
+                LiveReply::Event { .. } => tokio::time::sleep(Duration::from_millis(1)).await,
+                other => panic!("unexpected reply during continuous flood: {other:?}"),
+            }
+        }
+    })
+    .await;
+    let _ = stop.send(());
+    tokio::time::timeout(BOUND, peer)
+        .await
+        .expect("peer must stop")
+        .expect("peer task");
+    assert!(observed.expect("loss reporting must not wait for a quiet channel") > 0);
+}
+
 // ------------------------------------------------ 4. pure mapping laws --
 
 /// THE LAW: `AttachCaughtUp` is the catch-up boundary, not noise.

@@ -1,0 +1,112 @@
+   Compiling mixed_warn v0.1.0 (<WORKDIR>/mixed_warn)
+error[E0308]: mismatched types
+  --> src/lib.rs:17:21
+   |
+17 | pub fn e1() -> u8 { "x" }
+   |                --   ^^^ expected `u8`, found `&str`
+   |                |
+   |                expected `u8` because of return type
+
+error[E0308]: mismatched types
+  --> src/lib.rs:18:21
+   |
+18 | pub fn e2() -> u8 { "y" }
+   |                --   ^^^ expected `u8`, found `&str`
+   |                |
+   |                expected `u8` because of return type
+
+warning: unused variable: `unused_0`
+ --> src/lib.rs:2:19
+  |
+2 | pub fn w0() { let unused_0 = 0; }
+  |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_0`
+  |
+  = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `unused_1`
+ --> src/lib.rs:3:19
+  |
+3 | pub fn w1() { let unused_1 = 1; }
+  |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_1`
+
+warning: unused variable: `unused_2`
+ --> src/lib.rs:4:19
+  |
+4 | pub fn w2() { let unused_2 = 2; }
+  |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_2`
+
+warning: unused variable: `unused_3`
+ --> src/lib.rs:5:19
+  |
+5 | pub fn w3() { let unused_3 = 3; }
+  |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_3`
+
+warning: unused variable: `unused_4`
+ --> src/lib.rs:6:19
+  |
+6 | pub fn w4() { let unused_4 = 4; }
+  |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_4`
+
+warning: unused variable: `unused_5`
+ --> src/lib.rs:7:19
+  |
+7 | pub fn w5() { let unused_5 = 5; }
+  |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_5`
+
+warning: unused variable: `unused_6`
+ --> src/lib.rs:8:19
+  |
+8 | pub fn w6() { let unused_6 = 6; }
+  |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_6`
+
+warning: unused variable: `unused_7`
+ --> src/lib.rs:9:19
+  |
+9 | pub fn w7() { let unused_7 = 7; }
+  |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_7`
+
+warning: unused variable: `unused_8`
+  --> src/lib.rs:10:19
+   |
+10 | pub fn w8() { let unused_8 = 8; }
+   |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_8`
+
+warning: unused variable: `unused_9`
+  --> src/lib.rs:11:19
+   |
+11 | pub fn w9() { let unused_9 = 9; }
+   |                   ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_9`
+
+warning: unused variable: `unused_10`
+  --> src/lib.rs:12:20
+   |
+12 | pub fn w10() { let unused_10 = 10; }
+   |                    ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_10`
+
+warning: unused variable: `unused_11`
+  --> src/lib.rs:13:20
+   |
+13 | pub fn w11() { let unused_11 = 11; }
+   |                    ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_11`
+
+warning: unused variable: `unused_12`
+  --> src/lib.rs:14:20
+   |
+14 | pub fn w12() { let unused_12 = 12; }
+   |                    ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_12`
+
+warning: unused variable: `unused_13`
+  --> src/lib.rs:15:20
+   |
+15 | pub fn w13() { let unused_13 = 13; }
+   |                    ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_13`
+
+warning: unused variable: `unused_14`
+  --> src/lib.rs:16:20
+   |
+16 | pub fn w14() { let unused_14 = 14; }
+   |                    ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused_14`
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `mixed_warn` (lib) generated 15 warnings
+error: could not compile `mixed_warn` (lib) due to 2 previous errors; 15 warnings emitted

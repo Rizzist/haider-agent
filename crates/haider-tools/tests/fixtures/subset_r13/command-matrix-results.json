@@ -1,0 +1,1122 @@
+{
+  "checks": 75,
+  "required_checks": 71,
+  "failures": [
+    {
+      "kind": "test",
+      "command": "nice cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "nice -n 5 cargo t",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "/usr/bin/nice cargo bench",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "env nice cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "time nice cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "rustup run 1.95.0 cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "rustup run 1.95.0 cargo bench",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "rustup run 1.95.0 cargo nextest run",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "nohup cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "caffeinate -i cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    }
+  ],
+  "rows": [
+    {
+      "kind": "test",
+      "command": "cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo t",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo bench",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo test --no-run",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo nextest run",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo nextest --color never --profile ci run",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo nextest --config-file nextest.toml run",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo +1.95.0 test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo --color never --config build.jobs=2 test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo -Z unstable-options test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo --manifest-path Cargo.toml test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo --target-dir target --lockfile-path Cargo.lock test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo -C . test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo test && cargo check",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo check; cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo check | cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "(cargo test)",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "false || cargo t",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo check && (cargo bench)",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "if cargo check; then cargo test; fi",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "while cargo test; do break; done",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "{ cargo test; }",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo check\ncargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "cargo check; >out cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "env cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "env -u RUSTFLAGS cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "env -C . cargo t",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "env -S \"cargo test\"",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "env --unset=RUSTFLAGS -- cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "time cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "time -p cargo t",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "command -p cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "exec cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "timeout 30 cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "timeout -k 1 30 cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "sudo -n -u worker cargo test",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "sh -c \"cargo test\"",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "bash -lc \"cargo t\"",
+      "expected": true,
+      "classified_test": true,
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "nice cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "nice -n 5 cargo t",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "/usr/bin/nice cargo bench",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "env nice cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "time nice cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "rustup run 1.95.0 cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "rustup run 1.95.0 cargo bench",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "rustup run 1.95.0 cargo nextest run",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "nohup cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "test",
+      "command": "caffeinate -i cargo test",
+      "expected": true,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo build",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo b",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo check",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo clippy",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo fmt",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo nextest list",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo nextest --profile run list",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo nextest help run",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo --config test check",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo --color \"\" check",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "echo cargo test",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "printf \"%s\" \"cargo test\"",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cargo check # cargo test",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "env -u cargo echo test",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "command -v cargo test",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "sudo -l cargo test",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "time -f \"cargo test\" cargo check",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "sh -c \"echo okay\" -c \"cargo test\"",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "cat <<'EOF'\ncargo test\nEOF",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "echo \"\" cargo test",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "nice echo cargo test",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "rustup which cargo",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "non-test",
+      "command": "env -S \"echo cargo test\"",
+      "expected": false,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 20 errors, 0 warnings; shown 7 of 20 errors, 0 of 0 warnings; 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "configured Cargo alias",
+      "command": "cargo qa",
+      "expected": null,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "shell variable executable",
+      "command": "CARGO=cargo; \"$CARGO\" test",
+      "expected": null,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "quoted command substitution",
+      "command": "printf \"%s\" \"$(cargo test)\"",
+      "expected": null,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    },
+    {
+      "kind": "quoted backtick command substitution",
+      "command": "printf \"%s\" \"`cargo test`\"",
+      "expected": null,
+      "classified_test": false,
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 0 warnings; shown 9 of 40 errors, 0 of 0 warnings; 0 blocks shortened; 31 error bodies omitted (headline/location index retained for 0)"
+        ]
+      },
+      "provenance": "production classifier/reducer called on native capture; command syntax matrix, not native execution"
+    }
+  ]
+}

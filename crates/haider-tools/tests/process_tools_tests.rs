@@ -29,6 +29,23 @@ struct SharedJournal {
     changed: Arc<Notify>,
 }
 
+struct GatedOutcomeJournal {
+    inner: SharedJournal,
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+}
+
+#[async_trait]
+impl JournalSink for GatedOutcomeJournal {
+    async fn append(&mut self, payload: EventPayload) -> ToolResult<()> {
+        if matches!(&payload, EventPayload::Effect(EffectPhase::Outcome { .. })) {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
+        self.inner.append(payload).await
+    }
+}
+
 struct SwapCwdJournal {
     target: std::path::PathBuf,
     anchored: std::path::PathBuf,
@@ -720,7 +737,9 @@ async fn hard_output_cap_terminates_the_process_group_and_reports_the_ledgered_l
     broker.close().await.expect("broker closes");
 }
 
-#[tokio::test(start_paused = true)]
+// Process-group teardown runs on the real kernel clock. Paused Tokio time can
+// exhaust cleanup confirmation before the kernel has processed SIGKILL.
+#[tokio::test]
 async fn wall_timeout_terminates_the_process_group_and_reports_the_ledgered_limit() {
     let workspace = tempfile::tempdir().expect("tempdir");
     let descendant_started = workspace.path().join("timeout-descendant-started.log");
@@ -766,10 +785,13 @@ async fn wall_timeout_terminates_the_process_group_and_reports_the_ledgered_limi
         descendant_started.exists(),
         "owned descendant starts before the timeout"
     );
-    tokio::time::advance(wall_timeout).await;
+    tokio::time::sleep(wall_timeout).await;
     settle().await;
-    tokio::time::advance(kill_grace).await;
-    let result = execution.wait().await.expect("bounded process result");
+    tokio::time::sleep(kill_grace).await;
+    let result = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, execution.wait())
+        .await
+        .expect("bounded process completion")
+        .expect("bounded process result");
     assert_eq!(result.status, ToolStatus::Failed);
     assert_eq!(
         result.limit_reached,
@@ -836,6 +858,10 @@ async fn late_cancellation_during_cas_preserves_natural_completion_and_descendan
     tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, entered.notified())
         .await
         .expect("CAS ingestion starts");
+    assert!(
+        !execution.is_live(),
+        "a command awaiting final CAS bookkeeping is ineligible for handoff"
+    );
     let deadline = std::time::Instant::now() + haider_platform::TEST_WAIT_TIMEOUT;
     while std::time::Instant::now() < deadline {
         if fs::read_to_string(&descendant_started).is_ok_and(|value| !value.is_empty()) {
@@ -1845,5 +1871,331 @@ fn assert_descendant_group_swept_with_wait(started: &Path, mut wait: impl FnMut(
             panic!("owned group {pid} survived teardown; killed for fixture cleanup");
         }
         wait();
+    }
+}
+
+/// A clock jump beyond the old 60 s wall cannot terminate productive work.
+#[tokio::test(start_paused = true)]
+async fn autobackground_default_bounds_survive_ninety_seconds_then_detach_once() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let (mut broker, journal) = broker(workspace.path());
+    let mut execution = broker.process_exec(
+        &ProcessExec::new("no-default-wall", "printf 'once\n' >> starts; while [ ! -f finish ]; do sleep 0.01; done; printf done"),
+        &process_policy(), RecordingCas::default(), RecordingOutput::default(), ProcessBounds::default(),
+    ).await.expect("spawn");
+    let deadline = std::time::Instant::now() + haider_platform::TEST_WAIT_TIMEOUT;
+    while std::time::Instant::now() < deadline {
+        if std::fs::read_to_string(workspace.path().join("starts"))
+            .is_ok_and(|starts| starts == "once\n")
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("starts")).expect("original process ready"),
+        "once\n"
+    );
+    settle().await;
+    tokio::time::advance(Duration::from_secs(90)).await;
+    settle().await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1), execution.observe())
+            .await
+            .is_err(),
+        "old wall must not terminate the command"
+    );
+    execution.detach().await.expect("transfer");
+    broker.close().await.expect("foreground fence released");
+    tokio::time::resume();
+    std::fs::write(workspace.path().join("finish"), b"done").expect("release");
+    let result = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, execution.wait())
+        .await
+        .expect("completion")
+        .expect("result");
+    assert_eq!(result.exit_code, Some(0));
+    assert_eq!(result.limit_reached, None);
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("starts")).expect("starts"),
+        "once\n"
+    );
+    let phases = journal.lock().expect("journal");
+    assert_eq!(
+        phases
+            .iter()
+            .filter(|p| matches!(p, EventPayload::Effect(EffectPhase::Intent(_))))
+            .count(),
+        1,
+        "authorization/spawn happens once"
+    );
+    assert_eq!(
+        phases
+            .iter()
+            .filter(|p| matches!(p, EventPayload::Effect(EffectPhase::Outcome { .. })))
+            .count(),
+        1,
+        "one foreground terminal at handoff"
+    );
+}
+
+/// A detached sink error must sweep the owned group without a caller cancellation.
+#[tokio::test]
+async fn autobackground_detached_output_failure_awaits_owned_group_teardown() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let (mut broker, _) = broker(workspace.path());
+    let mut execution = broker
+        .process_exec(
+            &ProcessExec::new(
+                "detached-output-failure",
+                concat!(
+                    "echo $$ > group-pid; ",
+                    "while [ ! -f emit ]; do sleep 0.01; done; printf late-output; ",
+                    "while [ ! -f finish ]; do sleep 0.01; done"
+                ),
+            ),
+            &process_policy(),
+            RecordingCas::default(),
+            FailingOutput::default(),
+            ProcessBounds {
+                kill_grace: Duration::from_millis(100),
+                ..ProcessBounds::default()
+            },
+        )
+        .await
+        .expect("spawn");
+    let transfer = execution.detach().await;
+    let closed = broker.close().await;
+    fs::write(workspace.path().join("emit"), b"emit").expect("release detached output");
+    let mut completion = Box::pin(execution.wait());
+    let observed =
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, completion.as_mut()).await;
+    let swept_before_cleanup = observed.is_ok();
+    // A broken sweep may leave the original command waiting. Let that same
+    // command exit, then await its supervisor before any failing assertion.
+    fs::write(workspace.path().join("finish"), b"finish").expect("release fixture cleanup");
+    let result = match observed {
+        Ok(result) => result,
+        Err(_) => tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, completion.as_mut())
+            .await
+            .expect("released command and supervisor finish during cleanup"),
+    };
+    assert_descendant_group_swept(&workspace.path().join("group-pid"));
+    transfer.expect("transfer");
+    closed.expect("foreground fence released");
+    assert!(
+        swept_before_cleanup,
+        "detached output failure must await group teardown before fixture cleanup"
+    );
+    assert!(matches!(
+        result,
+        Err(ToolError::Runtime { message }) if message.contains("injected output sink failure")
+    ));
+}
+
+/// Durable transfer owns supervision before the awaited foreground outcome.
+#[tokio::test]
+async fn autobackground_broker_close_or_drop_during_terminal_write_keeps_same_process() {
+    for abandon in [false, true] {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let journal = SharedJournal::default();
+        let phases = journal.observer();
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let mut broker = EffectBroker::new_at(
+            Box::new(GatedOutcomeJournal {
+                inner: journal,
+                entered: Arc::clone(&entered),
+                release: Arc::clone(&release),
+            }),
+            workspace.path(),
+            SessionId::new("transfer-write-session"),
+            3,
+            1_700_000_000_000,
+        )
+        .expect("broker");
+        let mut execution = broker.process_exec(
+            &ProcessExec::new("transfer-write", "printf 'once\n' >> starts; while [ ! -f finish ]; do sleep 0.01; done; printf done"),
+            &process_policy(), RecordingCas::default(), RecordingOutput::default(), ProcessBounds::default(),
+        ).await.expect("spawn");
+        let transfer = tokio::spawn(async move {
+            execution.detach().await.expect("transfer");
+            execution
+        });
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, entered.notified())
+            .await
+            .expect("terminal write gated");
+        let close = if abandon {
+            drop(broker);
+            None
+        } else {
+            Some(tokio::spawn(async move { broker.close().await }))
+        };
+        // Let broker cancellation/abandonment run while the write stays gated.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        release.notify_one();
+        let execution = transfer.await.expect("registration joins");
+        if let Some(close) = close {
+            tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, close)
+                .await
+                .expect("foreground close released")
+                .expect("close joins")
+                .expect("close");
+        }
+        std::fs::write(workspace.path().join("finish"), b"done").expect("release process");
+        let result = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, execution.wait())
+            .await
+            .expect("completion")
+            .expect("result");
+        assert_eq!(result.status, ToolStatus::Completed, "abandon={abandon}");
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(
+            std::fs::read_to_string(workspace.path().join("starts")).expect("starts"),
+            "once\n"
+        );
+        assert_eq!(
+            phases
+                .lock()
+                .expect("phases")
+                .iter()
+                .filter(|payload| matches!(
+                    payload,
+                    EventPayload::Effect(EffectPhase::Outcome { .. })
+                ))
+                .count(),
+            1
+        );
+    }
+}
+
+/// Preparing ownership must survive a broker before TaskStarted can commit.
+#[tokio::test]
+async fn autobackground_handoff_preparation_survives_broker_close_or_drop_before_registration() {
+    use std::future::Future as _;
+    use std::task::{Context, Poll, Waker};
+
+    struct Cleanup {
+        pid: i32,
+        finish: std::path::PathBuf,
+        armed: bool,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            if self.armed {
+                let _ = fs::write(&self.finish, b"finish");
+                if let Some(pid) = haider_platform::ProcessId::from_raw(self.pid) {
+                    let _ = haider_platform::signal_process_group_id(
+                        pid,
+                        haider_platform::ProcessSignal::Kill,
+                    );
+                }
+            }
+        }
+    }
+
+    for abandon in [false, true] {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let (mut broker, phases) = broker(workspace.path());
+        let output = RecordingOutput::default();
+        let observed_output = output.observer();
+        let mut execution = broker
+            .process_exec(
+                &ProcessExec::new(
+                    "preparing-transfer",
+                    "printf 'once\\n' >> starts; printf 'before\\n'; while [ ! -f finish ]; do sleep 0.01; done; printf 'after\\n'; exit 7",
+                ),
+                &process_policy(),
+                RecordingCas::default(),
+                output,
+                ProcessBounds::default(),
+            )
+            .await
+            .expect("spawn");
+        let pid = execution.pid();
+        let mut cleanup = Cleanup {
+            pid,
+            finish: workspace.path().join("finish"),
+            armed: true,
+        };
+        execution.begin_handoff();
+        let mut closing = if abandon {
+            drop(broker);
+            None
+        } else {
+            Some(Box::pin(broker.close()))
+        };
+        let mut close_result = None;
+        let mut closed_before_registration = false;
+        if let Some(close) = closing.as_mut() {
+            let mut context = Context::from_waker(Waker::noop());
+            if let Poll::Ready(result) = close.as_mut().poll(&mut context) {
+                closed_before_registration = true;
+                close_result = Some(Ok(result));
+            }
+        }
+        // Let an aborted broker finalizer drop before completing registration.
+        settle().await;
+        let outcomes_before_registration = phases
+            .lock()
+            .expect("phases")
+            .iter()
+            .filter(|payload| matches!(payload, EventPayload::Effect(EffectPhase::Outcome { .. })))
+            .count();
+        let transfer = execution.detach().await;
+        if close_result.is_none()
+            && let Some(close) = closing.as_mut()
+        {
+            close_result = Some(
+                tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, close.as_mut()).await,
+            );
+        }
+        fs::write(&cleanup.finish, b"finish").expect("release original process");
+        let result =
+            tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, execution.wait()).await;
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+            while haider_tools::probe_group_liveness(pid) != haider_tools::PidLiveness::Dead {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("owned fixture group exits");
+        cleanup.armed = false;
+
+        assert!(
+            !closed_before_registration,
+            "close must await the durable handoff"
+        );
+        assert_eq!(
+            outcomes_before_registration, 0,
+            "preparation is not a durable receipt"
+        );
+        transfer.expect("durable handoff");
+        if let Some(result) = close_result {
+            result.expect("close released").expect("close");
+        }
+        let result = result
+            .expect("completion")
+            .expect("original supervisor result");
+        assert_eq!(result.exit_code, Some(7), "abandon={abandon}");
+        assert_eq!(result.limit_reached, None);
+        assert_eq!(
+            fs::read_to_string(workspace.path().join("starts")).expect("starts"),
+            "once\n"
+        );
+        assert_eq!(
+            output_bytes(&observed_output.lock().expect("output")),
+            b"before\nafter\n".to_vec(),
+        );
+        assert_eq!(
+            phases
+                .lock()
+                .expect("phases")
+                .iter()
+                .filter(|payload| matches!(
+                    payload,
+                    EventPayload::Effect(EffectPhase::Outcome { .. })
+                ))
+                .count(),
+            1,
+        );
     }
 }

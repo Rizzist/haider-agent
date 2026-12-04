@@ -227,8 +227,8 @@ impl World {
         // observation allowance, then add each real foreground process's
         // nested budgets. The 30s process-start allowance is the existing
         // cold-PowerShell fixture policy in daemond/tests/support/mod.rs,
-        // not a measured latency claim. ProcessBounds supplies 60s wall +
-        // 2s termination + 2s post-termination pipe drain. Two workspace
+        // not a measured latency claim. Foreground observation supplies 60s;
+        // cancellation allows 2s termination + 2s pipe drain. Two workspace
         // receipts each have a 500ms wall cap (tools/workspace_receipt.rs).
         // Thus one process is 10 + 30 + 60 + 2 + 2 + 2*0.5 = 105s;
         // graph-only fixtures retain 10s. Passing waits never spend a delay.
@@ -237,7 +237,7 @@ impl World {
         let workspace_receipts = Duration::from_millis(500) * 2;
         let process_bounds = haider_tools::ProcessBounds::default();
         let per_process = process_start_allowance
-            + process_bounds.wall_timeout
+            + crate::tasks::FOREGROUND_WAIT
             + process_bounds.kill_grace * 2
             + workspace_receipts;
         let budget_sum = graph_journal_observation + per_process * foreground_processes;
@@ -884,8 +884,8 @@ fn child_tool_pack_excludes_root_authority_tools() {
     );
     assert_eq!(
         root.len(),
-        child.len() + 5,
-        "exactly five tools removed (todo_write, graph_evidence, computer, plan, loom_register)"
+        child.len() + 6,
+        "six root-only tools include usage_reset_apply alongside the five existing exclusions"
     );
     for definition in &child {
         assert!(

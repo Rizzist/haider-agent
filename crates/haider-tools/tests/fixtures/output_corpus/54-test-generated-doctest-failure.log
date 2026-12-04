@@ -1,0 +1,28 @@
+   Compiling output_doctest_failure v0.1.0 (/work/haiderharness/state/scratch/output-reducers-gen/doctest-failure)
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+   Doc-tests output_doctest_failure
+
+running 1 test
+test src/lib.rs - example (line 3) ... FAILED
+
+failures:
+
+---- src/lib.rs - example (line 3) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (127035127) panicked at src/lib.rs:3:1:
+assertion `left == right` failed
+  left: 4
+ right: 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - example (line 3)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+error: doctest failed, to rerun pass `--doc`

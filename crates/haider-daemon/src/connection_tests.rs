@@ -370,8 +370,8 @@ fn welcome_features_pin_served_management_families() {
     );
     assert_eq!(
         welcome_features().len(),
-        125,
-        "merged stop and typed SSH capabilities extend the served feature set"
+        127,
+        "committed child resolution extends the served feature set"
     );
     assert_eq!(
         welcome_features(),
@@ -408,6 +408,7 @@ fn welcome_features_pin_served_management_families() {
             haider_rpc::FEATURE_FALLBACK_CHAIN_V1.to_owned(),
             haider_rpc::FEATURE_HEADLESS_RUN_V1.to_owned(),
             haider_rpc::FEATURE_AGENT_CLI_V1.to_owned(),
+            haider_rpc::FEATURE_AGENT_RESOLVE_V1.to_owned(),
             haider_rpc::FEATURE_HAIDER_CODE_PLAN_STATUS_V1.to_owned(),
             haider_rpc::FEATURE_LOOM_AUTHORING_V1.to_owned(),
             haider_rpc::FEATURE_LOOM_CLI_PRESENCE_V1.to_owned(),
@@ -493,6 +494,7 @@ fn welcome_features_pin_served_management_families() {
             FEATURE_TURN_CONTROL_V1.to_owned(),
             haider_rpc::FEATURE_TURN_RETRACT_V1.to_owned(),
             haider_rpc::FEATURE_USAGE_REPORT_V1.to_owned(),
+            haider_rpc::FEATURE_USAGE_RESET_APPLY_V1.to_owned(),
             haider_rpc::FEATURE_USAGE_HISTORY_V1.to_owned(),
             haider_rpc::FEATURE_QUEUE_CONTROL_V1.to_owned(),
             haider_rpc::FEATURE_PEER_MESSAGING_V1.to_owned(),
@@ -566,6 +568,11 @@ fn activity_token_requires_hello_request_and_follows_newer_withholding() {
     assert!(
         !newest_withheld
             .features
+            .contains(haider_rpc::FEATURE_AGENT_RESOLVE_V1)
+    );
+    assert!(
+        newest_withheld
+            .features
             .contains(FEATURE_SSH_TYPED_SETUP_ERRORS_V1)
     );
     assert!(
@@ -576,8 +583,10 @@ fn activity_token_requires_hello_request_and_follows_newer_withholding() {
     let mut retained = newest_withheld.features.clone();
     let mut next_limit = newest_withheld.bytes.len() - 5;
     for newer in [
+        FEATURE_SSH_TYPED_SETUP_ERRORS_V1,
         haider_rpc::FEATURE_HELPER_STOP_V1,
         haider_rpc::FEATURE_RUN_STOP_SCOPE_V1,
+        haider_rpc::FEATURE_USAGE_RESET_APPLY_V1,
     ] {
         let next = encode_welcome_for_peer(welcome.clone(), next_limit)
             .expect("next merged token withheld before activity");
@@ -797,9 +806,11 @@ fn tight_welcome_withholds_new_stop_and_ssh_tokens_before_wave56_features() {
         let mut preceding = current.clone();
         let mut preceding_len = full.len() - 4;
         for token in [
+            haider_rpc::FEATURE_AGENT_RESOLVE_V1,
             FEATURE_SSH_TYPED_SETUP_ERRORS_V1,
             haider_rpc::FEATURE_HELPER_STOP_V1,
             haider_rpc::FEATURE_RUN_STOP_SCOPE_V1,
+            haider_rpc::FEATURE_USAGE_RESET_APPLY_V1,
         ] {
             assert!(preceding.features.remove(token));
             let expected = uds_codec::encode(&WireFrame::Welcome(preceding.clone()), usize::MAX)
@@ -912,6 +923,13 @@ async fn tight_welcome_dispatch_preserves_wave56_bytes_with_cold_and_warm_cache(
             );
             let bytes = outbound_bytes(lane.recv().await.expect("Welcome queued").bytes);
             let grant = grant.expect("connection grant");
+            assert_eq!(
+                grant
+                    .features
+                    .contains(haider_rpc::FEATURE_USAGE_RESET_APPLY_V1),
+                ample,
+                "the reset request shape follows the actual Welcome grant"
+            );
             if ample {
                 assert!(grant.features.contains(FEATURE_SSH_TYPED_SETUP_ERRORS_V1));
             } else {
@@ -2975,6 +2993,7 @@ fn gate_f2_legacy_event_frame_strips_metrics_activity() {
                 head_seq: 12,
                 metadata: None,
                 latest_context_footprint: None,
+                running_tasks: None,
                 envelopes: vec![envelope],
             },
         },
@@ -3514,6 +3533,7 @@ fn activity_peer_classes_preserve_historical_bytes_on_every_envelope_path() {
                         head_seq: 1,
                         metadata: None,
                         latest_context_footprint: None,
+                        running_tasks: None,
                         envelopes: vec![envelope],
                     },
                 },

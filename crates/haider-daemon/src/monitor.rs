@@ -1121,6 +1121,31 @@ struct MonitorTask {
 }
 
 impl MonitorTask {
+    fn new(task: JoinHandle<()>) -> Self {
+        Self {
+            lifetime: task.abort_handle(),
+            completed: task.map(|result| result.map_err(Arc::new)).boxed().shared(),
+        }
+    }
+
+    fn prune_finished(tasks: &mut Vec<Self>) {
+        let mut retained_failure = false;
+        tasks.retain(|task| {
+            if !task.lifetime.is_finished() {
+                return true;
+            }
+            match task.completed.clone().now_or_never() {
+                Some(Ok(())) => false,
+                Some(Err(_)) if retained_failure => false,
+                Some(Err(_)) => {
+                    retained_failure = true;
+                    true
+                }
+                None => true,
+            }
+        });
+    }
+
     async fn join(self) -> MonitorTaskResult {
         self.completed.await
     }
@@ -1236,7 +1261,7 @@ struct MonitorServiceInner {
     sink: StdRwLock<Arc<dyn MonitorDeliverySink>>,
     /// Optional transport mirror. It cannot replace or suppress agent wake.
     transport_sink: StdRwLock<Option<Arc<dyn MonitorDeliverySink>>>,
-    runtime_tasks: StdMutex<Vec<JoinHandle<()>>>,
+    runtime_tasks: StdMutex<Vec<MonitorTask>>,
     timeout_tasks: StdMutex<HashMap<(SessionId, String), TimeoutTask>>,
     timeout_sequence: AtomicU64,
     delivery_tasks: StdMutex<HashMap<(SessionId, String), DeliveryTask>>,
@@ -1390,6 +1415,12 @@ impl MonitorService {
     }
 
     pub(crate) fn activate(&self, hub: WeakSessionHub) {
+        // Linearize startup publication against the full-shutdown snapshot.
+        let mut runtime_tasks = self
+            .inner
+            .runtime_tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if *self.inner.shutdown.borrow() {
             return;
         }
@@ -1470,11 +1501,12 @@ impl MonitorService {
                 backoff = std::cmp::min(backoff.saturating_mul(2), MONITOR_DELIVERY_RETRY_MAX);
             }
         });
-        self.inner
-            .runtime_tasks
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(source_tasks.into_iter().chain([boot_task]));
+        runtime_tasks.extend(
+            source_tasks
+                .into_iter()
+                .chain([boot_task])
+                .map(MonitorTask::new),
+        );
     }
 
     fn spawn_source_classifier(
@@ -1599,6 +1631,34 @@ impl MonitorService {
             .unwrap_or_else(PoisonError::into_inner) = Some(sink);
     }
 
+    /// Seal monitor task publication and retain independent abort authority
+    /// before the hub awaits close barriers or moves any monitor handles.
+    pub(crate) fn begin_shutdown(&self) -> Vec<tokio::task::AbortHandle> {
+        let runtime = self
+            .inner
+            .runtime_tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.inner.shutdown.send_replace(true);
+        let sessions = self
+            .inner
+            .session_tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        runtime
+            .iter()
+            .filter(|task| !task.lifetime.is_finished())
+            .map(|task| task.lifetime.clone())
+            .chain(
+                sessions
+                    .values()
+                    .flatten()
+                    .filter(|task| !task.lifetime.is_finished())
+                    .map(|task| task.lifetime.clone()),
+            )
+            .collect()
+    }
+
     pub(crate) async fn shutdown(&self) -> Result<(), MonitorError> {
         self.inner.shutdown.send_replace(true);
         // Fence registry/outbox mutations that began before the shutdown bit.
@@ -1636,13 +1696,12 @@ impl MonitorService {
                 .unwrap_or_else(PoisonError::into_inner);
             tasks.drain().map(|(_, task)| task).collect::<Vec<_>>()
         };
-        let runtime_tasks = std::mem::take(
-            &mut *self
-                .inner
-                .runtime_tasks
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
+        let runtime_tasks = self
+            .inner
+            .runtime_tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         let mut first_join_error = None::<String>;
         for TimeoutTask { cancel, task, .. } in timeout_tasks {
             let _ = cancel.send(());
@@ -1676,27 +1735,33 @@ impl MonitorService {
                 first_join_error = Some(format!("monitor runner task failed: {error}"));
             }
         }
-        let session_tasks = std::mem::take(
-            &mut *self
-                .inner
-                .session_tasks
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        for task in session_tasks.into_values().flatten() {
-            if let Err(error) = task.join().await
+        let sessions: Vec<_> = self
+            .inner
+            .session_tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect();
+        for session in sessions {
+            if let Err(error) = self.join_session_tasks(&session).await
                 && first_join_error.is_none()
             {
                 first_join_error = Some(format!("retired monitor task failed: {error}"));
             }
         }
         for task in runtime_tasks {
-            if let Err(error) = task.await
+            if let Err(error) = task.join().await
                 && first_join_error.is_none()
             {
                 first_join_error = Some(format!("monitor runtime task failed: {error}"));
             }
         }
+        self.inner
+            .runtime_tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|task| !task.lifetime.is_finished());
         if let Some(error) = first_join_error {
             return Err(MonitorError::Delivery(error));
         }
@@ -1843,19 +1908,20 @@ impl MonitorService {
     ) -> Option<MonitorTask> {
         let hub = hub.upgrade()?;
         let activity = hub.try_session_activity(session).ok()?;
-        let owner = crate::native_process::NativeOwner::new(&hub, session, activity);
-        let task = tokio::spawn(crate::native_process::NativeOwner::scope(Some(owner), work));
-        let task = MonitorTask {
-            lifetime: task.abort_handle(),
-            completed: task.map(|result| result.map_err(Arc::new)).boxed().shared(),
-        };
-        let mut owners = self
+        let mut sessions = self
             .inner
             .session_tasks
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let owners = owners.entry(session.clone()).or_default();
-        owners.retain(|owner| !owner.lifetime.is_finished());
+        if *self.inner.shutdown.borrow() {
+            drop(sessions);
+            return None;
+        }
+        let owner = crate::native_process::NativeOwner::new(&hub, session, activity);
+        let task = tokio::spawn(crate::native_process::NativeOwner::scope(Some(owner), work));
+        let task = MonitorTask::new(task);
+        let owners = sessions.entry(session.clone()).or_default();
+        MonitorTask::prune_finished(owners);
         owners.push(task.clone());
         Some(task)
     }
@@ -1864,25 +1930,44 @@ impl MonitorService {
     /// runner/timeout/enqueue/delivery owner has finished, including cancelled
     /// or replaced revisions whose public registry entry was already removed.
     pub(crate) async fn join_session_tasks(&self, session: &SessionId) -> Result<(), MonitorError> {
-        let tasks = self
-            .inner
-            .session_tasks
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(session)
-            .unwrap_or_default();
+        let mut joined = HashSet::new();
         let mut failure = None;
-        for task in tasks {
-            if let Err(error) = task.join().await {
-                failure = Some(error);
+        loop {
+            let tasks = {
+                let mut owners = self
+                    .inner
+                    .session_tasks
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let tasks: Vec<_> = owners
+                    .get(session)
+                    .into_iter()
+                    .flatten()
+                    .filter(|task| !joined.contains(&task.lifetime.id()))
+                    .cloned()
+                    .collect();
+                if tasks.is_empty() {
+                    owners.remove(session);
+                    return match failure {
+                        Some(error) => Err(MonitorError::Delivery(format!(
+                            "monitor session task failed: {error}"
+                        ))),
+                        None => Ok(()),
+                    };
+                }
+                tasks
+            };
+            // Keep the registry's readers until every admitted wave is
+            // settled. Cancelling a session-close reader must not hide work
+            // from a later full shutdown's abort snapshot.
+            for task in tasks {
+                let id = task.lifetime.id();
+                if let Err(error) = task.join().await {
+                    failure.get_or_insert(error);
+                }
+                joined.insert(id);
             }
         }
-        if let Some(error) = failure {
-            return Err(MonitorError::Delivery(format!(
-                "monitor session task failed: {error}"
-            )));
-        }
-        Ok(())
     }
 
     pub(crate) fn has_session_resources(&self, session: &SessionId) -> bool {
@@ -6300,7 +6385,7 @@ async fn watch_handle_completion(
             return;
         };
         let poll = match &registration.source {
-            MonitorSource::Task { task_id } => task_completion(&hub, registration, task_id),
+            MonitorSource::Task { task_id } => task_completion(&hub, registration, task_id).await,
             MonitorSource::Agent { agent_id } => {
                 agent_completion(&hub, registration, agent_id).await
             }
@@ -6320,16 +6405,21 @@ async fn watch_handle_completion(
     }
 }
 
-fn task_completion(
+async fn task_completion(
     hub: &SessionHub,
     registration: &MonitorRegistration,
     task_id: &str,
 ) -> HandlePoll {
-    let Some(completed) = hub
-        .task_registry()
+    let completed = match crate::tasks::TaskFacade::new(hub.clone())
         .monitor_completion(&registration.owner_session_id, &TaskId::new(task_id))
-    else {
-        return HandlePoll::Pending;
+        .await
+    {
+        Ok(Some(completed)) => completed,
+        Ok(None) => return HandlePoll::Pending,
+        Err(error) => {
+            tracing::warn!(monitor = %registration.monitor_id, %error, "task monitor could not read completion");
+            return HandlePoll::Pending;
+        }
     };
     let payload = serde_json::to_string(&completed)
         .unwrap_or_else(|_| "task completed without an encodable digest".into());
@@ -8500,3 +8590,7 @@ mod monitor_tests;
 #[cfg(test)]
 #[path = "stop_watch_ownership_tests.rs"]
 mod stop_watch_ownership_tests;
+
+#[cfg(test)]
+#[path = "monitor_shutdown_tests.rs"]
+mod shutdown_tests;

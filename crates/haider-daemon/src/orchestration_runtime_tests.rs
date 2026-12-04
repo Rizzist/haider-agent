@@ -117,14 +117,21 @@ fn orchestration_catalog_matches_initial_profile_and_durable_promotions() {
     let dependencies = DaemonDependencies::default()
         .with_tool_exposure(Some(Vec::new()))
         .with_tool_capability_profile(haider_core::ToolCapabilityProfile::Coding);
-    let initial =
-        orchestration_entry_child_tools(dependencies.tool_factory.as_ref(), None, None, &[], false);
+    let initial = orchestration_entry_child_tools(
+        dependencies.tool_factory.as_ref(),
+        dependencies.tool_factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     assert!(initial.iter().any(|name| name == "fs_read"));
     assert!(initial.iter().any(|name| name == "process_exec"));
     assert!(!initial.iter().any(|name| name == "test_run"));
 
     let promoted = orchestration_entry_child_tools(
         dependencies.tool_factory.as_ref(),
+        dependencies.tool_factory.tool_capability_profile(),
         None,
         None,
         &["test_run".into()],
@@ -137,7 +144,14 @@ fn fs_read_script(path: &str) -> String {
     let entry = registered_tool_by_name("fs_read").expect("fs_read registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     serde_json::json!({
@@ -228,7 +242,14 @@ fn fs_read_group_script(first_path: &str, second_path: &str) -> String {
     let entry = registered_tool_by_name("fs_read").expect("fs_read registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     let value_type = serde_json::json!({
@@ -383,7 +404,14 @@ fn two_process_exec_script(first: &str, second: &str) -> String {
     let entry = registered_tool_by_name("process_exec").expect("process_exec registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     let mut nodes = Vec::new();
@@ -1180,7 +1208,14 @@ fn chained_tool_script(
     let entry = registered_tool_by_name(tool).expect("registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     let mut nodes = Vec::new();
@@ -1433,5 +1468,90 @@ async fn no_progress_window_tracks_output_not_wall_time() {
     assert_eq!(terminal.status, ScriptTerminalStatusV1::TimedOut);
     assert_eq!(terminal.reason_code.as_deref(), Some("child_no_progress"));
     assert!(started.elapsed() < std::time::Duration::from_secs(15));
+    close_fixture(fixture).await;
+}
+
+/// The permission-answer window cannot become a command wall after approval.
+#[cfg(unix)]
+#[tokio::test]
+async fn autobackground_real_tool_script_keeps_process_inline_and_explicit_wall_cancels() {
+    let fixture = mobile_dispatcher_fixture_with_policy(
+        "auto-real-script",
+        "script walls",
+        Arc::new(FakeMobileBackend::default()),
+        None,
+        true,
+    )
+    .await;
+    let mut script: serde_json::Value = serde_json::from_str(&two_process_exec_script(
+        "sleep 0.2; printf one",
+        "printf two",
+    ))
+    .expect("script");
+    for node in script["graph"]["nodes"].as_array_mut().expect("nodes") {
+        if node["evidence_type"] == "OrchAskPauseV1" {
+            node["config"]["wait_ms"] = serde_json::json!(10);
+        }
+    }
+    let item = ItemId::new("auto-real-script-item");
+    let result = crate::tasks::TEST_OBSERVATION
+        .scope(
+            std::time::Duration::from_millis(10),
+            fixture.dispatcher.execute(
+                &fixture.run_id,
+                &item,
+                "auto-real-script-call",
+                "tool_script",
+                serde_json::Value::String(script.to_string()),
+                &CancelToken::new(),
+            ),
+        )
+        .await
+        .expect("script dispatch");
+    let ToolDispatchResult::Completed(result) = result else {
+        panic!("unexpected approval")
+    };
+    assert_eq!(
+        result.status,
+        ToolResultStatus::Completed,
+        "{}",
+        result.preview
+    );
+    let mut script: serde_json::Value = serde_json::from_str(&two_process_exec_script(
+        "sleep 30; printf leaked > leaked",
+        "printf two",
+    ))
+    .expect("script");
+    script["limits"] = serde_json::json!({"script_wall_ms":150});
+    let result = fixture
+        .dispatcher
+        .execute(
+            &fixture.run_id,
+            &ItemId::new("auto-real-wall-item"),
+            "auto-real-wall-call",
+            "tool_script",
+            serde_json::Value::String(script.to_string()),
+            &CancelToken::new(),
+        )
+        .await
+        .expect("wall dispatch");
+    let ToolDispatchResult::Completed(result) = result else {
+        panic!("unexpected approval")
+    };
+    let terminal: serde_json::Value = serde_json::from_str(&result.preview).expect("terminal");
+    assert_eq!(terminal["status"], "timed_out", "{terminal}");
+    assert!(!std::path::Path::new(&fixture.cwd).join("leaked").exists());
+    let events = fixture
+        .store
+        .read(&fixture.session_id, 0, 256)
+        .await
+        .expect("events");
+    assert!(
+        !events.iter().any(
+            |event| haider_protocol::task::TaskEventPayload::from_payload_value(&event.payload)
+                .is_some()
+        ),
+        "script steps stay inline"
+    );
     close_fixture(fixture).await;
 }

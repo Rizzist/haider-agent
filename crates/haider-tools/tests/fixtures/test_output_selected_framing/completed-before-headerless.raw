@@ -1,0 +1,26 @@
+     Running tests/previous.rs (target/debug/deps/previous)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored;
+test actual ... FAILED
+failures:
+
+---- actual stdout ----
+Error: printed example
+error: test failed, to rerun pass `--test previous`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/previous` (exit status: 101)
+     Running tests/printed.rs
+running 1 test
+test actual ... FAILED
+failures:
+
+---- actual stdout ----
+printed nested details
+thread 'actual' panicked at src/lib.rs:7:5:
+REAL_REPAIR_MARKER
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;
+error: test failed, to rerun pass `--test actual`

@@ -1,0 +1,1946 @@
+{
+  "cases": 277,
+  "failures": [],
+  "rows": [
+    {
+      "group": "env",
+      "command": "env -i -u UNUSED cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "env",
+      "command": "env -i -u UNUSED /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env -i -u UNUSED /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env -i -u UNUSED printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env --unset=UNUSED cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "env",
+      "command": "env --unset=UNUSED /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env --unset=UNUSED /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env --unset=UNUSED printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env",
+      "command": "env --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "env-recursive",
+      "command": "env A=1 nice -n 0 env -i -u UNUSED cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "env-recursive",
+      "command": "env A=1 nice -n 0 env -i -u UNUSED cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -p cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "command",
+      "command": "command -p /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -p /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -p printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "command",
+      "command": "command -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -Q cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -Q /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -Q /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command",
+      "command": "command -Q printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "command-recursive",
+      "command": "env A=1 nice -n 0 command -p cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "command-recursive",
+      "command": "env A=1 nice -n 0 command -p cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec -a name cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "exec",
+      "command": "exec -a name /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec -a name /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec -a name printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec -aname -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "exec",
+      "command": "exec -aname -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec -aname -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec -aname -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec",
+      "command": "exec --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "exec-recursive",
+      "command": "env A=1 nice -n 0 exec -a name cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "exec-recursive",
+      "command": "env A=1 nice -n 0 exec -a name cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice -n 1 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "nice",
+      "command": "nice -n 1 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice -n 1 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice -n 1 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice -n1 -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "nice",
+      "command": "nice -n1 -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice -n1 -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice -n1 -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice",
+      "command": "nice --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nice-recursive",
+      "command": "env A=1 nice -n 0 nice -n 1 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "nice-recursive",
+      "command": "env A=1 nice -n 0 nice -n 1 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup -Q cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup -Q /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup -Q /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup",
+      "command": "nohup -Q printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "nohup-recursive",
+      "command": "env A=1 nice -n 0 nohup cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "nohup-recursive",
+      "command": "env A=1 nice -n 0 nohup cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time -f fmt -o out cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "time",
+      "command": "time -f fmt -o out /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time -f fmt -o out /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time -f fmt -o out printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time -ffmt -oout -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "time",
+      "command": "time -ffmt -oout -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time -ffmt -oout -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time -ffmt -oout -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time",
+      "command": "time --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "time-recursive",
+      "command": "env A=1 nice -n 0 time -f fmt -o out cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "time-recursive",
+      "command": "env A=1 nice -n 0 time -f fmt -o out cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate -i -t 1 -w 123 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate -i -t 1 -w 123 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate -i -t 1 -w 123 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate -i -t 1 -w 123 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate -it1 -w123 -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate -it1 -w123 -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate -it1 -w123 -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate -it1 -w123 -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate",
+      "command": "caffeinate --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "caffeinate-recursive",
+      "command": "env A=1 nice -n 0 caffeinate -i -t 1 -w 123 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "caffeinate-recursive",
+      "command": "env A=1 nice -n 0 caffeinate -i -t 1 -w 123 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout -s TERM -k 1 10 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout -s TERM -k 1 10 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout -s TERM -k 1 10 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout -s TERM -k 1 10 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout -sTERM -k1 -- 10 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout -sTERM -k1 -- 10 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout -sTERM -k1 -- 10 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout -sTERM -k1 -- 10 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout --unused 10 cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout --unused 10 /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout --unused 10 /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout",
+      "command": "timeout --unused 10 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "timeout-recursive",
+      "command": "env A=1 nice -n 0 timeout -s TERM -k 1 10 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "timeout-recursive",
+      "command": "env A=1 nice -n 0 timeout -s TERM -k 1 10 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout --signal=TERM --kill-after 1 10 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout --signal=TERM --kill-after 1 10 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout --signal=TERM --kill-after 1 10 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout --signal=TERM --kill-after 1 10 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout -sTERM -k1 -- 10 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout -sTERM -k1 -- 10 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout -sTERM -k1 -- 10 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout -sTERM -k1 -- 10 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout --unused 10 cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout --unused 10 /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout --unused 10 /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout",
+      "command": "gtimeout --unused 10 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "gtimeout-recursive",
+      "command": "env A=1 nice -n 0 gtimeout --signal=TERM --kill-after 1 10 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "gtimeout-recursive",
+      "command": "env A=1 nice -n 0 gtimeout --signal=TERM --kill-after 1 10 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup run stable cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup run stable /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup run stable /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup run stable printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup run nightly cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup run nightly /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup run nightly /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup run nightly printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup --unused stable cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup --unused stable /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup --unused stable /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup",
+      "command": "rustup --unused stable printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "rustup-recursive",
+      "command": "env A=1 nice -n 0 rustup run stable cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "rustup-recursive",
+      "command": "env A=1 nice -n 0 rustup run stable cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo -E -u user -g group cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo -E -u user -g group /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo -E -u user -g group /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo -E -u user -g group printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo -Euuser -ggroup -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo -Euuser -ggroup -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo -Euuser -ggroup -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo -Euuser -ggroup -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo",
+      "command": "sudo --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "sudo-recursive",
+      "command": "env A=1 nice -n 0 sudo -E -u user -g group cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "sudo-recursive",
+      "command": "env A=1 nice -n 0 sudo -E -u user -g group cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas -n -u user cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "doas",
+      "command": "doas -n -u user /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas -n -u user /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas -n -u user printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas -nuuser -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "doas",
+      "command": "doas -nuuser -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas -nuuser -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas -nuuser -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas",
+      "command": "doas --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "doas-recursive",
+      "command": "env A=1 nice -n 0 doas -n -u user cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "doas-recursive",
+      "command": "env A=1 nice -n 0 doas -n -u user cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf -i 0 -o L -e L cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf -i 0 -o L -e L /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf -i 0 -o L -e L /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf -i 0 -o L -e L printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf -i0 -oL -eL -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf -i0 -oL -eL -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf -i0 -oL -eL -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf -i0 -oL -eL -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf",
+      "command": "stdbuf --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "stdbuf-recursive",
+      "command": "env A=1 nice -n 0 stdbuf -i 0 -o L -e L cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "stdbuf-recursive",
+      "command": "env A=1 nice -n 0 stdbuf -i 0 -o L -e L cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice -c 2 -n 3 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice -c 2 -n 3 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice -c 2 -n 3 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice -c 2 -n 3 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice -c2 -n3 -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice -c2 -n3 -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice -c2 -n3 -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice -c2 -n3 -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice --unused cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice --unused /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice --unused /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice",
+      "command": "ionice --unused printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "ionice-recursive",
+      "command": "env A=1 nice -n 0 ionice -c 2 -n 3 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "ionice-recursive",
+      "command": "env A=1 nice -n 0 ionice -c 2 -n 3 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt -r -T 10000 1 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt -r -T 10000 1 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt -r -T 10000 1 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt -r -T 10000 1 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt -r -T10000 -- 1 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt -r -T10000 -- 1 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt -r -T10000 -- 1 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt -r -T10000 -- 1 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt --unused 1 cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt --unused 1 /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt --unused 1 /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt",
+      "command": "chrt --unused 1 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "chrt-recursive",
+      "command": "env A=1 nice -n 0 chrt -r -T 10000 1 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "chrt-recursive",
+      "command": "env A=1 nice -n 0 chrt -r -T 10000 1 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset -c 0 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset -c 0 /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset -c 0 /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset -c 0 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset --cpu-list=0 -- cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset --cpu-list=0 -- /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset --cpu-list=0 -- /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset --cpu-list=0 -- printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset --unused 0 cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset --unused 0 /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset --unused 0 /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset",
+      "command": "taskset --unused 0 printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "taskset-recursive",
+      "command": "env A=1 nice -n 0 taskset -c 0 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "taskset-recursive",
+      "command": "env A=1 nice -n 0 taskset -c 0 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer -p cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer -p /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer -p /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer -p printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer -Q cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer -Q /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer -Q /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer",
+      "command": "unbuffer -Q printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "unbuffer-recursive",
+      "command": "env A=1 nice -n 0 unbuffer -p cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "unbuffer-recursive",
+      "command": "env A=1 nice -n 0 unbuffer -p cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock -s -w 1 -E 7 ./lock cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "flock",
+      "command": "flock -s -w 1 -E 7 ./lock /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock -s -w 1 -E 7 ./lock /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock -s -w 1 -E 7 ./lock printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock -sw1 -E7 -- ./lock cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "flock",
+      "command": "flock -sw1 -E7 -- ./lock /opt/tools/cargo.exe check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock -sw1 -E7 -- ./lock /opt/tools/rustc --version",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock -sw1 -E7 -- ./lock printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock --unused ./lock cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock --unused ./lock /opt/tools/cargo.exe check",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock --unused ./lock /opt/tools/rustc --version",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock",
+      "command": "flock --unused ./lock printf cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "flock-recursive",
+      "command": "env A=1 nice -n 0 flock -s -w 1 -E 7 ./lock cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "flock-recursive",
+      "command": "env A=1 nice -n 0 flock -s -w 1 -E 7 ./lock cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "A=\"literal cargo test\" cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "A=literal\\ value cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "syntax",
+      "command": "A\\=x cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "'A=x' cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "A\"B\"=x cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "2>/tmp/r15.log cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "syntax",
+      "command": "A=x 2>&1 >out cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "env -S 'nice -n 0 cargo test'",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "syntax",
+      "command": "env -S 'nice --unknown cargo test'",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "env -S 'env A=1 cargo test'",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "syntax",
+      "command": "env -S 'printf cargo test'",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "env -S 'cargo\\_test'",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "env -S 'cargo test' -- --show-output",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "syntax",
+      "command": "/usr/bin/env /opt/rust/cargo.exe +stable --color never test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test"
+    },
+    {
+      "group": "syntax",
+      "command": "cargo build && ./run_tests.sh",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "echo cargo test; cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "cargo-watch -x test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "cargo-nextest run",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "cargo-llvm-cov test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "cross test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "xargs -I ITEM cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "find . -exec cargo test \\;",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "watch -n 1 cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "parallel cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    },
+    {
+      "group": "syntax",
+      "command": "script -q /dev/null cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler"
+    }
+  ],
+  "provenance": "syntax probes through independently built production candidate; native output reused"
+}

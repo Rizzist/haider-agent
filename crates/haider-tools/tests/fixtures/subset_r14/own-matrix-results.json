@@ -1,0 +1,2415 @@
+{
+  "cases": 103,
+  "failures": [
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I echo cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./echo -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q echo cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./echo cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I printf cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./printf -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q printf cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./printf cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I cat cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./cat -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q cat cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./cat cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I sh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./sh -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q sh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./sh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I bash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./bash -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q bash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./bash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I zsh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./zsh -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q zsh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./zsh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I dash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./dash -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q dash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./dash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I cargo cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./cargo -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q cargo cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./cargo cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I cargo.exe cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./cargo.exe -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q cargo.exe cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./cargo.exe cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "git commit -m cargo",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "grep cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "grep cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "rg cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "rg cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "git log --grep cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "git log --grep cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "git diff -- cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "git diff -- cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "git show cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "git show cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "sed -n cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "sed -n cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "head cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "head cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "wc cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "wc cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "ls cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "ls cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "file cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "file cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "xargs -I cargo echo test",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "script -q -c \"cargo test\" /dev/null",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "watch -n 1 \"cargo test\"",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "parallel \"cargo test\" ::: x",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    }
+  ],
+  "rows": [
+    {
+      "group": "new-wrapper",
+      "command": "sudo -E cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "sudo -E cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "doas cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "doas cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "chrt -r 1 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "chrt -r 1 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "ionice -c 3 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "ionice -c 3 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "taskset -c 0 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "taskset -c 0 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "stdbuf -oL cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "stdbuf -oL cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "unbuffer cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "unbuffer cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "flock /tmp/r14.lock cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "flock /tmp/r14.lock cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "script -q /dev/null cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "script -q /dev/null cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "watch -n 1 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "watch -n 1 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "xargs -I ITEM cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "xargs -I ITEM cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "find . -exec cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "find . -exec cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "parallel --jobs 1 cargo test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "new-wrapper",
+      "command": "parallel --jobs 1 cargo check",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I echo cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./echo -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q echo cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./echo cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I printf cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./printf -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q printf cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./printf cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I cat cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./cat -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q cat cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./cat cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I sh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./sh -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q sh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./sh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I bash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./bash -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q bash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./bash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I zsh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./zsh -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q zsh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./zsh cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I dash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./dash -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q dash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./dash cargo test",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I cargo cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./cargo -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q cargo cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./cargo cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "printf x | xargs -I cargo.exe cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "find ./cargo.exe -prune -exec cargo test \\;",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "script -q cargo.exe cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "wrapper-value",
+      "command": "flock ./cargo.exe cargo test",
+      "expected": "Test",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "echo cargo test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "echo cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "git commit -m cargo",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "git commit -m cargo; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "grep cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "grep cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "rg cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "rg cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "git log --grep cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "git log --grep cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "git diff -- cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "git diff -- cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "git show cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "git show cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "sed -n cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "sed -n cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "head cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "head cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "wc cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "wc cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "ls cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "ls cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "file cargo test",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "file cargo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo",
+      "command": "xargs -I cargo echo test",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "literal-cargo-plus-check",
+      "command": "xargs -I cargo echo test; cargo check --features bad",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cargo-nextest run",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cargo-watch -x test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cross test",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cargo-llvm-cov",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cargo watch -x test",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cargo llvm-cov test",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cargo build && ./run_tests.sh",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "script -q -c \"cargo test\" /dev/null",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "watch -n 1 \"cargo test\"",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "parallel \"cargo test\" ::: x",
+      "expected": "Test",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [],
+        "digest": [
+          "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cargo test --no-run",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "cargo +stable --color never test",
+      "expected": "Test",
+      "actual": "Test",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [],
+        "digest": []
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "rustc ./demo.rs",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "env rustc ./demo.rs",
+      "expected": "Compiler",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "headers": {
+        "foreground": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ],
+        "digest": [
+          "rust: 1 error, 1 warning (parsed; rustc total unknown) \u2014 full output shown verbatim"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    },
+    {
+      "group": "scope-or-syntax",
+      "command": "nice rustc ./demo.rs",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "Test",
+      "headers": {
+        "foreground": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ],
+        "digest": [
+          "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+        ]
+      },
+      "provenance": "production classifier and renderer over preserved native Cargo output; command syntax only"
+    }
+  ]
+}

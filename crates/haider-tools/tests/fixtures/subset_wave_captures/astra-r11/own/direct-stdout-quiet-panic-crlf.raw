@@ -1,0 +1,25 @@
+   Compiling r11_extended_output v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r11/extended-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.43s
+     Running unittests src/lib.rs (target/debug/deps/r11_extended_output-06280c3df7bcf596)
+
+running 1 test
+
+error[E0999]: R11_PRINTED_CODE
+ --> printed.rs:99:1
+printed --- FAILED
+
+failures:
+
+---- printed stdout ----
+
+thread 'printed' (98559844) panicked at src/lib.rs:1:178:
+R11_REAL_PANIC
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    printed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

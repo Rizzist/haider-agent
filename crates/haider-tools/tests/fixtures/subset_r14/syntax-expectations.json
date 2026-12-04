@@ -1,0 +1,1004 @@
+[
+  {
+    "source": "own-matrix-results.json",
+    "index": 0,
+    "command": "sudo -E cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 1,
+    "command": "sudo -E cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 2,
+    "command": "doas cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 3,
+    "command": "doas cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 4,
+    "command": "chrt -r 1 cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 5,
+    "command": "chrt -r 1 cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 6,
+    "command": "ionice -c 3 cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 7,
+    "command": "ionice -c 3 cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 8,
+    "command": "taskset -c 0 cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 9,
+    "command": "taskset -c 0 cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 10,
+    "command": "stdbuf -oL cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 11,
+    "command": "stdbuf -oL cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 12,
+    "command": "unbuffer cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 13,
+    "command": "unbuffer cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 14,
+    "command": "flock /tmp/r14.lock cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 15,
+    "command": "flock /tmp/r14.lock cargo check",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 16,
+    "command": "script -q /dev/null cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 17,
+    "command": "script -q /dev/null cargo check",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 18,
+    "command": "watch -n 1 cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 19,
+    "command": "watch -n 1 cargo check",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 20,
+    "command": "xargs -I ITEM cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 21,
+    "command": "xargs -I ITEM cargo check",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 22,
+    "command": "find . -exec cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 23,
+    "command": "find . -exec cargo check",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 24,
+    "command": "parallel --jobs 1 cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 25,
+    "command": "parallel --jobs 1 cargo check",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 26,
+    "command": "printf x | xargs -I echo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 27,
+    "command": "find ./echo -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 28,
+    "command": "script -q echo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 29,
+    "command": "flock ./echo cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 30,
+    "command": "printf x | xargs -I printf cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 31,
+    "command": "find ./printf -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 32,
+    "command": "script -q printf cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 33,
+    "command": "flock ./printf cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 34,
+    "command": "printf x | xargs -I cat cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 35,
+    "command": "find ./cat -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 36,
+    "command": "script -q cat cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 37,
+    "command": "flock ./cat cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 38,
+    "command": "printf x | xargs -I sh cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 39,
+    "command": "find ./sh -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 40,
+    "command": "script -q sh cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 41,
+    "command": "flock ./sh cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 42,
+    "command": "printf x | xargs -I bash cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 43,
+    "command": "find ./bash -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 44,
+    "command": "script -q bash cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 45,
+    "command": "flock ./bash cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 46,
+    "command": "printf x | xargs -I zsh cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 47,
+    "command": "find ./zsh -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 48,
+    "command": "script -q zsh cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 49,
+    "command": "flock ./zsh cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 50,
+    "command": "printf x | xargs -I dash cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 51,
+    "command": "find ./dash -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 52,
+    "command": "script -q dash cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 53,
+    "command": "flock ./dash cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 54,
+    "command": "printf x | xargs -I cargo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 55,
+    "command": "find ./cargo -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 56,
+    "command": "script -q cargo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 57,
+    "command": "flock ./cargo cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 58,
+    "command": "printf x | xargs -I cargo.exe cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 59,
+    "command": "find ./cargo.exe -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 60,
+    "command": "script -q cargo.exe cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 61,
+    "command": "flock ./cargo.exe cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 62,
+    "command": "echo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 63,
+    "command": "echo cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 64,
+    "command": "git commit -m cargo",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 65,
+    "command": "git commit -m cargo; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 66,
+    "command": "grep cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 67,
+    "command": "grep cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 68,
+    "command": "rg cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 69,
+    "command": "rg cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 70,
+    "command": "git log --grep cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 71,
+    "command": "git log --grep cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 72,
+    "command": "git diff -- cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 73,
+    "command": "git diff -- cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 74,
+    "command": "git show cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 75,
+    "command": "git show cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 76,
+    "command": "sed -n cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 77,
+    "command": "sed -n cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 78,
+    "command": "head cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 79,
+    "command": "head cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 80,
+    "command": "wc cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 81,
+    "command": "wc cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 82,
+    "command": "ls cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 83,
+    "command": "ls cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 84,
+    "command": "file cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 85,
+    "command": "file cargo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 86,
+    "command": "xargs -I cargo echo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 87,
+    "command": "xargs -I cargo echo test; cargo check --features bad",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 88,
+    "command": "cargo-nextest run",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 89,
+    "command": "cargo-watch -x test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 90,
+    "command": "cross test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 91,
+    "command": "cargo-llvm-cov",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 92,
+    "command": "cargo watch -x test",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 93,
+    "command": "cargo llvm-cov test",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 94,
+    "command": "cargo build && ./run_tests.sh",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 95,
+    "command": "script -q -c \"cargo test\" /dev/null",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 96,
+    "command": "watch -n 1 \"cargo test\"",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 97,
+    "command": "parallel \"cargo test\" ::: x",
+    "expected": "Unknown"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 98,
+    "command": "cargo test --no-run",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 99,
+    "command": "cargo +stable --color never test",
+    "expected": "Test"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 100,
+    "command": "rustc ./demo.rs",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 101,
+    "command": "env rustc ./demo.rs",
+    "expected": "Compiler"
+  },
+  {
+    "source": "own-matrix-results.json",
+    "index": 102,
+    "command": "nice rustc ./demo.rs",
+    "expected": "Compiler"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 0,
+    "command": "printf x | xargs -I env cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 1,
+    "command": "find ./env -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 2,
+    "command": "script -q env cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 3,
+    "command": "flock ./env cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 4,
+    "command": "printf x | xargs -I command cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 5,
+    "command": "find ./command -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 6,
+    "command": "script -q command cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 7,
+    "command": "flock ./command cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 8,
+    "command": "printf x | xargs -I exec cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 9,
+    "command": "find ./exec -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 10,
+    "command": "script -q exec cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 11,
+    "command": "flock ./exec cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 12,
+    "command": "printf x | xargs -I sudo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 13,
+    "command": "find ./sudo -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 14,
+    "command": "script -q sudo cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 15,
+    "command": "flock ./sudo cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 16,
+    "command": "printf x | xargs -I time cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 17,
+    "command": "find ./time -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 18,
+    "command": "script -q time cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 19,
+    "command": "flock ./time cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 20,
+    "command": "printf x | xargs -I timeout cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 21,
+    "command": "find ./timeout -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 22,
+    "command": "script -q timeout cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 23,
+    "command": "flock ./timeout cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 24,
+    "command": "printf x | xargs -I gtimeout cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 25,
+    "command": "find ./gtimeout -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 26,
+    "command": "script -q gtimeout cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 27,
+    "command": "flock ./gtimeout cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 28,
+    "command": "printf x | xargs -I rustc cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 29,
+    "command": "find ./rustc -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 30,
+    "command": "script -q rustc cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 31,
+    "command": "flock ./rustc cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 32,
+    "command": "printf x | xargs -I rustc.exe cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 33,
+    "command": "find ./rustc.exe -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 34,
+    "command": "script -q rustc.exe cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 35,
+    "command": "flock ./rustc.exe cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 36,
+    "command": "printf x | xargs -I if cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 37,
+    "command": "find ./if -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 38,
+    "command": "script -q if cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 39,
+    "command": "flock ./if cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 40,
+    "command": "printf x | xargs -I then cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 41,
+    "command": "find ./then -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 42,
+    "command": "script -q then cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 43,
+    "command": "flock ./then cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 44,
+    "command": "printf x | xargs -I elif cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 45,
+    "command": "find ./elif -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 46,
+    "command": "script -q elif cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 47,
+    "command": "flock ./elif cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 48,
+    "command": "printf x | xargs -I while cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 49,
+    "command": "find ./while -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 50,
+    "command": "script -q while cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 51,
+    "command": "flock ./while cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 52,
+    "command": "printf x | xargs -I until cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 53,
+    "command": "find ./until -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 54,
+    "command": "script -q until cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 55,
+    "command": "flock ./until cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 56,
+    "command": "printf x | xargs -I do cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 57,
+    "command": "find ./do -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 58,
+    "command": "script -q do cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 59,
+    "command": "flock ./do cargo test",
+    "expected": "Test"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 60,
+    "command": "printf x | xargs -I ! cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 61,
+    "command": "find ./! -prune -exec cargo test \\;",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 62,
+    "command": "script -q ! cargo test",
+    "expected": "Unknown"
+  },
+  {
+    "source": "wrapper-value-siblings.json",
+    "index": 63,
+    "command": "flock ./! cargo test",
+    "expected": "Test"
+  }
+]

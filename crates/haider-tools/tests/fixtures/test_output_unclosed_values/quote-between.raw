@@ -1,0 +1,457 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)
+
+running 2 tests
+test actual ... FAILED
+test passing ... ok
+
+failures:
+
+---- actual stdout ----
+  left: "R6_UNCLOSED
+R6 ordinary test output row 0 padding padding padding
+R6 ordinary test output row 1 padding padding padding
+R6 ordinary test output row 2 padding padding padding
+R6 ordinary test output row 3 padding padding padding
+R6 ordinary test output row 4 padding padding padding
+R6 ordinary test output row 5 padding padding padding
+R6 ordinary test output row 6 padding padding padding
+R6 ordinary test output row 7 padding padding padding
+R6 ordinary test output row 8 padding padding padding
+R6 ordinary test output row 9 padding padding padding
+R6 ordinary test output row 10 padding padding padding
+R6 ordinary test output row 11 padding padding padding
+R6 ordinary test output row 12 padding padding padding
+R6 ordinary test output row 13 padding padding padding
+R6 ordinary test output row 14 padding padding padding
+R6 ordinary test output row 15 padding padding padding
+R6 ordinary test output row 16 padding padding padding
+R6 ordinary test output row 17 padding padding padding
+R6 ordinary test output row 18 padding padding padding
+R6 ordinary test output row 19 padding padding padding
+R6 ordinary test output row 20 padding padding padding
+R6 ordinary test output row 21 padding padding padding
+R6 ordinary test output row 22 padding padding padding
+R6 ordinary test output row 23 padding padding padding
+R6 ordinary test output row 24 padding padding padding
+R6 ordinary test output row 25 padding padding padding
+R6 ordinary test output row 26 padding padding padding
+R6 ordinary test output row 27 padding padding padding
+R6 ordinary test output row 28 padding padding padding
+R6 ordinary test output row 29 padding padding padding
+R6 ordinary test output row 30 padding padding padding
+R6 ordinary test output row 31 padding padding padding
+R6 ordinary test output row 32 padding padding padding
+R6 ordinary test output row 33 padding padding padding
+R6 ordinary test output row 34 padding padding padding
+R6 ordinary test output row 35 padding padding padding
+R6 ordinary test output row 36 padding padding padding
+R6 ordinary test output row 37 padding padding padding
+R6 ordinary test output row 38 padding padding padding
+R6 ordinary test output row 39 padding padding padding
+R6 ordinary test output row 40 padding padding padding
+R6 ordinary test output row 41 padding padding padding
+R6 ordinary test output row 42 padding padding padding
+R6 ordinary test output row 43 padding padding padding
+R6 ordinary test output row 44 padding padding padding
+R6 ordinary test output row 45 padding padding padding
+R6 ordinary test output row 46 padding padding padding
+R6 ordinary test output row 47 padding padding padding
+R6 ordinary test output row 48 padding padding padding
+R6 ordinary test output row 49 padding padding padding
+R6 ordinary test output row 50 padding padding padding
+R6 ordinary test output row 51 padding padding padding
+R6 ordinary test output row 52 padding padding padding
+R6 ordinary test output row 53 padding padding padding
+R6 ordinary test output row 54 padding padding padding
+R6 ordinary test output row 55 padding padding padding
+R6 ordinary test output row 56 padding padding padding
+R6 ordinary test output row 57 padding padding padding
+R6 ordinary test output row 58 padding padding padding
+R6 ordinary test output row 59 padding padding padding
+R6 ordinary test output row 60 padding padding padding
+R6 ordinary test output row 61 padding padding padding
+R6 ordinary test output row 62 padding padding padding
+R6 ordinary test output row 63 padding padding padding
+R6 ordinary test output row 64 padding padding padding
+R6 ordinary test output row 65 padding padding padding
+R6 ordinary test output row 66 padding padding padding
+R6 ordinary test output row 67 padding padding padding
+R6 ordinary test output row 68 padding padding padding
+R6 ordinary test output row 69 padding padding padding
+R6 ordinary test output row 70 padding padding padding
+R6 ordinary test output row 71 padding padding padding
+R6 ordinary test output row 72 padding padding padding
+R6 ordinary test output row 73 padding padding padding
+R6 ordinary test output row 74 padding padding padding
+R6 ordinary test output row 75 padding padding padding
+R6 ordinary test output row 76 padding padding padding
+R6 ordinary test output row 77 padding padding padding
+R6 ordinary test output row 78 padding padding padding
+R6 ordinary test output row 79 padding padding padding
+R6 ordinary test output row 80 padding padding padding
+R6 ordinary test output row 81 padding padding padding
+R6 ordinary test output row 82 padding padding padding
+R6 ordinary test output row 83 padding padding padding
+R6 ordinary test output row 84 padding padding padding
+R6 ordinary test output row 85 padding padding padding
+R6 ordinary test output row 86 padding padding padding
+R6 ordinary test output row 87 padding padding padding
+R6 ordinary test output row 88 padding padding padding
+R6 ordinary test output row 89 padding padding padding
+R6 ordinary test output row 90 padding padding padding
+R6 ordinary test output row 91 padding padding padding
+R6 ordinary test output row 92 padding padding padding
+R6 ordinary test output row 93 padding padding padding
+R6 ordinary test output row 94 padding padding padding
+R6 ordinary test output row 95 padding padding padding
+R6 ordinary test output row 96 padding padding padding
+R6 ordinary test output row 97 padding padding padding
+R6 ordinary test output row 98 padding padding padding
+R6 ordinary test output row 99 padding padding padding
+R6 ordinary test output row 100 padding padding padding
+R6 ordinary test output row 101 padding padding padding
+R6 ordinary test output row 102 padding padding padding
+R6 ordinary test output row 103 padding padding padding
+R6 ordinary test output row 104 padding padding padding
+R6 ordinary test output row 105 padding padding padding
+R6 ordinary test output row 106 padding padding padding
+R6 ordinary test output row 107 padding padding padding
+R6 ordinary test output row 108 padding padding padding
+R6 ordinary test output row 109 padding padding padding
+R6 ordinary test output row 110 padding padding padding
+R6 ordinary test output row 111 padding padding padding
+R6 ordinary test output row 112 padding padding padding
+R6 ordinary test output row 113 padding padding padding
+R6 ordinary test output row 114 padding padding padding
+R6 ordinary test output row 115 padding padding padding
+R6 ordinary test output row 116 padding padding padding
+R6 ordinary test output row 117 padding padding padding
+R6 ordinary test output row 118 padding padding padding
+R6 ordinary test output row 119 padding padding padding
+R6 ordinary test output row 120 padding padding padding
+R6 ordinary test output row 121 padding padding padding
+R6 ordinary test output row 122 padding padding padding
+R6 ordinary test output row 123 padding padding padding
+R6 ordinary test output row 124 padding padding padding
+R6 ordinary test output row 125 padding padding padding
+R6 ordinary test output row 126 padding padding padding
+R6 ordinary test output row 127 padding padding padding
+R6 ordinary test output row 128 padding padding padding
+R6 ordinary test output row 129 padding padding padding
+R6 ordinary test output row 130 padding padding padding
+R6 ordinary test output row 131 padding padding padding
+R6 ordinary test output row 132 padding padding padding
+R6 ordinary test output row 133 padding padding padding
+R6 ordinary test output row 134 padding padding padding
+R6 ordinary test output row 135 padding padding padding
+R6 ordinary test output row 136 padding padding padding
+R6 ordinary test output row 137 padding padding padding
+R6 ordinary test output row 138 padding padding padding
+R6 ordinary test output row 139 padding padding padding
+R6 ordinary test output row 140 padding padding padding
+R6 ordinary test output row 141 padding padding padding
+R6 ordinary test output row 142 padding padding padding
+R6 ordinary test output row 143 padding padding padding
+R6 ordinary test output row 144 padding padding padding
+R6 ordinary test output row 145 padding padding padding
+R6 ordinary test output row 146 padding padding padding
+R6 ordinary test output row 147 padding padding padding
+R6 ordinary test output row 148 padding padding padding
+R6 ordinary test output row 149 padding padding padding
+R6 ordinary test output row 150 padding padding padding
+R6 ordinary test output row 151 padding padding padding
+R6 ordinary test output row 152 padding padding padding
+R6 ordinary test output row 153 padding padding padding
+R6 ordinary test output row 154 padding padding padding
+R6 ordinary test output row 155 padding padding padding
+R6 ordinary test output row 156 padding padding padding
+R6 ordinary test output row 157 padding padding padding
+R6 ordinary test output row 158 padding padding padding
+R6 ordinary test output row 159 padding padding padding
+R6 ordinary test output row 160 padding padding padding
+R6 ordinary test output row 161 padding padding padding
+R6 ordinary test output row 162 padding padding padding
+R6 ordinary test output row 163 padding padding padding
+R6 ordinary test output row 164 padding padding padding
+R6 ordinary test output row 165 padding padding padding
+R6 ordinary test output row 166 padding padding padding
+R6 ordinary test output row 167 padding padding padding
+R6 ordinary test output row 168 padding padding padding
+R6 ordinary test output row 169 padding padding padding
+R6 ordinary test output row 170 padding padding padding
+R6 ordinary test output row 171 padding padding padding
+R6 ordinary test output row 172 padding padding padding
+R6 ordinary test output row 173 padding padding padding
+R6 ordinary test output row 174 padding padding padding
+R6 ordinary test output row 175 padding padding padding
+R6 ordinary test output row 176 padding padding padding
+R6 ordinary test output row 177 padding padding padding
+R6 ordinary test output row 178 padding padding padding
+R6 ordinary test output row 179 padding padding padding
+R6 ordinary test output row 180 padding padding padding
+R6 ordinary test output row 181 padding padding padding
+R6 ordinary test output row 182 padding padding padding
+R6 ordinary test output row 183 padding padding padding
+R6 ordinary test output row 184 padding padding padding
+R6 ordinary test output row 185 padding padding padding
+R6 ordinary test output row 186 padding padding padding
+R6 ordinary test output row 187 padding padding padding
+R6 ordinary test output row 188 padding padding padding
+R6 ordinary test output row 189 padding padding padding
+R6 ordinary test output row 190 padding padding padding
+R6 ordinary test output row 191 padding padding padding
+R6 ordinary test output row 192 padding padding padding
+R6 ordinary test output row 193 padding padding padding
+R6 ordinary test output row 194 padding padding padding
+R6 ordinary test output row 195 padding padding padding
+R6 ordinary test output row 196 padding padding padding
+R6 ordinary test output row 197 padding padding padding
+R6 ordinary test output row 198 padding padding padding
+R6 ordinary test output row 199 padding padding padding
+R6 ordinary test output row 200 padding padding padding
+R6 ordinary test output row 201 padding padding padding
+R6 ordinary test output row 202 padding padding padding
+R6 ordinary test output row 203 padding padding padding
+R6 ordinary test output row 204 padding padding padding
+R6 ordinary test output row 205 padding padding padding
+R6 ordinary test output row 206 padding padding padding
+R6 ordinary test output row 207 padding padding padding
+R6 ordinary test output row 208 padding padding padding
+R6 ordinary test output row 209 padding padding padding
+R6 ordinary test output row 210 padding padding padding
+R6 ordinary test output row 211 padding padding padding
+R6 ordinary test output row 212 padding padding padding
+R6 ordinary test output row 213 padding padding padding
+R6 ordinary test output row 214 padding padding padding
+R6 ordinary test output row 215 padding padding padding
+R6 ordinary test output row 216 padding padding padding
+R6 ordinary test output row 217 padding padding padding
+R6 ordinary test output row 218 padding padding padding
+R6 ordinary test output row 219 padding padding padding
+R6 ordinary test output row 220 padding padding padding
+R6 ordinary test output row 221 padding padding padding
+R6 ordinary test output row 222 padding padding padding
+R6 ordinary test output row 223 padding padding padding
+R6 ordinary test output row 224 padding padding padding
+R6 ordinary test output row 225 padding padding padding
+R6 ordinary test output row 226 padding padding padding
+R6 ordinary test output row 227 padding padding padding
+R6 ordinary test output row 228 padding padding padding
+R6 ordinary test output row 229 padding padding padding
+R6 ordinary test output row 230 padding padding padding
+R6 ordinary test output row 231 padding padding padding
+R6 ordinary test output row 232 padding padding padding
+R6 ordinary test output row 233 padding padding padding
+R6 ordinary test output row 234 padding padding padding
+R6 ordinary test output row 235 padding padding padding
+R6 ordinary test output row 236 padding padding padding
+R6 ordinary test output row 237 padding padding padding
+R6 ordinary test output row 238 padding padding padding
+R6 ordinary test output row 239 padding padding padding
+R6 ordinary test output row 240 padding padding padding
+R6 ordinary test output row 241 padding padding padding
+R6 ordinary test output row 242 padding padding padding
+R6 ordinary test output row 243 padding padding padding
+R6 ordinary test output row 244 padding padding padding
+R6 ordinary test output row 245 padding padding padding
+R6 ordinary test output row 246 padding padding padding
+R6 ordinary test output row 247 padding padding padding
+R6 ordinary test output row 248 padding padding padding
+R6 ordinary test output row 249 padding padding padding
+R6 ordinary test output row 250 padding padding padding
+R6 ordinary test output row 251 padding padding padding
+R6 ordinary test output row 252 padding padding padding
+R6 ordinary test output row 253 padding padding padding
+R6 ordinary test output row 254 padding padding padding
+R6 ordinary test output row 255 padding padding padding
+R6 ordinary test output row 256 padding padding padding
+R6 ordinary test output row 257 padding padding padding
+R6 ordinary test output row 258 padding padding padding
+R6 ordinary test output row 259 padding padding padding
+R6 ordinary test output row 260 padding padding padding
+R6 ordinary test output row 261 padding padding padding
+R6 ordinary test output row 262 padding padding padding
+R6 ordinary test output row 263 padding padding padding
+R6 ordinary test output row 264 padding padding padding
+R6 ordinary test output row 265 padding padding padding
+R6 ordinary test output row 266 padding padding padding
+R6 ordinary test output row 267 padding padding padding
+R6 ordinary test output row 268 padding padding padding
+R6 ordinary test output row 269 padding padding padding
+R6 ordinary test output row 270 padding padding padding
+R6 ordinary test output row 271 padding padding padding
+R6 ordinary test output row 272 padding padding padding
+R6 ordinary test output row 273 padding padding padding
+R6 ordinary test output row 274 padding padding padding
+R6 ordinary test output row 275 padding padding padding
+R6 ordinary test output row 276 padding padding padding
+R6 ordinary test output row 277 padding padding padding
+R6 ordinary test output row 278 padding padding padding
+R6 ordinary test output row 279 padding padding padding
+R6 ordinary test output row 280 padding padding padding
+R6 ordinary test output row 281 padding padding padding
+R6 ordinary test output row 282 padding padding padding
+R6 ordinary test output row 283 padding padding padding
+R6 ordinary test output row 284 padding padding padding
+R6 ordinary test output row 285 padding padding padding
+R6 ordinary test output row 286 padding padding padding
+R6 ordinary test output row 287 padding padding padding
+R6 ordinary test output row 288 padding padding padding
+R6 ordinary test output row 289 padding padding padding
+R6 ordinary test output row 290 padding padding padding
+R6 ordinary test output row 291 padding padding padding
+R6 ordinary test output row 292 padding padding padding
+R6 ordinary test output row 293 padding padding padding
+R6 ordinary test output row 294 padding padding padding
+R6 ordinary test output row 295 padding padding padding
+R6 ordinary test output row 296 padding padding padding
+R6 ordinary test output row 297 padding padding padding
+R6 ordinary test output row 298 padding padding padding
+R6 ordinary test output row 299 padding padding padding
+R6 ordinary test output row 300 padding padding padding
+R6 ordinary test output row 301 padding padding padding
+R6 ordinary test output row 302 padding padding padding
+R6 ordinary test output row 303 padding padding padding
+R6 ordinary test output row 304 padding padding padding
+R6 ordinary test output row 305 padding padding padding
+R6 ordinary test output row 306 padding padding padding
+R6 ordinary test output row 307 padding padding padding
+R6 ordinary test output row 308 padding padding padding
+R6 ordinary test output row 309 padding padding padding
+R6 ordinary test output row 310 padding padding padding
+R6 ordinary test output row 311 padding padding padding
+R6 ordinary test output row 312 padding padding padding
+R6 ordinary test output row 313 padding padding padding
+R6 ordinary test output row 314 padding padding padding
+R6 ordinary test output row 315 padding padding padding
+R6 ordinary test output row 316 padding padding padding
+R6 ordinary test output row 317 padding padding padding
+R6 ordinary test output row 318 padding padding padding
+R6 ordinary test output row 319 padding padding padding
+R6 ordinary test output row 320 padding padding padding
+R6 ordinary test output row 321 padding padding padding
+R6 ordinary test output row 322 padding padding padding
+R6 ordinary test output row 323 padding padding padding
+R6 ordinary test output row 324 padding padding padding
+R6 ordinary test output row 325 padding padding padding
+R6 ordinary test output row 326 padding padding padding
+R6 ordinary test output row 327 padding padding padding
+R6 ordinary test output row 328 padding padding padding
+R6 ordinary test output row 329 padding padding padding
+R6 ordinary test output row 330 padding padding padding
+R6 ordinary test output row 331 padding padding padding
+R6 ordinary test output row 332 padding padding padding
+R6 ordinary test output row 333 padding padding padding
+R6 ordinary test output row 334 padding padding padding
+R6 ordinary test output row 335 padding padding padding
+R6 ordinary test output row 336 padding padding padding
+R6 ordinary test output row 337 padding padding padding
+R6 ordinary test output row 338 padding padding padding
+R6 ordinary test output row 339 padding padding padding
+R6 ordinary test output row 340 padding padding padding
+R6 ordinary test output row 341 padding padding padding
+R6 ordinary test output row 342 padding padding padding
+R6 ordinary test output row 343 padding padding padding
+R6 ordinary test output row 344 padding padding padding
+R6 ordinary test output row 345 padding padding padding
+R6 ordinary test output row 346 padding padding padding
+R6 ordinary test output row 347 padding padding padding
+R6 ordinary test output row 348 padding padding padding
+R6 ordinary test output row 349 padding padding padding
+R6 ordinary test output row 350 padding padding padding
+R6 ordinary test output row 351 padding padding padding
+R6 ordinary test output row 352 padding padding padding
+R6 ordinary test output row 353 padding padding padding
+R6 ordinary test output row 354 padding padding padding
+R6 ordinary test output row 355 padding padding padding
+R6 ordinary test output row 356 padding padding padding
+R6 ordinary test output row 357 padding padding padding
+R6 ordinary test output row 358 padding padding padding
+R6 ordinary test output row 359 padding padding padding
+R6 ordinary test output row 360 padding padding padding
+R6 ordinary test output row 361 padding padding padding
+R6 ordinary test output row 362 padding padding padding
+R6 ordinary test output row 363 padding padding padding
+R6 ordinary test output row 364 padding padding padding
+R6 ordinary test output row 365 padding padding padding
+R6 ordinary test output row 366 padding padding padding
+R6 ordinary test output row 367 padding padding padding
+R6 ordinary test output row 368 padding padding padding
+R6 ordinary test output row 369 padding padding padding
+R6 ordinary test output row 370 padding padding padding
+R6 ordinary test output row 371 padding padding padding
+R6 ordinary test output row 372 padding padding padding
+R6 ordinary test output row 373 padding padding padding
+R6 ordinary test output row 374 padding padding padding
+R6 ordinary test output row 375 padding padding padding
+R6 ordinary test output row 376 padding padding padding
+R6 ordinary test output row 377 padding padding padding
+R6 ordinary test output row 378 padding padding padding
+R6 ordinary test output row 379 padding padding padding
+R6 ordinary test output row 380 padding padding padding
+R6 ordinary test output row 381 padding padding padding
+R6 ordinary test output row 382 padding padding padding
+R6 ordinary test output row 383 padding padding padding
+R6 ordinary test output row 384 padding padding padding
+R6 ordinary test output row 385 padding padding padding
+R6 ordinary test output row 386 padding padding padding
+R6 ordinary test output row 387 padding padding padding
+R6 ordinary test output row 388 padding padding padding
+R6 ordinary test output row 389 padding padding padding
+R6 ordinary test output row 390 padding padding padding
+R6 ordinary test output row 391 padding padding padding
+R6 ordinary test output row 392 padding padding padding
+R6 ordinary test output row 393 padding padding padding
+R6 ordinary test output row 394 padding padding padding
+R6 ordinary test output row 395 padding padding padding
+R6 ordinary test output row 396 padding padding padding
+R6 ordinary test output row 397 padding padding padding
+R6 ordinary test output row 398 padding padding padding
+R6 ordinary test output row 399 padding padding padding
+
+thread 'actual' (64400876) panicked at src/lib.rs:27:5:
+R6_REAL_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+   Compiling astra_r6_review v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r6/fresh-crate)
+warning: ignoring -C extra-filename flag due to -o flag
+
+error[E0425]: cannot find function `r6_missing_call` in this scope
+ --> src/lib.rs:8:20
+  |
+8 | pub fn missing() { r6_missing_call(); }
+  |                    ^^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+warning: `astra_r6_review` (lib) generated 1 warning
+error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)
+
+running 2 tests
+test actual ... FAILED
+test passing ... ok
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (64400939) panicked at src/lib.rs:27:5:
+R6_REAL_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

@@ -1,0 +1,114 @@
+[
+  {
+    "name": "custom-root",
+    "path": "custom.rs",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--test",
+      "custom-root"
+    ],
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/custom-root.raw",
+    "sha256": "7a659b779140351291a3eee26fb4bd4048f5574256cf3415287ea57e62fc892a"
+  },
+  {
+    "name": "custom-folder",
+    "path": "checks/custom.rs",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--test",
+      "custom-folder"
+    ],
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/custom-folder.raw",
+    "sha256": "503c77d49d87546df8f2b79a6aac4d197009b1898229757b0e18f606ee846a88"
+  },
+  {
+    "name": "custom-space",
+    "path": "custom cases/example.rs",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--test",
+      "custom-space"
+    ],
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/custom-space.raw",
+    "sha256": "f2f5bf9fb8fb9083a8fceef7d3d9211bae41883f4f6dfcd7e2a49076c23ab83f"
+  },
+  {
+    "name": "standard-integration",
+    "path": "tests/custom.rs",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--test",
+      "standard-integration"
+    ],
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/standard-integration.raw",
+    "sha256": "9a4e41c9ba78255065706687e71cf83c2f4eb011b2db009db1791146d3b373bf"
+  },
+  {
+    "name": "standard-bench",
+    "path": "benches/custom.rs",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--bench",
+      "standard-bench"
+    ],
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/standard-bench.raw",
+    "sha256": "9b6b7d0ca958ef9a3ed4867b630989ca95590f17ec35505c5987a05e42554d9a"
+  },
+  {
+    "name": "custom-bench",
+    "path": "custom-bench.rs",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--bench",
+      "custom-bench"
+    ],
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/custom-bench.raw",
+    "sha256": "41e2ebf9f03164f25cb61de6f517d0fed9671b8a94e651c7c0e4dfd8fcadd472"
+  },
+  {
+    "name": "manual-standard",
+    "path": "tests/manual.rs",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--test",
+      "manual-standard"
+    ],
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/manual-standard.raw",
+    "sha256": "c05b1b959cc971d206e81e7650ceffe55de121df5f9fdc084d1def76fbb5a293"
+  },
+  {
+    "name": "manual-custom",
+    "path": "manual.rs",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--test",
+      "manual-custom"
+    ],
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/manual-custom.raw",
+    "sha256": "3c059571020479cd046b37e44a51054ea27eea108cc57dfb71946fd7976eb7e6"
+  }
+]

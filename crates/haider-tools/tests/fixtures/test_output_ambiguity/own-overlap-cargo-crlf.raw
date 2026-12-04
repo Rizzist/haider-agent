@@ -1,0 +1,106 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/sol_overlap_fixture-638b57e49f4dabd3)
+
+running 1 test
+test a ... FAILED
+
+failures:
+
+---- a stdout ----
+
+thread 'a' (48066036) panicked at src/lib.rs:11:10:
+REAL_A_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/sol_overlap_fixture-638b57e49f4dabd3)
+
+running 1 test
+test b ... FAILED
+
+failures:
+
+---- b stdout ----
+
+thread 'b' (48066053) panicked at src/lib.rs:15:5:
+REAL_B_REPAIR 
+
+failures:
+    b
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r18-overlap-capture/target/debug/deps/sol_overlap_fixture-638b57e49f4dabd3)
+running 1 test
+test c ... FAILED
+failures:
+
+---- c stdout ----
+thread 'c' panicked at printed-c1.rs:7:5:
+printed repair c1
+
+
+failures:
+    c
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r18-overlap-capture/target/debug/deps/sol_overlap_fixture-638b57e49f4dabd3)
+running 1 test
+test a ... FAILED
+failures:
+
+---- a stdout ----
+thread 'a' panicked at printed-a2.rs:7:5:
+printed repair a2
+
+
+failures:
+    a
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r18-overlap-capture/target/debug/deps/sol_overlap_fixture-638b57e49f4dabd3)
+running 1 test
+test c ... FAILED
+failures:
+
+---- c stdout ----
+thread 'c' panicked at printed-c2.rs:7:5:
+printed repair c2
+
+
+failures:
+    c
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r18-overlap-capture/target/debug/deps/sol_overlap_fixture-638b57e49f4dabd3)
+running 1 test
+test b ... FAILED
+failures:
+
+---- b stdout ----
+thread 'b' panicked at printed-b2.rs:7:5:
+printed repair b2
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    b
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

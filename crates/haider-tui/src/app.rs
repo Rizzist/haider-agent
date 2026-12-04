@@ -281,9 +281,10 @@ pub enum InputOwner {
     TalkSetup,
     CustomProviderForm,
     AccountsReplace,
+    /// Expanded account notice covering the roster and any pinned form.
+    AccountsNotice,
     SessionMenu,
-    /// Integration seam for a deferred usage decision. Its visibility
-    /// predicate must rank it below pickers, Search and History.
+    /// A visible deferred usage decision, below pickers, Search and History.
     SpendCard,
     SubagentQuestion,
     PlanDoc,
@@ -320,7 +321,7 @@ impl InputOwner {
     /// Owners with a visible draft field. A shared answer-line card joins
     /// here without changing every input route independently.
     const fn accepts_composer_edits(self) -> bool {
-        matches!(self, Self::Composer(_))
+        matches!(self, Self::Composer(_) | Self::SpendCard)
     }
 
     const fn accepts_session_edits(self) -> bool {
@@ -393,6 +394,15 @@ impl AccountRow {
             base_url: descriptor.base_url.clone(),
         }
     }
+
+    /// This row's provider-scoped dedupe key, if it captured an identity.
+    #[must_use]
+    pub fn principal(&self) -> Option<haider_protocol::credential::AccountPrincipal<'_>> {
+        haider_protocol::credential::AccountPrincipal::new(
+            &self.provider,
+            self.account_identity.as_ref(),
+        )
+    }
 }
 
 /// Secret-free source metadata paired with an account descriptor by alias.
@@ -455,11 +465,24 @@ pub struct AccountsState {
     pub revision: Option<u64>,
     /// Last account action (sim `acctMsg`), shown under the head line.
     pub message: Option<String>,
+    /// Full notice and its separately pinned action. Expansion owns input.
+    pub message_details: Option<String>,
+    pub message_action: Option<String>,
+    pub message_expanded: bool,
+    /// Opaque incarnation for input captured before a notice changes.
+    pub message_revision: u64,
+    /// Frame authority: expansion is offered only with a visible hint.
+    pub message_expandable: std::cell::Cell<bool>,
+    pub message_scroll: std::cell::Cell<usize>,
+    pub message_scroll_max: std::cell::Cell<usize>,
     /// In-flight `account.set_active` target. While `Some`, the rows do not
     /// move and further selects are refused (one at a time).
     pub pending_select: Option<String>,
     /// W10b: an armed removal awaiting Enter (x armed it; esc disarms).
     pub pending_remove: Option<String>,
+    /// 973: an unusable OAuth row whose in-place re-login the notice offered;
+    /// Enter on that same row again opens the re-login card (↑/↓/esc disarm).
+    pub pending_relogin: Option<String>,
     /// Keyboard highlight over the flattened selectable rows (W5
     /// accessibility extension — separately goldened).
     pub cursor: usize,
@@ -778,6 +801,30 @@ impl AppModel {
 }
 
 impl AccountsState {
+    /// Every new action notice, including a repeated message, reveals the
+    /// focused row against the notice's reduced roster viewport. The renderer
+    /// consumes the latch once so later explicit paging remains possible.
+    pub fn set_message(&mut self, message: Option<String>) {
+        self.message_revision = self.message_revision.wrapping_add(1);
+        if message.is_some() {
+            self.follow_cursor.set(true);
+        }
+        let expanded = self.message_expanded && message.is_some();
+        self.message = message;
+        self.message_details = None;
+        self.message_action = None;
+        self.message_expanded = expanded;
+        self.message_expandable.set(false);
+        self.message_scroll.set(0);
+        self.message_scroll_max.set(0);
+    }
+
+    pub fn set_detailed_message(&mut self, summary: String, details: String, action: String) {
+        self.set_message(Some(summary));
+        self.message_details = Some(details);
+        self.message_action = Some(action);
+    }
+
     /// Applies an `account.list` snapshot, gated on revision monotonicity.
     /// `None` revisions (older daemons) always apply.
     pub fn apply_snapshot(&mut self, rows: Vec<AccountRow>, revision: Option<u64>) -> bool {
@@ -786,14 +833,23 @@ impl AccountsState {
         {
             return false;
         }
-        self.rows = rows
+        let selected_alias = self
+            .rows
+            .get(self.cursor)
+            .map(|row| row.alias.as_str().to_owned());
+        let visible_rows = rows
             .into_iter()
             .filter(|row| !is_probe_account_alias(&row.alias))
             .collect();
+        self.rows = group_account_rows(visible_rows);
         if revision.is_some() {
             self.revision = revision;
         }
-        if self.cursor >= self.rows.len() {
+        if let Some(selected_alias) = selected_alias
+            && let Some(index) = self.rows.iter().position(|row| row.alias == selected_alias)
+        {
+            self.cursor = index;
+        } else if self.cursor >= self.rows.len() {
             self.cursor = self.rows.len().saturating_sub(1);
         }
         true
@@ -805,6 +861,33 @@ impl AccountsState {
     pub fn apply_sources(&mut self, sources: Vec<AccountSourceRow>) {
         self.sources = sources;
     }
+
+    /// Appends a locally fabricated row (demo/sim flows) and restores the
+    /// grouped display order, so the cursor keeps walking what is drawn.
+    pub fn push_row(&mut self, row: AccountRow) {
+        self.rows.push(row);
+        self.rows = group_account_rows(std::mem::take(&mut self.rows));
+    }
+}
+
+/// OAuth providers whose sign-in can re-login an existing alias in place,
+/// with the card title for that flow.
+fn oauth_relogin_title(provider: &str) -> Option<&'static str> {
+    Some(match provider {
+        "openai-oauth" => "OpenAI — ChatGPT",
+        "anthropic-oauth" => "Anthropic — Claude",
+        "kimi-oauth" => "Kimi — Moonshot",
+        "grok-oauth" => "Grok — xAI",
+        GOOGLE_ANTIGRAVITY_PROVIDER => "Google Antigravity",
+        _ => return None,
+    })
+}
+
+/// `/accounts` display order: provider groups in first-seen order, snapshot
+/// order within a group. `rows` is ALWAYS stored in this order, so ↑/↓
+/// step through exactly what the renderer (same rule, a no-op here) draws.
+fn group_account_rows(rows: Vec<AccountRow>) -> Vec<AccountRow> {
+    crate::display_order::group_by_first_seen(rows, |row| row.provider.clone())
 }
 
 /// The `/accounts` OAuth add card (sim authFlow, tui.js:3629-3682): a
@@ -1677,8 +1760,11 @@ pub struct UsageState {
     pub revealed: bool,
     /// F2b scroll discipline: RENDER is the single scroll authority — the
     /// frame writes the true max and reconciles this offset against it.
-    pub scroll: std::cell::Cell<u16>,
-    pub scroll_max: std::cell::Cell<u16>,
+    /// Published detail records are not capped by terminal coordinates.
+    pub scroll: std::cell::Cell<usize>,
+    pub scroll_max: std::cell::Cell<usize>,
+    /// The frame's paging stride, with overlap for the pinned summary.
+    pub scroll_page: std::cell::Cell<usize>,
     /// Armed by a cursor move: the next frame scrolls the cursor's group
     /// header into view, then clears the latch.
     pub follow_cursor: std::cell::Cell<bool>,
@@ -1704,9 +1790,21 @@ pub struct UsageState {
     pub today_error: Option<String>,
     /// Models range; `r` cycles today → 7d → 30d → all-time.
     pub model_range: UsageModelRange,
+    /// 973: the frame reset instants render in — local time beside UTC.
+    /// Defaults to UTC-only (deterministic); the live TUI binary sets the
+    /// host zone at boot.
+    pub time_zone: crate::usage_time::UsageTimeZone,
+    pub reset_apply: crate::usage_apply::UsageApplyState,
 }
 
 impl UsageState {
+    fn page_step(&self) -> usize {
+        match self.scroll_page.get() {
+            0 => 8, // Preserve the existing stride before the first frame.
+            rows => rows,
+        }
+    }
+
     /// Install a committed `usage.report` snapshot. The ONLY writer of
     /// `report`; clears the in-flight mark and any stale error.
     pub fn apply_report(&mut self, report: haider_protocol::usage::UsageReportV1) {
@@ -1801,6 +1899,67 @@ impl UsageState {
             .copied()
             .unwrap_or(0)
             .min(group.accounts.len().saturating_sub(1))
+    }
+
+    /// 973 — the ONE on-screen account order for the list scopes (calendar
+    /// and global): the filtered groups flattened, group by group, each in
+    /// report order. Every list scope renders in this order and the arrow
+    /// keys step through exactly this order, so navigation can never jump
+    /// between rows the way the report-index order did.
+    #[must_use]
+    pub fn display_order(&self) -> Vec<usize> {
+        self.groups()
+            .into_iter()
+            .flat_map(|group| group.accounts)
+            .collect()
+    }
+
+    /// The selected account's report index: the cursor's group at its
+    /// selected tab. `None` when no account is shown.
+    #[must_use]
+    pub fn selected_slot(&self) -> Option<usize> {
+        let groups = self.groups();
+        let group = groups.get(self.cursor.min(groups.len().saturating_sub(1)))?;
+        group.accounts.get(self.selected_tab(group)).copied()
+    }
+
+    /// Select the account at report index `slot` (cursor + its group's tab),
+    /// so every scope agrees on the selection. Returns false when `slot` is
+    /// not shown.
+    pub fn select_slot(&mut self, slot: usize) -> bool {
+        let groups = self.groups();
+        for (index, group) in groups.iter().enumerate() {
+            if let Some(tab) = group
+                .accounts
+                .iter()
+                .position(|&candidate| candidate == slot)
+            {
+                self.cursor = index;
+                self.tabs.insert(group.provider.clone(), tab);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Step the selection one row through [`Self::display_order`]:
+    /// `forward` moves down the list. Clamps at both ends (no wrap), so the
+    /// selection only ever moves to the visually adjacent row.
+    pub fn step_selection(&mut self, forward: bool) -> bool {
+        let order = self.display_order();
+        let current = self
+            .selected_slot()
+            .and_then(|slot| order.iter().position(|&candidate| candidate == slot))
+            .unwrap_or(0);
+        let next = if forward {
+            (current + 1).min(order.len().saturating_sub(1))
+        } else {
+            current.saturating_sub(1)
+        };
+        order
+            .get(next)
+            .copied()
+            .is_some_and(|slot| self.select_slot(slot))
     }
 }
 
@@ -2035,8 +2194,9 @@ impl ChipModel {
     /// The chip's question card, per the sim's `chipMenu` gate
     /// (tui.js:2360-2364): open only while the chip is `input_required`/
     /// `error` AND holds an UNRESOLVED question. A closed chip has its
-    /// question force-resolved, so its view shows the composer again even
-    /// though the protocol Menu in its projection is still open.
+    /// question force-resolved, so its view shows the composer again. Live
+    /// child menus need no demo-only `ChipQuestion` mirror: the chip's own
+    /// projection retains every unresolved decision.
     #[must_use]
     pub fn question_menu(&self) -> Option<&Menu> {
         if self.closed
@@ -2044,7 +2204,6 @@ impl ChipModel {
                 self.state,
                 ChipDisplayState::InputRequired | ChipDisplayState::Error
             )
-            || self.question.as_ref().is_none_or(|q| q.resolved)
         {
             return None;
         }
@@ -2201,6 +2360,14 @@ impl ChipModel {
                 format!("peer {sender}: {text}")
             }
             crate::projection::TranscriptEntry::Note { text, .. } => text.clone(),
+            crate::projection::TranscriptEntry::Workspace { event } => match event {
+                haider_protocol::workspace::WorkspaceEventPayload::WorkspaceUnavailable(_) => {
+                    "workspace unavailable".to_owned()
+                }
+                haider_protocol::workspace::WorkspaceEventPayload::WorkspaceSelected(_) => {
+                    "workspace selected".to_owned()
+                }
+            },
             crate::projection::TranscriptEntry::Refusal {
                 provider,
                 tool,
@@ -2436,18 +2603,30 @@ fn monitor_interval(interval_ms: u64) -> String {
 
 /// What one monitor WATCHES, in one line: `timer 60s`,
 /// `poll gh run 123 · until conclusion`, `cli codex exec …`, `file src/x.rs`.
-/// The daemon's own `source_summary` wins when it sent one — this is the
-/// client's honest fallback for the typed source it already holds.
+/// The typed file path is projected before display. For other sources the
+/// daemon's summary wins when present.
 #[must_use]
 pub fn monitor_source_summary(monitor: &haider_rpc::MonitorRegistrationWire) -> String {
+    monitor_source_summary_with_context(monitor, &crate::toolview::PathContext::process_homes())
+}
+
+/// Session-owned monitor rows share the home snapshot of the other rows.
+#[must_use]
+pub fn monitor_source_summary_with_context(
+    monitor: &haider_rpc::MonitorRegistrationWire,
+    paths: &crate::toolview::PathContext,
+) -> String {
+    use haider_rpc::MonitorSourceWire as S;
+    if let S::File { path } = &monitor.source {
+        return format!("file {}", monitor_excerpt(&paths.shorten(path)));
+    }
     if !monitor.source_summary.trim().is_empty() {
         return monitor_excerpt(&monitor.source_summary);
     }
-    use haider_rpc::MonitorSourceWire as S;
     match &monitor.source {
         S::Sms => "sms".to_owned(),
         S::Process { command, .. } => format!("process {}", monitor_excerpt(command)),
-        S::File { path } => format!("file {}", monitor_excerpt(path)),
+        S::File { path } => format!("file {}", monitor_excerpt(&paths.shorten(path))),
         S::Poll {
             command,
             interval_ms,
@@ -3562,12 +3741,15 @@ impl SshProfileForm {
     }
 
     pub(crate) fn credential_display(&self) -> String {
+        // SSH form paths belong to the configured host/user and must remain
+        // exact while the owner edits them; local HOME cannot classify them.
         match self.auth {
             SshFormAuthKind::Password | SshFormAuthKind::KeyMaterial => {
                 "•".repeat(self.secret.chars().count())
             }
             SshFormAuthKind::Agent | SshFormAuthKind::Keep => "—".into(),
-            SshFormAuthKind::KeyFile => self.credential.clone(),
+            SshFormAuthKind::KeyFile if !self.credential.is_empty() => self.credential.clone(),
+            SshFormAuthKind::KeyFile => String::new(),
         }
     }
 
@@ -4102,6 +4284,11 @@ pub enum AppRequest {
     /// pushed on screen entry and by `r`, live-only vocabulary: the demo
     /// opens an honest empty state and never fabricates a meter.
     UsageRefresh,
+    /// Requests the daemon's existing deferred approval; never spends directly.
+    UsageResetApply {
+        session: SessionId,
+        account: haider_protocol::ids::CredentialAlias,
+    },
     /// 954: the bounded heatmap read (`usage.history_range`).
     UsageHistoryRefresh,
     /// 954 Models scope: today's full day read (`usage.history_day`).
@@ -5724,10 +5911,10 @@ pub struct AppModel {
     /// (it materialises on the first write). Set by the live driver's
     /// presence probe; the session header and origin line speak it.
     pub session_workspace_uncreated: bool,
-    /// The user's home directory, ABSOLUTE, when the host process knows it
-    /// (the executable seeds it from `HOME`). Tool rows shorten paths under
-    /// it to `~/…`; `None` (every test fixture) shortens nothing.
-    pub home_dir: Option<String>,
+    /// Valid local display homes collected by the executable from the process
+    /// environment. Tool rows use them to render own-home paths as `~/…`.
+    /// An empty list leaves home matching disabled while account masks apply.
+    pub display_homes: Vec<std::path::PathBuf>,
     /// The full-detail view of one tool row (973-tui-toolview): ⌃O on a
     /// focused row, or a click on its `… +N lines` affordance. It COVERS
     /// the transcript and owns the keys while open; closing it (Esc, ⌃O,
@@ -5988,6 +6175,10 @@ pub struct AppModel {
     pub demo_requests: Vec<DemoRequest>,
     /// Selected option index while a blocking menu replaces the composer.
     pub menu_selection: usize,
+    /// The menu whose selection the user moved with the arrow keys. A
+    /// spend-approval card honours a non-default selection on Enter only
+    /// for this exact menu incarnation, so a stale index cannot select Apply.
+    pub menu_selection_owner: Option<PresentedInput>,
     /// D4: scroll offset into the open `plan` proposal document (the plan
     /// menu's markdown body renders full-height in the transcript area).
     /// A Cell because RENDER owns the new-proposal reset (review round 2:
@@ -6410,7 +6601,7 @@ impl Default for AppModel {
             session_dir: "~/dev/enterprise-suite".to_owned(),
             session_workspace_cwd: None,
             session_workspace_uncreated: false,
-            home_dir: None,
+            display_homes: Vec::new(),
             tool_detail: None,
             card_seq: 0,
             vfs: vfs_seed(),
@@ -6491,6 +6682,7 @@ impl Default for AppModel {
             )),
             demo_requests: Vec::new(),
             menu_selection: 0,
+            menu_selection_owner: None,
             plan_scroll: std::cell::Cell::new(0),
             plan_scroll_max: std::cell::Cell::new(0),
             plan_menu_seen: std::cell::RefCell::new(None),
@@ -6667,6 +6859,7 @@ impl AppModel {
         session: SessionId,
         attachments: Vec<haider_protocol::hook::HookAttachmentMetadata>,
     ) {
+        self.retire_spend_card_navigation();
         self.mirrored_input_attachments = Some((session, attachments));
         self.dirty = true;
     }
@@ -6716,6 +6909,7 @@ impl AppModel {
         kind: crate::composer::PendingKind,
         label: String,
     ) {
+        self.retire_spend_card_navigation();
         self.upload_seq += 1;
         let upload = self.upload_seq;
         self.composer
@@ -6825,17 +7019,19 @@ impl AppModel {
     /// The terminal consumes its own paste gesture OR forwards input to us;
     /// when forwarded, text must be inserted here as well as images.
     pub fn request_clipboard_paste(&mut self) {
-        if !matches!(
-            self.input_owner(),
-            InputOwner::Composer(_)
-                | InputOwner::Search
-                | InputOwner::ModelPicker
-                | InputOwner::Login
-                | InputOwner::TalkSetup
-                | InputOwner::CustomProviderForm
-                | InputOwner::SshForm
-                | InputOwner::SshTerminal
-        ) {
+        let owner = self.input_owner();
+        if !owner.accepts_composer_edits()
+            && !matches!(
+                owner,
+                InputOwner::Search
+                    | InputOwner::ModelPicker
+                    | InputOwner::Login
+                    | InputOwner::TalkSetup
+                    | InputOwner::CustomProviderForm
+                    | InputOwner::SshForm
+                    | InputOwner::SshTerminal
+            )
+        {
             return;
         }
         self.requests.push(AppRequest::ClipboardRead);
@@ -7364,17 +7560,20 @@ impl AppModel {
             && self
                 .projection
                 .open_menu()
-                .is_some_and(|menu| !menu.options.is_empty())
+                .is_some_and(|menu| !menu.options.is_empty() && !is_deferred_approval(menu))
         {
             // A SELECT menu replaces the composer; a zero-option free-text
             // ask KEEPS it — the composer is the answer line (owner
-            // report: the resistor question rendered unanswerable).
+            // report: the resistor question rendered unanswerable). A
+            // deferred spend-approval card leaves text editing with the
+            // composer and takes only local card gestures while visible.
             return false;
         }
         !(self.screen == Screen::Subagent
-            && self
-                .viewed_chip()
-                .is_some_and(|chip| chip.question_menu().is_some()))
+            && self.viewed_chip().is_some_and(|chip| {
+                chip.question_menu()
+                    .is_some_and(|menu| !is_deferred_approval(menu))
+            }))
     }
 
     /// Current palette rows (commands, or `/theme`'s argument slot) for
@@ -7853,7 +8052,7 @@ impl AppModel {
         }
     }
 
-    fn transcript_search_text(entry: &crate::projection::TranscriptEntry) -> String {
+    fn transcript_search_text(&self, entry: &crate::projection::TranscriptEntry) -> String {
         use haider_protocol::item::TurnItem;
         use std::fmt::Write as _;
 
@@ -7865,6 +8064,12 @@ impl AppModel {
             crate::projection::TranscriptEntry::User { text: value, .. }
             | crate::projection::TranscriptEntry::Note { text: value, .. }
             | crate::projection::TranscriptEntry::Error { text: value, .. } => text.push_str(value),
+            crate::projection::TranscriptEntry::Workspace { event } => {
+                text.push_str(&crate::toolview::workspace_event_text(
+                    event,
+                    &self.tool_path_context(),
+                ));
+            }
             crate::projection::TranscriptEntry::Peer {
                 sender,
                 text: value,
@@ -7920,11 +8125,11 @@ impl AppModel {
     }
 
     fn refresh_transcript_search(&mut self) {
-        let Some(search) = self.transcript_search.as_mut() else {
+        let Some(search) = self.transcript_search.as_ref() else {
             return;
         };
         let needle = search.query.to_lowercase();
-        search.matches = if needle.is_empty() {
+        let matches = if needle.is_empty() {
             Vec::new()
         } else {
             self.projection
@@ -7932,13 +8137,17 @@ impl AppModel {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, entry)| {
-                    Self::transcript_search_text(entry)
+                    self.transcript_search_text(entry)
                         .to_lowercase()
                         .contains(&needle)
                         .then_some(index)
                 })
                 .collect()
         };
+        let Some(search) = self.transcript_search.as_mut() else {
+            return;
+        };
+        search.matches = matches;
         search.selected = search.selected.min(search.matches.len().saturating_sub(1));
         *self.search_jump.borrow_mut() = search.matches.get(search.selected).copied();
     }
@@ -8004,11 +8213,10 @@ impl AppModel {
                 }
             }
         };
-        let cwd = self
+        let real_cwd = self
             .session_workspace_cwd
             .as_deref()
-            .or_else(|| (!self.session_dir.is_empty()).then_some(self.session_dir.as_str()));
-        let real_cwd = cwd.filter(|path| std::path::Path::new(path).is_dir());
+            .filter(|path| std::path::Path::new(path).is_dir());
         let mut scan_truncated = false;
         if let Some(cwd) = real_cwd {
             let root = std::path::Path::new(cwd);
@@ -8130,6 +8338,7 @@ impl AppModel {
 
     /// Deterministic clock seam for rapid Esc backtracking laws.
     pub fn handle_at(&mut self, event: AppEvent, now: std::time::Instant) {
+        self.retire_hidden_spend_card_navigation();
         if matches!(&event, AppEvent::Envelope(_)) {
             self.invalidate_queued_input();
         }
@@ -8147,6 +8356,7 @@ impl AppModel {
     }
 
     fn handle_at_inner(&mut self, event: AppEvent, now: std::time::Instant) {
+        let spend_card_at_event = self.visible_spend_card();
         if !self.composer_owns_input() {
             self.composer_drag = false;
         }
@@ -8159,6 +8369,12 @@ impl AppModel {
                 // moving on. Cleared BEFORE dispatch so the very key that
                 // raises a new one (⌃V) still shows it.
                 self.composer_notice = None;
+                if self.input_owner() == InputOwner::AccountsNotice {
+                    if !self.accounts_scroll_gesture(key.code) {
+                        self.handle_accounts_key(key.code);
+                    }
+                    return;
+                }
                 // Clipboard paste is the one shortcut interpreted before
                 // text-field dispatch. Its result still re-enters the
                 // owner's zeroizing Paste route.
@@ -8270,6 +8486,19 @@ impl AppModel {
                 {
                     return;
                 }
+                // Function keys can open a visible notice without becoming
+                // input to an open sign-in form. The notice then owns all input.
+                if self.accounts_surface_visible()
+                    && key.code == KeyCode::F(2)
+                    && self.accounts.message_expandable.get()
+                    && self.accounts.message.is_some()
+                    && self.accounts.pending_replace.is_none()
+                {
+                    self.accounts.message_revision = self.accounts.message_revision.wrapping_add(1);
+                    self.accounts.message_expanded = true;
+                    self.accounts.message_scroll.set(0);
+                    return;
+                }
                 // 971 F1(b): the one-line "replace the pending form?"
                 // confirm OUTRANKS every accounts-card modality below —
                 // it answers a gesture the user just made on that card's
@@ -8329,9 +8558,12 @@ impl AppModel {
                 // A keypress clears a finished selection's highlight
                 // (owner item 9's clearing law; clicks clear via Down).
                 self.selection = None;
-                self.handle_key(key, now);
+                self.handle_key(key, now, spend_card_at_event.as_ref());
             }
             AppEvent::Paste(text) => {
+                if self.input_owner() == InputOwner::AccountsNotice {
+                    return;
+                }
                 self.dirty = true;
                 // The zeroizing wrapper is borrowed, never unwrapped
                 // (TUI6.3 fix 2): the wrapped copy wipes when `text`
@@ -8340,6 +8572,7 @@ impl AppModel {
                 // draft content by intent, retained exactly as long as
                 // the draft itself.
                 let text = text.as_str();
+                self.retire_spend_card_navigation();
                 match self.input_owner() {
                     InputOwner::SshTerminal => {
                         if let Some(id) = self
@@ -8482,6 +8715,9 @@ impl AppModel {
                     // demo/mock twin, whose prompts have no durable
                     // sequence. Recording one would fabricate a fork cut.
                     self.record_prompt(crate::session::PromptEntry::local(text.clone()));
+                }
+                if let Some(session) = &self.active_session {
+                    self.usage.reset_apply.observe(session, &payload);
                 }
                 self.handle_envelope(&payload);
             }
@@ -9161,7 +9397,10 @@ impl AppModel {
             }
             let path = self.cwd.clone();
             let retry_after = self.projection.run_errored() || self.projection.retrying().is_some();
-            self.flash = Some(format!("· /retry — re-root to {path}"));
+            self.flash = Some(format!(
+                "· /retry — re-root to {}",
+                self.display_path(&path)
+            ));
             self.retry_inflight = true;
             self.requests.push(AppRequest::WorkspaceSet {
                 session,
@@ -9276,7 +9515,12 @@ impl AppModel {
         self.dirty = true;
     }
 
-    fn handle_key(&mut self, key: KeyEvent, now: std::time::Instant) {
+    fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        now: std::time::Instant,
+        spend_card_at_event: Option<&MenuId>,
+    ) {
         if self.input_owner() == InputOwner::Lockdown {
             self.lockdown_overlay = false;
             self.dirty = true;
@@ -9676,11 +9920,14 @@ impl AppModel {
                 self.scroll_back.set(0);
                 return;
             }
-            if self.viewed_chip().is_some_and(|chip| {
-                chip.question_menu()
-                    .is_some_and(|menu| !menu.options.is_empty())
-            }) {
-                self.handle_chip_menu_key(key.code);
+            if let Some(menu) = self.viewed_chip().and_then(ChipModel::question_menu)
+                && !menu.options.is_empty()
+                && (!is_deferred_approval(menu)
+                    || (spend_card_at_event == Some(&menu.id)
+                        && self.visible_spend_card().as_ref() == Some(&menu.id)
+                        && self.deferred_card_takes(menu, key)))
+            {
+                self.handle_chip_menu_key(key.code, spend_card_at_event);
                 return;
             }
         }
@@ -10041,7 +10288,7 @@ impl AppModel {
                 }
                 _ => {}
             }
-            self.handle_menu_key(key.code);
+            self.handle_menu_key(key.code, spend_card_at_event);
             return;
         }
         // D4: an open `plan` proposal owns the scroll keys — the document
@@ -10098,18 +10345,21 @@ impl AppModel {
                 }
                 _ => {}
             }
-            self.handle_menu_key(key.code);
+            self.handle_menu_key(key.code, spend_card_at_event);
             return;
         }
         // A SELECT menu replaces the composer (sim §3 law); a zero-option
-        // free-text ask leaves the keys to the composer.
+        // free-text ask leaves the keys to the composer. A deferred
+        // spend-approval card never steals composer keystrokes: it takes
+        // only its navigation keys, and only while the composer is empty.
         if self.screen == Screen::Session
-            && self
-                .projection
-                .open_menu()
-                .is_some_and(|menu| !menu.options.is_empty())
+            && let Some(menu) = self.select_menu()
+            && (!is_deferred_approval(menu)
+                || (spend_card_at_event == Some(&menu.id)
+                    && self.visible_spend_card().as_ref() == Some(&menu.id)
+                    && self.deferred_card_takes(menu, key)))
         {
-            self.handle_menu_key(key.code);
+            self.handle_menu_key(key.code, spend_card_at_event);
             return;
         }
         // The prompt chooser is session chrome. A turn that started while
@@ -10514,7 +10764,57 @@ impl AppModel {
     /// against the current value before they can change state.
     #[must_use]
     pub fn input_owner(&self) -> InputOwner {
-        self.primary_input_owner()
+        let menu = match self.screen {
+            Screen::Session => self.projection.open_menu(),
+            Screen::Subagent => self.viewed_chip().and_then(ChipModel::question_menu),
+            _ => None,
+        };
+        match menu.filter(|menu| is_deferred_approval(menu) && !menu.options.is_empty()) {
+            Some(menu) => self.spend_card_input_owner(&menu.id),
+            None => self.primary_input_owner(),
+        }
+    }
+
+    /// The deferred card occupying the visible input band.
+    pub(crate) fn visible_spend_card(&self) -> Option<MenuId> {
+        if self.input_owner() != InputOwner::SpendCard {
+            return None;
+        }
+        match self.screen {
+            Screen::Session => self.projection.open_menu(),
+            Screen::Subagent => self.viewed_chip().and_then(ChipModel::question_menu),
+            _ => None,
+        }
+        .map(|menu| menu.id.clone())
+    }
+
+    pub(crate) fn retire_spend_card_navigation(&mut self) {
+        self.menu_selection_owner = None;
+    }
+
+    pub(crate) fn retire_hidden_spend_card_navigation(&mut self) {
+        if self.menu_selection_owner.as_ref().is_some_and(|owner| {
+            self.visible_spend_card().is_none() || owner != &self.pointer_input_owner()
+        }) {
+            self.retire_spend_card_navigation();
+        }
+    }
+
+    /// A blocking answer band parks the model picker, just as it parks
+    /// Theme and Effort. Deferred spend cards yield to the picker instead.
+    pub(crate) fn model_picker_visible(&self) -> bool {
+        self.model_picker.is_some()
+            && match self.screen {
+                Screen::Session => {
+                    self.projection.permission_card().is_none()
+                        && self.projection.open_menu().is_none_or(is_deferred_approval)
+                }
+                Screen::Subagent => self
+                    .viewed_chip()
+                    .and_then(ChipModel::question_menu)
+                    .is_none_or(is_deferred_approval),
+                _ => true,
+            }
     }
 
     fn primary_input_owner(&self) -> InputOwner {
@@ -10546,8 +10846,11 @@ impl AppModel {
         if self.ssh_terminal.is_some() {
             return InputOwner::SshTerminal;
         }
-        if self.model_picker.is_some() {
+        if self.model_picker_visible() {
             return InputOwner::ModelPicker;
+        }
+        if self.accounts_surface_visible() && self.accounts.message_expanded {
+            return InputOwner::AccountsNotice;
         }
         if self.screen == Screen::Accounts && self.accounts.pending_replace.is_some() {
             return InputOwner::AccountsReplace;
@@ -10698,13 +11001,17 @@ impl AppModel {
     pub fn presented_input(&self) -> PresentedInput {
         let owner = self.input_owner();
         let instance = match owner {
-            InputOwner::SpendCard => self
-                .decision_identity()
-                .map(|identity| format!("{identity}:{}", self.menu_selection)),
+            InputOwner::SpendCard => self.decision_identity().map(|identity| {
+                let selection = self
+                    .select_menu()
+                    .map_or(0, |menu| self.menu_display_selection(menu));
+                format!("{identity}:{selection}")
+            }),
             InputOwner::SessionMenu => Some(format!(
                 "{}:{}:{}",
                 self.projection
                     .open_menu()
+                    .filter(|menu| !is_deferred_approval(menu))
                     .map(|menu| format!("{}:{}", menu.id, self.projection.menu_instance()))
                     .unwrap_or_default(),
                 self.projection
@@ -10837,6 +11144,7 @@ impl AppModel {
                     row.map(|row| (row.provider, row.model))
                 )
             }),
+            InputOwner::AccountsNotice => Some(self.accounts.message_revision.to_string()),
             InputOwner::AccountsReplace => self
                 .accounts
                 .pending_replace
@@ -11072,14 +11380,14 @@ impl AppModel {
         } else {
             ("session", &self.projection)
         };
+        let menu = projection.open_menu().filter(|menu| {
+            !is_deferred_approval(menu) || self.input_owner() == InputOwner::SpendCard
+        });
         Some(format!(
             "{}:{}:{}:{:?}",
             origin,
-            projection
-                .open_menu()
-                .map(|menu| menu.id.as_str())
-                .unwrap_or_default(),
-            projection.menu_instance(),
+            menu.map(|menu| menu.id.as_str()).unwrap_or_default(),
+            menu.map_or(0, |_| projection.menu_instance()),
             projection
                 .permission_card()
                 .map(|_| projection.permission_instance())
@@ -11089,7 +11397,18 @@ impl AppModel {
     /// Cursor, hover and field focus do not replace a pointer surface.
     /// Card incarnations and form/picker stages do.
     pub(crate) fn pointer_input_owner(&self) -> PresentedInput {
-        let mut owner = self.presented_input();
+        // Spend navigation is bound to this selection-independent owner.
+        // Its keyboard identity reads the displayed selection, so deriving
+        // the pointer from that keyboard identity would recurse.
+        let mut owner = if self.input_owner() == InputOwner::SpendCard {
+            PresentedInput {
+                owner: InputOwner::SpendCard,
+                surface: self.ui_generation(),
+                instance: None,
+            }
+        } else {
+            self.presented_input()
+        };
         owner.instance =
             match owner.owner {
                 InputOwner::CustomProviderForm => self.custom_add.as_ref().map(|card| {
@@ -11131,7 +11450,8 @@ impl AppModel {
                 InputOwner::ToolDetail
                 | InputOwner::FleetMemberDetail
                 | InputOwner::SshTerminal
-                | InputOwner::AccountsReplace => owner.instance.clone(),
+                | InputOwner::AccountsReplace
+                | InputOwner::AccountsNotice => owner.instance.clone(),
                 _ => self.decision_identity(),
             };
         owner.instance = self.composer_replacement_identity(owner.owner, owner.instance);
@@ -11143,7 +11463,9 @@ impl AppModel {
         owner: InputOwner,
         instance: Option<String>,
     ) -> Option<String> {
-        if matches!(owner, InputOwner::Composer(_)) && self.composer_replacement_epoch != 0 {
+        if matches!(owner, InputOwner::Composer(_) | InputOwner::SpendCard)
+            && self.composer_replacement_epoch != 0
+        {
             Some(format!(
                 "replaced:{}:{}",
                 self.composer_replacement_epoch,
@@ -11192,8 +11514,10 @@ impl AppModel {
         {
             return false;
         }
-        if matches!(self.input_owner(), InputOwner::Composer(_))
-            && key.code == KeyCode::Enter
+        if matches!(
+            self.input_owner(),
+            InputOwner::Composer(_) | InputOwner::SpendCard
+        ) && key.code == KeyCode::Enter
             && (key
                 .modifiers
                 .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
@@ -11207,10 +11531,12 @@ impl AppModel {
         }
         let menu = match self.input_owner() {
             InputOwner::AccountsReplace => return key.code == KeyCode::Enter,
-            InputOwner::SessionMenu
-            | InputOwner::SpendCard
-            | InputOwner::PlanDoc
-            | InputOwner::FileReviewDoc => {
+            InputOwner::SpendCard => match self.screen {
+                Screen::Session => self.projection.open_menu(),
+                Screen::Subagent => self.viewed_chip().and_then(ChipModel::question_menu),
+                _ => None,
+            },
+            InputOwner::SessionMenu | InputOwner::PlanDoc | InputOwner::FileReviewDoc => {
                 if self.projection.permission_card().is_some()
                     && matches!(
                         key.code,
@@ -11232,7 +11558,9 @@ impl AppModel {
         };
         menu.is_some_and(|menu| match key.code {
             KeyCode::Enter => true,
-            KeyCode::Char(c) if !menu.options.is_empty() => menu_shortcut_index(menu, c).is_some(),
+            KeyCode::Char(c) if !menu.options.is_empty() && !is_deferred_approval(menu) => {
+                menu_shortcut_index(menu, c).is_some()
+            }
             _ => false,
         })
     }
@@ -11265,7 +11593,16 @@ impl AppModel {
     /// A future card that shares the answer line extends this predicate.
     #[must_use]
     pub fn accepts_injected_edits(&self) -> bool {
-        self.input_owner().accepts_session_edits() && !self.talk.engaged()
+        (self.input_owner().accepts_session_edits()
+            || (self.screen == Screen::Session && self.input_owner() == InputOwner::SpendCard))
+            && !self.talk.engaged()
+    }
+
+    /// Compatibility for embeddings that used the original edit predicate.
+    /// Submit callers must use `accepts_injected_submit`.
+    #[must_use]
+    pub fn accepts_injected_input(&self) -> bool {
+        self.accepts_injected_edits()
     }
 
     /// Whether an external Submit may use the visible Enter target.
@@ -11307,6 +11644,7 @@ impl AppModel {
         &mut self,
         edit: impl FnOnce(&mut crate::composer::Composer),
     ) {
+        self.retire_spend_card_navigation();
         self.composer_replacement_epoch = self.composer_replacement_epoch.wrapping_add(1);
         edit(&mut self.composer);
         self.dirty = true;
@@ -11560,6 +11898,7 @@ impl AppModel {
         // Slash submits take SILENTLY — execute_slash records the
         // canonical form (review P3-9, one entry per invocation).
         let is_slash = self.composer.text().trim().starts_with('/');
+        let has_attachments = self.composer.has_attachments();
         // escretract: a `turn.retract` is on the wire and its outcome is not
         // known yet. The prompt may still be accepted, so a second Enter here
         // would resend a turn that is still in flight — and the retract
@@ -11573,7 +11912,7 @@ impl AppModel {
         if !is_slash
             && self.retract_pending
             && self.screen == Screen::Session
-            && self.projection.open_menu().is_none()
+            && self.select_menu().is_none()
         {
             self.flash = Some("· retracting the prompt — a moment".to_owned());
             self.dirty = true;
@@ -11587,7 +11926,7 @@ impl AppModel {
         if !is_slash
             && self.screen == Screen::Session
             && !self.mode.fabricates_locally()
-            && self.projection.open_menu().is_none()
+            && self.select_menu().is_none()
             && self.composer.has_uploading_attachment()
         {
             self.flash = Some("· attachment still uploading — a moment".to_owned());
@@ -11604,7 +11943,7 @@ impl AppModel {
         self.palette_selection = 0;
         self.palette_scroll = 0;
         self.palette_dismissed = false;
-        if display.is_empty() {
+        if display.is_empty() && !has_attachments {
             // Empty ⏎ on the launcher re-attaches the most recently left
             // session (a port law; the detach model keeps it honest by id).
             if self.screen == Screen::Launcher
@@ -13169,12 +13508,13 @@ impl AppModel {
         if self.screen == Screen::Accounts {
             return;
         }
-        self.accounts.message = self.accounts.adoption_candidate.as_ref().map(|candidate| {
+        self.accounts
+            .set_message(self.accounts.adoption_candidate.as_ref().map(|candidate| {
             format!(
                 "import {} login? y confirms · n cancels · `haider account import {} --confirm`",
                 candidate.source_label, candidate.source
             )
-        });
+        }));
         // P1 MASK LAW (the U2 owner addendum): every open starts masked —
         // a reveal never survives into a later visit, whichever way the
         // last one ended (esc, ⌃C, a screen switch).
@@ -13184,6 +13524,7 @@ impl AppModel {
         // rows the daemon is about to replace.
         self.accounts.scroll.set(0);
         self.accounts.pending_replace = None;
+        self.accounts.pending_relogin = None;
         self.switch_surface(Screen::Accounts);
         self.requests.push(AppRequest::AccountsRefresh);
         // Local-login detection rides screen entry. The report is
@@ -13222,45 +13563,75 @@ impl AppModel {
         if self.accounts.pending_select.is_some() {
             return;
         }
+        self.accounts.follow_cursor.set(true);
         let Some(row) = self.accounts.rows.iter().find(|row| row.alias == alias) else {
-            self.accounts.message =
-                Some(format!("· no account \"{alias}\" — /accounts to see them"));
+            self.accounts.set_message(Some(format!(
+                "· no account \"{alias}\" — /accounts to see them"
+            )));
             self.dirty = true;
             return;
         };
-        if row.selected {
-            // Sim parity: re-clicking the active row re-emits the message
-            // without a daemon round-trip (useAccount has no early return).
-            self.accounts.message = Some(format!(
-                "✓ {} → {} · {} · active",
-                row.provider,
-                row.alias,
-                auth_label(row.method)
-            ));
-            self.dirty = true;
-            return;
-        }
         // W5 extension (additive status vocabulary): an unusable row is
         // refused locally with an honest reason instead of a doomed RPC.
+        // Status wins even for the selected row: calling an expired default
+        // "active" without a recovery action is exactly the poisoned-default
+        // trap this screen exists to resolve.
         match row.status {
             haider_protocol::credential::CredentialStatus::Expired
             | haider_protocol::credential::CredentialStatus::Revoked
             | haider_protocol::credential::CredentialStatus::NeedsAttention { .. } => {
-                self.accounts.message = Some(format!(
-                    "· {alias} is not usable — /login to re-authenticate"
-                ));
+                // `/login` always adds a fresh alias (and only OpenAI/Claude
+                // can then match it back by identity), so the honest recovery
+                // for a dead OAuth row is an in-place re-login through ITS
+                // alias: a second Enter opens it. API-key rows have no login.
+                let relogin = row.method == haider_protocol::credential::AuthMethod::OAuth
+                    && oauth_relogin_title(&row.provider).is_some();
+                if relogin && self.accounts.pending_relogin.as_deref() == Some(alias) {
+                    let provider = row.provider.clone();
+                    self.accounts.pending_relogin = None;
+                    self.open_oauth_relogin(&provider, alias.to_owned());
+                    self.dirty = true;
+                    return;
+                }
+                let oauth = row.method == haider_protocol::credential::AuthMethod::OAuth;
+                self.accounts.pending_relogin = relogin.then(|| alias.to_owned());
+                self.accounts.set_message(Some(if relogin {
+                    format!(
+                        "· `{alias}` unusable — enter again re-logs it in place · ↑/↓ choose live"
+                    )
+                } else if oauth {
+                    format!(
+                        "· `{alias}` unusable — ↑/↓ choose live · x removes it; /login adds a new alias"
+                    )
+                } else {
+                    format!(
+                        "· `{alias}` unusable — ↑/↓ choose live · x removes it; /login adds a new key"
+                    )
+                }));
                 self.dirty = true;
                 return;
             }
             haider_protocol::credential::CredentialStatus::Ok
             | haider_protocol::credential::CredentialStatus::Limited { .. } => {}
         }
+        if row.selected {
+            // Sim parity: re-clicking a usable active row re-emits the message
+            // without a daemon round-trip (useAccount has no early return).
+            self.accounts.set_message(Some(format!(
+                "✓ {} → {} · {} · active",
+                row.provider,
+                row.alias,
+                auth_label(row.method)
+            )));
+            self.dirty = true;
+            return;
+        }
         let change = PendingCacheChange::Account {
             alias: alias.to_owned(),
         };
         let confirm_new_epoch = self.pending_cache_change.as_ref() == Some(&change);
         self.accounts.pending_select = Some(alias.to_owned());
-        self.accounts.message = None;
+        self.accounts.set_message(None);
         self.requests.push(AppRequest::AccountSetActive {
             alias: alias.to_owned(),
             confirm_new_epoch,
@@ -13302,12 +13673,12 @@ impl AppModel {
             }
         }
         self.accounts.revision = Some(revision);
-        self.accounts.message = Some(format!(
+        self.accounts.set_message(Some(format!(
             "✓ {} → {} · {} · active",
             descriptor.provider,
             descriptor.alias,
             auth_label(descriptor.auth_method)
-        ));
+        )));
         self.accounts
             .catalog_incarnations
             .insert(descriptor.alias.as_str().to_owned(), descriptor.incarnation);
@@ -13367,8 +13738,7 @@ impl AppModel {
                 launcher.model_short = model;
             }
             launcher.context_window = self
-                .providers
-                .declared_window(&launcher.provider, &launcher.model_short)
+                .session_declared_window(None, &launcher.provider, &launcher.model_short)
                 .unwrap_or(0);
             self.launcher_pick_scope =
                 self.pick_scope_for(&launcher.provider, &launcher.model_short);
@@ -13402,6 +13772,107 @@ impl AppModel {
         self.park_launcher_pick();
         self.launcher_identity_pinned |= pin;
         self.dirty = true;
+    }
+
+    /// Management catalogs describe active accounts at one revision. Do not
+    /// combine a replacement account with an earlier catalog snapshot.
+    pub(crate) fn provider_inventory_matches_accounts(
+        &self,
+        summary: &haider_rpc::ProviderSummaryWire,
+    ) -> bool {
+        if !summary.catalog_is_account_scoped() || self.mode.fabricates_locally() {
+            return true;
+        }
+        if let Some(scope) = &summary.catalog_scope {
+            return scope
+                .account_alias
+                .as_ref()
+                .zip(scope.account_incarnation)
+                .is_some_and(|(alias, incarnation)| {
+                    self.accounts.catalog_incarnations.get(alias) == Some(&incarnation)
+                        && self.accounts.rows.iter().any(|row| {
+                            row.provider == summary.provider && row.alias == *alias && row.selected
+                        })
+                });
+        }
+        matches!((self.accounts.revision, self.providers.revision),
+            (Some(accounts), Some(providers)) if accounts == providers)
+    }
+
+    fn session_model_detail(
+        &self,
+        session: Option<&SessionId>,
+        provider: &str,
+        model: &str,
+    ) -> Option<&haider_rpc::ModelDetailWire> {
+        let summary = self
+            .providers
+            .providers
+            .iter()
+            .find(|summary| summary.provider == provider)?;
+        let detail = summary
+            .model_details
+            .iter()
+            .find(|detail| detail.name == model)?;
+        // Maintained and manually configured facts belong to the provider.
+        // Only remote/unknown metadata needs the producing account snapshot.
+        if matches!(
+            detail.source,
+            Some(
+                haider_rpc::ModelDetailSourceWire::Static
+                    | haider_rpc::ModelDetailSourceWire::Configured
+            )
+        ) {
+            return Some(detail);
+        }
+        if session
+            .and_then(|id| self.session_catalog_routes.get(id))
+            .is_some_and(|(base_url, account)| {
+                !summary.catalog_matches_session_route(base_url.as_deref(), account.as_deref())
+            })
+        {
+            return None;
+        }
+        if summary.catalog_is_account_scoped() && !self.mode.fabricates_locally() {
+            if !self.provider_inventory_matches_accounts(summary) {
+                return None;
+            }
+            if let Some(session) = session {
+                let row = self.sessions.iter().find(|row| &row.id == session)?;
+                let account_provider = row.account_provider.as_deref()?;
+                if account_provider == provider
+                    && let Some(pin) = row.account_alias.as_deref()
+                    && !self.accounts.rows.iter().any(|account| {
+                        account.provider == provider && account.selected && account.alias == pin
+                    })
+                {
+                    // The global catalog cannot supply an inactive pin's
+                    // limits. Its own request footprint remains authoritative.
+                    return None;
+                }
+            }
+        }
+        Some(detail)
+    }
+
+    fn session_declared_window(
+        &self,
+        session: Option<&SessionId>,
+        provider: &str,
+        model: &str,
+    ) -> Option<u64> {
+        self.session_model_detail(session, provider, model)
+            .and_then(|detail| detail.context_window)
+    }
+
+    fn session_declared_output_limit(
+        &self,
+        session: Option<&SessionId>,
+        provider: &str,
+        model: &str,
+    ) -> Option<u64> {
+        self.session_model_detail(session, provider, model)
+            .and_then(|detail| detail.max_output_tokens)
     }
 
     /// The boot restore of the persisted launcher pick (model retention).
@@ -13847,13 +14318,11 @@ impl AppModel {
         if self.active_session.is_none() && self.mode.fabricates_locally() {
             self.meter_epoch.pair = Some(pair);
         }
-        let declared = self
-            .current_catalog_matches_session_route()
-            .then(|| {
-                self.providers
-                    .declared_window(&self.identity.provider, &self.identity.model_short)
-            })
-            .flatten();
+        let declared = self.session_declared_window(
+            self.active_session.as_ref(),
+            &self.identity.provider,
+            &self.identity.model_short,
+        );
         let window = match declared {
             Some(window) => window,
             None if self.mode.fabricates_locally() => return,
@@ -13885,15 +14354,30 @@ impl AppModel {
         } else {
             self.meter_epoch.snapshot_epoch(latest)
         };
+        let account_scoped = self.providers.providers.iter().any(|summary| {
+            summary.provider == identity.provider && summary.catalog_is_account_scoped()
+        });
+        let window = if account_scoped && !self.mode.fabricates_locally() {
+            self.session_declared_window(
+                self.active_session.as_ref(),
+                &identity.provider,
+                &identity.model_short,
+            )
+            .unwrap_or(0)
+        } else {
+            identity.context_window
+        };
         let mut meter = crate::context_meter::ContextMeter::resolve(
             latest,
             self.projection.context_tokens(),
-            identity.context_window,
+            window,
             epoch,
             |window| {
-                let output_limit = self
-                    .current_pair_detail()
-                    .and_then(|detail| detail.max_output_tokens);
+                let output_limit = self.session_declared_output_limit(
+                    self.active_session.as_ref(),
+                    &identity.provider,
+                    &identity.model_short,
+                );
                 crate::context_meter::epoch_reserved_output(
                     self.meter_epoch.projected_output_budget(output_limit),
                     output_limit,
@@ -13932,8 +14416,10 @@ impl AppModel {
                 (tokens > 0).then_some(tokens)
             })
             .or_else(|| footprint.map(|item| item.used_tokens))?;
-        let window = self.providers.declared_window(provider, model).unwrap_or(0);
-        let output_limit = self.providers.declared_output_limit(provider, model);
+        let window = self
+            .session_declared_window(Some(&row.id), provider, model)
+            .unwrap_or(0);
+        let output_limit = self.session_declared_output_limit(Some(&row.id), provider, model);
         let mut meter = crate::context_meter::ContextMeter::resolve(
             footprint,
             fallback,
@@ -14454,7 +14940,8 @@ impl AppModel {
         {
             self.accounts.pending_select = None;
         }
-        self.accounts.message = Some(format!("· {alias}: {message}"));
+        self.accounts
+            .set_message(Some(format!("· {alias}: {message}")));
         self.dirty = true;
     }
 
@@ -14584,6 +15071,74 @@ impl AppModel {
                     .set(self.usage.scroll.get().saturating_sub(1));
                 self.dirty = true;
             }
+            // 973 (owner diagnosis): the list scopes show ONE flat account
+            // list, so every arrow steps exactly one on-screen row —
+            // ↑/←/shift-tab/< up, ↓/→/tab/> down.
+            KeyCode::Up
+            | KeyCode::Char('k')
+            | KeyCode::Down
+            | KeyCode::Char('j')
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Char('<')
+            | KeyCode::Char('>')
+                if matches!(self.usage.scope, UsageScope::Calendar | UsageScope::Global) =>
+            {
+                let forward = matches!(
+                    code,
+                    KeyCode::Down
+                        | KeyCode::Char('j')
+                        | KeyCode::Right
+                        | KeyCode::Tab
+                        | KeyCode::Char('>')
+                );
+                if self.usage.step_selection(forward) {
+                    self.usage.follow_cursor.set(true);
+                    self.dirty = true;
+                }
+            }
+            KeyCode::Char('b') if self.usage.scope == UsageScope::Calendar => {
+                if let Some(account) = self
+                    .usage
+                    .selected_slot()
+                    .and_then(|slot| self.usage.report.as_ref()?.accounts.get(slot))
+                {
+                    let alias = account.alias.clone();
+                    let action = crate::usage_detail::account_extras(account).action;
+                    if let Some(note) =
+                        crate::usage_detail::banked_reset_unavailable_note(alias.as_str(), &action)
+                    {
+                        self.flash = Some(note);
+                    } else if self.mode.fabricates_locally() {
+                        self.flash =
+                            Some("reset approval requires a connected daemon session".into());
+                    } else if let Some(session) = self.active_session.clone() {
+                        // The existing session card is the sole answer path.
+                        // Preserve the user's draft; a nonempty draft keeps
+                        // the card hidden until the user clears it.
+                        if let Some(owner) = self.usage.reset_apply.pending_session(&alias) {
+                            self.flash = Some(format!(
+                                "reset request unresolved for {alias} · open session {owner}"
+                            ));
+                            if owner == &session {
+                                self.switch_surface(Screen::Session);
+                            }
+                        } else {
+                            self.switch_surface(Screen::Session);
+                            self.requests.push(AppRequest::UsageResetApply {
+                                session,
+                                account: alias,
+                            });
+                        }
+                        self.retire_spend_card_navigation();
+                    } else {
+                        self.flash = Some("open a session before requesting reset approval".into());
+                    }
+                    self.dirty = true;
+                }
+            }
             KeyCode::Up | KeyCode::Char('k') => {
                 self.usage.cursor = self.usage.cursor.saturating_sub(1);
                 self.usage.follow_cursor.set(true);
@@ -14673,16 +15228,23 @@ impl AppModel {
             // F2b: page keys move the viewport and clamp at the true
             // frame-written range.
             KeyCode::PageUp => {
-                self.usage
-                    .scroll
-                    .set(self.usage.scroll.get().saturating_sub(8));
+                self.usage.scroll.set(
+                    self.usage
+                        .scroll
+                        .get()
+                        .saturating_sub(self.usage.page_step()),
+                );
                 self.dirty = true;
             }
             KeyCode::PageDown => {
                 let max = self.usage.scroll_max.get();
-                self.usage
-                    .scroll
-                    .set(self.usage.scroll.get().saturating_add(8).min(max));
+                self.usage.scroll.set(
+                    self.usage
+                        .scroll
+                        .get()
+                        .saturating_add(self.usage.page_step())
+                        .min(max),
+                );
                 self.dirty = true;
             }
             KeyCode::Home => {
@@ -14970,7 +15532,7 @@ impl AppModel {
         let alias = smallest_free_alias(provider, &self.accounts.rows);
         self.oauth_attempt_seq += 1;
         let attempt = self.oauth_attempt_seq;
-        self.accounts.message = None;
+        self.accounts.set_message(None);
         self.oauth_add = Some(OAuthAddCard {
             provider: provider.to_owned(),
             title,
@@ -15006,7 +15568,7 @@ impl AppModel {
             self.open_oauth_add(AccountAddKind::GoogleAntigravity);
             return;
         }
-        self.accounts.message = None;
+        self.accounts.set_message(None);
         self.antigravity_consent = Some(AccountAddKind::GoogleAntigravity);
         self.dirty = true;
     }
@@ -15035,7 +15597,8 @@ impl AppModel {
     /// record of an acceptance that never happened.
     fn decline_antigravity_consent(&mut self) {
         if self.antigravity_consent.take().is_some() {
-            self.accounts.message = Some("· Google Antigravity sign-in cancelled".to_owned());
+            self.accounts
+                .set_message(Some("· Google Antigravity sign-in cancelled".to_owned()));
             self.dirty = true;
         }
     }
@@ -15047,22 +15610,15 @@ impl AppModel {
         if self.oauth_add.is_some() || self.custom_add.is_some() {
             return;
         }
-        let title = match provider {
-            "openai-oauth" => "OpenAI — ChatGPT",
-            "anthropic-oauth" => "Anthropic — Claude",
-            "kimi-oauth" => "Kimi — Moonshot",
-            "grok-oauth" => "Grok — xAI",
-            GOOGLE_ANTIGRAVITY_PROVIDER => "Google Antigravity",
-            _ => {
-                self.accounts.message = Some(format!(
-                    "· re-login is not available for {provider}; add it again"
-                ));
-                return;
-            }
+        let Some(title) = oauth_relogin_title(provider) else {
+            self.accounts.set_message(Some(format!(
+                "· re-login is not available for {provider}; add it again"
+            )));
+            return;
         };
         self.oauth_attempt_seq += 1;
         let attempt = self.oauth_attempt_seq;
-        self.accounts.message = None;
+        self.accounts.set_message(None);
         self.oauth_add = Some(OAuthAddCard {
             provider: provider.to_owned(),
             title,
@@ -15084,7 +15640,8 @@ impl AppModel {
             self.requests.push(AppRequest::OAuthAddCancel {
                 attempt: card.attempt,
             });
-            self.accounts.message = Some("· authorize cancelled".to_owned());
+            self.accounts
+                .set_message(Some("· authorize cancelled".to_owned()));
             self.dirty = true;
         }
     }
@@ -15127,17 +15684,144 @@ impl AppModel {
             .as_ref()
             .is_some_and(|card| card.attempt == attempt)
         {
-            self.oauth_add = None;
+            let requested = self
+                .oauth_add
+                .take()
+                .map(|card| card.alias)
+                .unwrap_or_default();
             // P1 MASK LAW: the receipt is transient chrome with no key
             // loop of its own, so the identity rides it MASKED-ALWAYS
             // (one authority — `mask_identity`); the durable, revealable
             // surface is the account row itself.
-            self.accounts.message = Some(format!(
+            let mut message = format!(
                 "✓ {} → {} · oauth · {}",
                 descriptor.provider,
                 descriptor.alias,
                 crate::format::mask_identity(&descriptor.identity)
-            ));
+            );
+            // The daemon may save under another alias than the card asked
+            // for: an identity match, or a re-login through `requested` that
+            // authenticated a different account (which never rewrites it).
+            let mut details = None;
+            let saved = descriptor.alias.as_str();
+            if !requested.is_empty() && requested != saved {
+                let existed = self.accounts.rows.iter().any(|row| row.alias == saved);
+                let target = if existed {
+                    format!("updated existing `{saved}`")
+                } else {
+                    format!("saved as new alias `{saved}`")
+                };
+                match self.accounts.rows.iter().find(|row| row.alias == requested) {
+                    Some(row) => {
+                        let attention = !matches!(
+                            row.status,
+                            haider_protocol::credential::CredentialStatus::Ok
+                                | haider_protocol::credential::CredentialStatus::Limited { .. }
+                        );
+                        message.push_str(&format!(
+                            " · a different account than `{requested}`: {target} (now active) · `{requested}` unchanged{}",
+                            if attention {
+                                " and still needs attention"
+                            } else {
+                                ""
+                            }
+                        ));
+                    }
+                    None if existed => {
+                        message.push_str(&format!(" · same account: {target} (now active)"));
+                    }
+                    None => {}
+                }
+            }
+            if descriptor
+                .principal()
+                .is_some_and(haider_protocol::credential::AccountPrincipal::identity_unverified)
+            {
+                message.push_str(
+                    " · identity unverified (profile unavailable); not deduplicated until it verifies",
+                );
+            } else if let Some(principal) = descriptor.principal() {
+                // An email-only row whose email names several stable accounts
+                // is flagged for review, never offered as a removable duplicate.
+                let ambiguous_email = descriptor.account_identity.as_ref().is_some_and(
+                    |identity| {
+                        let Some(email) = identity.email.as_deref() else {
+                            return false;
+                        };
+                        let provider_identities = || {
+                            self.accounts
+                                .rows
+                                .iter()
+                                .filter(|row| row.provider == descriptor.provider)
+                                .filter_map(|row| row.account_identity.as_ref())
+                        };
+                        haider_protocol::credential::AccountIdentity::email_names_several_accounts(
+                            email,
+                            provider_identities().chain(std::iter::once(identity)),
+                        ) && provider_identities().any(|prior| prior.is_email_only_match(email))
+                    },
+                );
+                let duplicates =
+                    self.accounts
+                        .rows
+                        .iter()
+                        .filter(|row| {
+                            row.alias != descriptor.alias.as_str()
+                                && row
+                                    .principal()
+                                    .is_some_and(|prior| prior.same_account(principal))
+                                && (!ambiguous_email
+                                    || row
+                                        .account_identity
+                                        .as_ref()
+                                        .and_then(|prior| prior.account_id.as_deref())
+                                        .zip(
+                                            descriptor.account_identity.as_ref().and_then(
+                                                |identity| identity.account_id.as_deref(),
+                                            ),
+                                        )
+                                        .is_some_and(|(prior, current)| prior == current))
+                        })
+                        .map(|row| row.alias.as_str())
+                        .collect::<Vec<_>>();
+                if !duplicates.is_empty() {
+                    let action = format!("haider account remove {} --confirm", duplicates[0]);
+                    let full = format!(
+                        "{message}\nMatching aliases retained:\n{}",
+                        duplicates.join("\n")
+                    );
+                    let first = duplicates
+                        .iter()
+                        .take(2)
+                        .map(|alias| {
+                            let short = alias.chars().take(24).collect::<String>();
+                            if alias.chars().count() > 24 {
+                                format!("{short}…")
+                            } else {
+                                short
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let more = duplicates.len().saturating_sub(2);
+                    message.push_str(&format!(" · matching aliases retained: {first}"));
+                    if more > 0 {
+                        message.push_str(&format!(" and {more} more"));
+                    }
+                    details = Some((full, action));
+                } else if ambiguous_email {
+                    message.push_str(" · email matches distinct account IDs; review aliases before removing a duplicate");
+                }
+            } else {
+                message.push_str(
+                    " · provider exposes no stable identity; re-login through this alias to update it",
+                );
+            }
+            if let Some((full, action)) = details {
+                self.accounts.set_detailed_message(message, full, action);
+            } else {
+                self.accounts.set_message(Some(message));
+            }
             self.requests.push(AppRequest::AccountsRefresh);
             self.dirty = true;
         }
@@ -15212,7 +15896,7 @@ impl AppModel {
                                 row.selected = false;
                             }
                         }
-                        self.accounts.rows.push(AccountRow {
+                        self.accounts.push_row(AccountRow {
                             alias: alias.clone(),
                             provider: provider.to_owned(),
                             method: haider_protocol::credential::AuthMethod::OAuth,
@@ -15224,8 +15908,8 @@ impl AppModel {
                             base_url: None,
                         });
                         self.oauth_add = None;
-                        self.accounts.message =
-                            Some(format!("✓ {provider} → {alias} · oauth · active"));
+                        self.accounts
+                            .set_message(Some(format!("✓ {provider} → {alias} · oauth · active")));
                         let _ = attempt;
                         self.dirty = true;
                     } else {
@@ -15253,7 +15937,7 @@ impl AppModel {
         let provider = card.provider.clone();
         let alias = card.alias.clone();
         let attempt = card.attempt;
-        self.accounts.message = None;
+        self.accounts.set_message(None);
         self.requests.push(AppRequest::OAuthAddStart {
             provider,
             alias,
@@ -15283,7 +15967,8 @@ impl AppModel {
                 if self.daemon_lists_provider("gemini") {
                     self.open_login_card("gemini", None);
                 } else {
-                    self.accounts.message = Some(self.stale_daemon_note("Gemini accounts"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("Gemini accounts")));
                     self.dirty = true;
                 }
             }
@@ -15291,7 +15976,8 @@ impl AppModel {
                 if self.daemon_lists_provider("deepseek") {
                     self.open_login_card("deepseek", None);
                 } else {
-                    self.accounts.message = Some(self.stale_daemon_note("DeepSeek accounts"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("DeepSeek accounts")));
                     self.dirty = true;
                 }
             }
@@ -15299,7 +15985,8 @@ impl AppModel {
                 if self.daemon_lists_provider("haider-code") {
                     self.open_login_card("haider-code", None);
                 } else {
-                    self.accounts.message = Some(self.stale_daemon_note("Haider Code accounts"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("Haider Code accounts")));
                     self.dirty = true;
                 }
             }
@@ -15307,7 +15994,8 @@ impl AppModel {
                 if self.daemon_lists_provider("xai") {
                     self.open_login_card("xai", None);
                 } else {
-                    self.accounts.message = Some(self.stale_daemon_note("xAI accounts"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("xAI accounts")));
                     self.dirty = true;
                 }
             }
@@ -15320,7 +16008,8 @@ impl AppModel {
                 if self.daemon_serves(haider_rpc::FEATURE_ACCOUNT_OAUTH_PKCE_V1) {
                     self.open_oauth_add(kind);
                 } else {
-                    self.accounts.message = Some(self.stale_daemon_note("OAuth sign-in"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("OAuth sign-in")));
                     self.dirty = true;
                 }
             }
@@ -15331,7 +16020,8 @@ impl AppModel {
                 if self.daemon_serves(haider_rpc::FEATURE_ACCOUNT_OAUTH_DEVICE_V1) {
                     self.open_oauth_add(kind);
                 } else {
-                    self.accounts.message = Some(self.stale_daemon_note("Kimi OAuth sign-in"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("Kimi OAuth sign-in")));
                     self.dirty = true;
                 }
             }
@@ -15339,7 +16029,8 @@ impl AppModel {
                 if self.daemon_serves(haider_rpc::FEATURE_ACCOUNT_OAUTH_DEVICE_V1) {
                     self.open_oauth_add(kind);
                 } else {
-                    self.accounts.message = Some(self.stale_daemon_note("Grok OAuth sign-in"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("Grok OAuth sign-in")));
                     self.dirty = true;
                 }
             }
@@ -15351,8 +16042,8 @@ impl AppModel {
                 if self.daemon_lists_provider(GOOGLE_ANTIGRAVITY_PROVIDER) {
                     self.open_antigravity_add();
                 } else {
-                    self.accounts.message =
-                        Some(self.stale_daemon_note("Google Antigravity accounts"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("Google Antigravity accounts")));
                     self.dirty = true;
                 }
             }
@@ -15365,7 +16056,8 @@ impl AppModel {
                 {
                     self.open_custom_add();
                 } else {
-                    self.accounts.message = Some(self.stale_daemon_note("custom providers"));
+                    self.accounts
+                        .set_message(Some(self.stale_daemon_note("custom providers")));
                     self.dirty = true;
                 }
             }
@@ -15409,15 +16101,30 @@ impl AppModel {
         // `accounts_replace_key` and by nothing else.
         if let Some(pending) = self.pending_account_secret() {
             self.accounts.pending_replace = Some(kind);
-            self.accounts.message = Some(format!(
+            self.accounts.set_message(Some(format!(
                 "discard the pending {pending} entry? enter replaces it · esc keeps it"
-            ));
+            )));
             self.dirty = true;
             return false;
         }
         self.accounts.pending_replace = None;
         self.close_pending_account_form();
         true
+    }
+
+    /// Matches the overlays rendered above the account list. Inline sign-in
+    /// forms still leave the notice visible; full-screen overlays cover it.
+    fn accounts_surface_visible(&self) -> bool {
+        self.screen == Screen::Accounts
+            && self.model_picker.is_none()
+            && self.ssh_terminal.is_none()
+            && self.tool_detail.is_none()
+            && !self.inbox_open
+            && !self.help_open
+            && !self.shells_open
+            && !self.ssh_open
+            && !self.monitors_open
+            && !self.lockdown_overlay
     }
 
     /// The `/accounts` paging gestures, routed AHEAD of every add-form's
@@ -15431,8 +16138,20 @@ impl AppModel {
     /// card on screen outranks the page (an invisible card eating keystrokes
     /// is the W5g-5 trap), so the offset the frame chooses wins.
     fn accounts_scroll_gesture(&mut self, code: KeyCode) -> bool {
-        if self.screen != Screen::Accounts {
+        if !self.accounts_surface_visible() {
             return false;
+        }
+        if self.accounts.message_expanded {
+            let current = self.accounts.message_scroll.get();
+            let max = self.accounts.message_scroll_max.get();
+            let next = match code {
+                KeyCode::PageUp => current.saturating_sub(8),
+                KeyCode::PageDown => current.saturating_add(8).min(max),
+                _ => return false,
+            };
+            self.accounts.message_scroll.set(next);
+            self.dirty = true;
+            return true;
         }
         match code {
             KeyCode::PageUp => {
@@ -15485,7 +16204,7 @@ impl AppModel {
             self.cancel_custom_add();
         }
         self.close_login_card();
-        self.accounts.message = None;
+        self.accounts.set_message(None);
     }
 
     /// The keys of the 971 F1(b) replace confirm. It outranks every accounts
@@ -15508,7 +16227,7 @@ impl AppModel {
             }
             KeyCode::Esc => {
                 self.accounts.pending_replace = None;
-                self.accounts.message = None;
+                self.accounts.set_message(None);
                 self.dirty = true;
             }
             _ => {}
@@ -15538,7 +16257,7 @@ impl AppModel {
             base_url: None,
         }));
         self.custom_attempt_seq += 1;
-        self.accounts.message = None;
+        self.accounts.set_message(None);
         let name = smallest_free_alias("custom", &taken);
         let cursor = name.chars().count();
         self.custom_add = Some(CustomProviderCard {
@@ -16132,10 +16851,10 @@ impl AppModel {
             return None;
         }
         if credential_staged {
-            self.accounts.message = Some(format!(
+            self.accounts.set_message(Some(format!(
                 "✓ provider {} configured · registering its account…",
                 card.name
-            ));
+            )));
             let login_attempt = self.open_staged_login_card(&card.name, card.name.clone());
             self.dirty = true;
             return Some(login_attempt);
@@ -16147,7 +16866,7 @@ impl AppModel {
         }
         // G4b: every keyed kind chains into the masked key card; the copy
         // names what the "key" actually is on each surface.
-        self.accounts.message = Some(match card.kind {
+        self.accounts.set_message(Some(match card.kind {
             CustomCardKind::Azure => format!(
                 "✓ provider {} configured · Azure OpenAI — now add its api-key",
                 card.name
@@ -16164,7 +16883,7 @@ impl AppModel {
                 "✓ provider {} created · OpenAI-compatible — now add its key",
                 card.name
             ),
-        });
+        }));
         self.open_login_card(&card.name, None);
         self.dirty = true;
         None
@@ -16346,7 +17065,7 @@ impl AppModel {
                 row.selected = false;
             }
         }
-        self.accounts.rows.push(AccountRow {
+        self.accounts.push_row(AccountRow {
             alias: alias.clone(),
             provider: provider.clone(),
             method: haider_protocol::credential::AuthMethod::ApiKey,
@@ -16357,15 +17076,39 @@ impl AppModel {
             selected: true,
             base_url: Some(base_url.to_owned()),
         });
-        self.accounts.message = Some(format!(
+        self.accounts.set_message(Some(format!(
             "✓ added {provider} · {alias} · api key · OpenAI-compatible — now active"
-        ));
+        )));
         self.dirty = true;
     }
 
     /// Keys on the `/accounts` screen (no composer; the login card, when
     /// open, is total-modal and never reaches here).
     fn handle_accounts_key(&mut self, code: KeyCode) {
+        if self.accounts.message_expanded {
+            match code {
+                KeyCode::Esc | KeyCode::F(2) => self.accounts.message_expanded = false,
+                KeyCode::Home => self.accounts.message_scroll.set(0),
+                KeyCode::End => self
+                    .accounts
+                    .message_scroll
+                    .set(self.accounts.message_scroll_max.get()),
+                KeyCode::Up => self
+                    .accounts
+                    .message_scroll
+                    .set(self.accounts.message_scroll.get().saturating_sub(1)),
+                KeyCode::Down => self.accounts.message_scroll.set(
+                    self.accounts
+                        .message_scroll
+                        .get()
+                        .saturating_add(1)
+                        .min(self.accounts.message_scroll_max.get()),
+                ),
+                _ => {}
+            }
+            self.dirty = true;
+            return;
+        }
         // 970 — the disclosure card owns the keyboard exactly like the other
         // accounts cards: nothing starts until `[1]`, and `[2]`/esc leaves
         // no record. It closes before `open_oauth_add` runs, so at most one
@@ -16389,7 +17132,8 @@ impl AppModel {
         match code {
             KeyCode::Char('y') if self.accounts.adoption_candidate.is_some() => {
                 if let Some(candidate) = self.accounts.adoption_candidate.take() {
-                    self.accounts.message = Some(format!("importing {} login…", candidate.source));
+                    self.accounts
+                        .set_message(Some(format!("importing {} login…", candidate.source)));
                     self.requests.push(AppRequest::AccountImportDevice {
                         candidate: candidate.candidate,
                         source: candidate.source,
@@ -16399,7 +17143,8 @@ impl AppModel {
             }
             KeyCode::Char('n') if self.accounts.adoption_candidate.is_some() => {
                 self.accounts.adoption_candidate = None;
-                self.accounts.message = Some("local login import cancelled".to_owned());
+                self.accounts
+                    .set_message(Some("local login import cancelled".to_owned()));
                 if self.device_discovery_available() {
                     self.requests.push(AppRequest::DeviceCandidatesRefresh);
                 }
@@ -16407,7 +17152,12 @@ impl AppModel {
             }
             KeyCode::Esc if self.accounts.pending_remove.is_some() => {
                 self.accounts.pending_remove = None;
-                self.accounts.message = None;
+                self.accounts.set_message(None);
+                self.dirty = true;
+            }
+            KeyCode::Esc if self.accounts.pending_relogin.is_some() => {
+                self.accounts.pending_relogin = None;
+                self.accounts.set_message(None);
                 self.dirty = true;
             }
             KeyCode::Esc => self.exit_accounts(),
@@ -16418,9 +17168,9 @@ impl AppModel {
                     .get(self.accounts.cursor)
                     .map(|row| row.alias.clone())
                 {
-                    self.accounts.message = Some(format!(
+                    self.accounts.set_message(Some(format!(
                         "remove account `{alias}`? enter confirms · esc cancels"
-                    ));
+                    )));
                     self.accounts.pending_remove = Some(alias);
                     self.dirty = true;
                 }
@@ -16433,19 +17183,23 @@ impl AppModel {
                         .accounts
                         .cursor
                         .min(self.accounts.rows.len().saturating_sub(1));
-                    self.accounts.message = Some(format!("removed `{alias}` (demo)"));
+                    self.accounts
+                        .set_message(Some(format!("removed `{alias}` (demo)")));
                 } else {
-                    self.accounts.message = Some(format!("removing `{alias}`…"));
+                    self.accounts
+                        .set_message(Some(format!("removing `{alias}`…")));
                     self.requests.push(AppRequest::AccountRemove { alias });
                 }
                 self.dirty = true;
             }
             KeyCode::Up => {
+                self.accounts.pending_relogin = None;
                 self.accounts.cursor = self.accounts.cursor.saturating_sub(1);
                 self.accounts.follow_cursor.set(true);
                 self.dirty = true;
             }
             KeyCode::Down => {
+                self.accounts.pending_relogin = None;
                 let total = self.accounts.rows.len();
                 if total > 0 {
                     self.accounts.cursor = (self.accounts.cursor + 1).min(total - 1);
@@ -16520,10 +17274,10 @@ impl AppModel {
             "· {} login available: {identity} · `{command}`",
             candidate.source_label
         ));
-        self.accounts.message = Some(format!(
+        self.accounts.set_message(Some(format!(
             "import {} login ({identity})? y confirms · n cancels · `{command}`",
             candidate.source_label
-        ));
+        )));
         self.accounts.adoption_candidate = Some(candidate);
         self.dirty = true;
         true
@@ -16780,14 +17534,9 @@ impl AppModel {
                     .or_else(|| blurb.clone())
                     .unwrap_or_else(|| entry.id.as_str().to_owned());
                 let dir = if active {
-                    self.session_workspace_cwd
-                        .clone()
-                        .unwrap_or_else(|| self.session_dir.clone())
+                    self.session_dir.clone()
                 } else {
-                    entry
-                        .workspace_cwd
-                        .clone()
-                        .unwrap_or_else(|| entry.dir.clone())
+                    entry.dir.clone()
                 };
                 let model_short = if active {
                     self.identity.model_short.clone()
@@ -17762,7 +18511,11 @@ impl AppModel {
 
     /// Keys while the viewed chip's question menu replaces its composer
     /// (§2.10): digits/arrows/enter answer; the parent is never blocked.
-    fn handle_chip_menu_key(&mut self, code: KeyCode) {
+    fn handle_chip_menu_key(
+        &mut self,
+        code: KeyCode,
+        spend_card_at_event: Option<&haider_protocol::ids::MenuId>,
+    ) {
         let Some(menu) = self
             .viewed_chip()
             .and_then(ChipModel::question_menu)
@@ -17771,7 +18524,31 @@ impl AppModel {
             return;
         };
         let option_count = menu.options.len();
+        let deferred = is_deferred_approval(&menu);
+        if deferred
+            && (spend_card_at_event != Some(&menu.id)
+                || self.visible_spend_card().as_ref() != Some(&menu.id))
+        {
+            return;
+        }
+        let shown = self.menu_display_selection(&menu);
         match code {
+            // A spend-approval card never wraps and ignores digits; Enter
+            // answers option 0 (deny) unless the user moved the selection on
+            // this card — the same rules as the session card.
+            KeyCode::Up if deferred && option_count > 0 && shown > 0 => {
+                self.menu_selection = shown.min(option_count - 1).saturating_sub(1);
+                self.menu_selection_owner = Some(self.pointer_input_owner());
+            }
+            KeyCode::Down if deferred && option_count > 0 => {
+                self.menu_selection = (shown + 1).min(option_count - 1);
+                self.menu_selection_owner = Some(self.pointer_input_owner());
+            }
+            KeyCode::Char(_) if deferred => {}
+            KeyCode::Enter if deferred => {
+                self.menu_selection = shown;
+                self.answer_chip_menu(&menu);
+            }
             KeyCode::Up | KeyCode::BackTab if option_count > 0 => {
                 self.menu_selection =
                     (self.menu_selection.min(option_count - 1) + option_count - 1) % option_count;
@@ -17791,6 +18568,9 @@ impl AppModel {
     }
 
     fn answer_chip_menu(&mut self, menu: &Menu) {
+        if is_deferred_approval(menu) && self.visible_spend_card().as_ref() != Some(&menu.id) {
+            return;
+        }
         let Some(option) = menu.options.get(self.menu_selection) else {
             return;
         };
@@ -17805,6 +18585,12 @@ impl AppModel {
                 via: AnswerVia::Tui,
             },
         });
+        if is_deferred_approval(menu)
+            && let Some(agent) = self.view_path.last().cloned()
+            && let Some(chip) = find_chip_mut(&mut self.chips, &agent)
+        {
+            chip.transcript.retire_local_answer(&menu.id);
+        }
         self.menu_selection = 0;
     }
 
@@ -18966,7 +19752,7 @@ impl AppModel {
                 kind: RowKind::Shell,
                 kind_label: RowKind::Shell.label().to_owned(),
                 name: if shell.title.trim().is_empty() {
-                    shell.cwd_or_host.clone()
+                    self.display_path(&shell.cwd_or_host)
                 } else {
                     shell.title.clone()
                 },
@@ -18980,7 +19766,7 @@ impl AppModel {
             rows.push(Row {
                 kind: RowKind::Monitor,
                 kind_label: RowKind::Monitor.label().to_owned(),
-                name: monitor_source_summary(monitor),
+                name: monitor_source_summary_with_context(monitor, &self.tool_path_context()),
                 activity: monitor
                     .last_event
                     .as_ref()
@@ -19187,8 +19973,15 @@ impl AppModel {
             .or_else(|| (!self.cwd.is_empty()).then(|| self.cwd.clone()));
         crate::toolview::PathContext {
             workspace,
-            home: self.home_dir.clone(),
+            homes: self.display_homes.clone(),
         }
+    }
+
+    /// Session-owned path labels use the same home snapshot as tool rows.
+    /// Roots and notices keep their full label rather than becoming `.`.
+    #[must_use]
+    pub fn display_path(&self, path: &str) -> String {
+        crate::live::workspace_display_path_with_homes(path, &self.display_homes)
     }
 
     /// Open the full-detail view of one tool row of the VIEWED transcript.
@@ -20144,10 +20937,20 @@ impl AppModel {
         }
     }
 
-    fn handle_menu_key(&mut self, code: KeyCode) {
+    fn handle_menu_key(
+        &mut self,
+        code: KeyCode,
+        spend_card_at_event: Option<&haider_protocol::ids::MenuId>,
+    ) {
         let Some(menu) = self.projection.open_menu() else {
             return;
         };
+        if is_deferred_approval(menu)
+            && (spend_card_at_event != Some(&menu.id)
+                || self.visible_spend_card().as_ref() != Some(&menu.id))
+        {
+            return;
+        }
         let option_count = menu.options.len();
         // OWNER DIRECTIVE (supersedes the sim's swallow law): esc on a
         // blocking card INTERRUPTS the run — the daemon's cancellation
@@ -20182,30 +20985,118 @@ impl AppModel {
             self.dirty = true;
             return;
         }
+        let deferred = is_deferred_approval(menu);
+        let shown = self.menu_display_selection(menu);
+        let menu_owner = self.pointer_input_owner();
         match code {
+            // A spend-approval card never wraps: ↑ stops at `deny`
+            // (option 0) and ↓ stops at the last option, so only an
+            // explicit ↓ can ever reach `approve` (973-usage-data ruling).
+            KeyCode::Up if deferred && option_count > 0 => {
+                self.menu_selection = shown.min(option_count - 1).saturating_sub(1);
+                self.menu_selection_owner = Some(menu_owner);
+            }
+            KeyCode::Down if deferred && option_count > 0 => {
+                self.menu_selection = (shown + 1).min(option_count - 1);
+                self.menu_selection_owner = Some(menu_owner);
+            }
             // Selection wraps around (sim, tui.js:2441-2449).
             KeyCode::Up | KeyCode::BackTab if option_count > 0 => {
                 self.menu_selection =
                     (self.menu_selection.min(option_count - 1) + option_count - 1) % option_count;
+                self.menu_selection_owner = Some(menu_owner);
             }
             KeyCode::Down | KeyCode::Tab if option_count > 0 => {
                 self.menu_selection = (self.menu_selection + 1) % option_count;
+                self.menu_selection_owner = Some(menu_owner);
             }
+            // A spend-approval card is never answered by a typed digit.
+            KeyCode::Char(_) if deferred => {}
             KeyCode::Char(c) => {
                 if let Some(index) = menu_shortcut_index(menu, c) {
                     self.menu_selection = index;
                     self.submit_menu_answer();
                 }
             }
-            KeyCode::Enter => self.submit_menu_answer(),
+            KeyCode::Enter => {
+                // Enter on a spend-approval card answers the default (deny,
+                // option 0) unless the user moved the selection on THIS card.
+                if deferred {
+                    self.menu_selection = shown;
+                }
+                self.submit_menu_answer();
+            }
             _ => {}
         }
+    }
+
+    /// The selection a menu shows and Enter answers. On a spend-approval
+    /// card only arrow navigation on THIS card counts; anything else (a
+    /// stale index from an earlier menu) shows and answers option 0, `deny`.
+    #[must_use]
+    pub fn menu_display_selection(&self, menu: &Menu) -> usize {
+        if is_deferred_approval(menu)
+            && (self.visible_spend_card().as_ref() != Some(&menu.id)
+                || self.menu_selection_owner.as_ref() != Some(&self.pointer_input_owner()))
+        {
+            0
+        } else {
+            self.menu_selection
+        }
+    }
+
+    /// Whether a key goes to the visible deferred spend-approval card rather
+    /// than the (empty) composer. ↑ belongs to the card only while the user
+    /// has moved THIS card's selection off `deny`; otherwise it keeps its
+    /// composer meaning (history recall), so ↑ then Enter can never approve.
+    fn deferred_card_takes(&self, menu: &Menu, key: KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Up => self.menu_display_selection(menu) > 0,
+            KeyCode::Enter => !key
+                .modifiers
+                .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT | KeyModifiers::CONTROL),
+            KeyCode::Down | KeyCode::Esc => true,
+            _ => false,
+        }
+    }
+
+    /// The SELECT menu that currently replaces the composer. A deferred
+    /// spend-approval card yields to a non-empty composer entirely (neither
+    /// rendered in its place nor fed keys), so text being typed when the
+    /// card arrives — and its Enter — stays a composer message.
+    #[must_use]
+    pub fn select_menu(&self) -> Option<&Menu> {
+        let menu = match self.screen {
+            Screen::Session => self.projection.open_menu(),
+            Screen::Subagent => self.viewed_chip().and_then(ChipModel::question_menu),
+            _ => None,
+        };
+        menu.filter(|menu| {
+            !menu.options.is_empty()
+                && (!is_deferred_approval(menu)
+                    || self.visible_spend_card().as_ref() == Some(&menu.id))
+        })
+    }
+
+    fn active_menu_instance(&self) -> Option<(MenuId, u64)> {
+        let projection = if self.screen == Screen::Subagent {
+            &self.viewed_chip()?.transcript
+        } else {
+            &self.projection
+        };
+        let menu = projection
+            .open_menu()
+            .filter(|menu| !is_deferred_approval(menu) || projection.permission_card().is_none())?;
+        Some((menu.id.clone(), projection.menu_instance()))
     }
 
     fn submit_menu_answer(&mut self) {
         let Some(menu) = self.projection.open_menu() else {
             return;
         };
+        if is_deferred_approval(menu) && self.visible_spend_card().as_ref() != Some(&menu.id) {
+            return;
+        }
         let Some(option) = menu.options.get(self.menu_selection) else {
             return;
         };
@@ -20238,11 +21129,16 @@ impl AppModel {
             value: None,
             via: AnswerVia::Tui,
         };
+        let retire = is_deferred_approval(menu).then(|| menu.id.clone());
         self.outbox.push(OutboundAnswer {
             origin: self.ui_generation(),
             branch: self.branch_state.active().cloned(),
             answer,
         });
+        if let Some(menu_id) = retire {
+            self.projection.retire_local_answer(&menu_id);
+            self.retire_spend_card_navigation();
+        }
         self.menu_selection = 0;
     }
 
@@ -20325,6 +21221,19 @@ impl AppModel {
     /// rejected, not invented.
     pub fn route_raw(&mut self, envelope: &RawEnvelope) -> crate::projection::RawOutcome {
         use crate::projection::RawOutcome;
+        let parked_window = self
+            .sessions
+            .iter()
+            .find(|entry| entry.id == envelope.session_id)
+            .and_then(|entry| {
+                entry
+                    .meter_epoch
+                    .pair
+                    .as_ref()
+                    .and_then(|(provider, model)| {
+                        self.session_declared_window(Some(&entry.id), provider, model)
+                    })
+            });
         if self.active_session.as_ref() == Some(&envelope.session_id) {
             let window = self.context_meter().window;
             self.projection.set_compaction_note_window(window);
@@ -20333,11 +21242,7 @@ impl AppModel {
             .iter_mut()
             .find(|entry| entry.id == envelope.session_id)
         {
-            let declared = entry
-                .meter_epoch
-                .pair
-                .as_ref()
-                .and_then(|(provider, model)| self.providers.declared_window(provider, model));
+            let declared = parked_window;
             let footprint = entry.projection.latest_footprint();
             let window = if entry.meter_epoch.snapshot_epoch(footprint)
                 != crate::context_meter::SnapshotEpoch::Previous
@@ -20364,6 +21269,11 @@ impl AppModel {
         };
         match outcome {
             RawOutcome::Applied => {
+                if let Ok(payload) = envelope.payload.decode_event() {
+                    self.usage
+                        .reset_apply
+                        .observe(&envelope.session_id, &payload);
+                }
                 // A wheel may acknowledge already-presented activity. Its
                 // nonvisual journal echo is not an outside input change.
                 // The daemon sets render.ui even on this bookkeeping fact;
@@ -20609,7 +21519,7 @@ impl AppModel {
                 self.branch_state.apply_aggregate_to_parked(payload);
                 // Type-first: straight to the session reducer — an
                 // aggregate never lands in a chip transcript.
-                self.handle_envelope(payload);
+                self.handle_envelope_at(payload, Some(envelope.committed_at_ms));
             }
             BranchScope::Active => self.absorb_scoped(payload, envelope),
             BranchScope::ParkedMain => {
@@ -20934,13 +21844,18 @@ impl AppModel {
                 crate::session::apply_agent_payload(&mut self.chips, payload, at_ms);
             }
             Destination::Chip(target) => {
-                if matches!(payload, EventPayload::MenuOpened(_))
-                    && self.view_path.last() == Some(&target)
-                {
-                    self.menu_selection = 0;
-                }
+                let before = matches!(
+                    payload,
+                    EventPayload::MenuOpened(_)
+                        | EventPayload::MenuAnswered(_)
+                        | EventPayload::MenuClosed { .. }
+                )
+                .then(|| self.active_menu_instance());
                 if let Some(chip) = find_chip_mut(&mut self.chips, &target) {
                     crate::session::chip_apply(chip, payload, envelope);
+                }
+                if before.is_some_and(|before| before != self.active_menu_instance()) {
+                    self.menu_selection = 0;
                 }
             }
             Destination::Session => {
@@ -20948,12 +21863,16 @@ impl AppModel {
                     self.provider_wait_started_at_ms =
                         matches!(state, RunState::Thinking).then_some(at_ms);
                 }
-                self.handle_envelope(payload);
+                self.handle_envelope_at(payload, Some(at_ms));
             }
         }
     }
 
     fn handle_envelope(&mut self, payload: &EventPayload) {
+        self.handle_envelope_at(payload, None);
+    }
+
+    fn handle_envelope_at(&mut self, payload: &EventPayload, at_ms: Option<u64>) {
         // W-UI: a child's workflow rollup rides the parent stream as a
         // typed extension item (`agent_graph_rollup_v1`). It is CHIP state,
         // not transcript prose — route it to the chip and swallow both
@@ -21059,10 +21978,17 @@ impl AppModel {
                 self.projection.set_voice_live(false);
             }
         }
-        if matches!(payload, EventPayload::MenuOpened(_)) {
-            self.menu_selection = 0;
+        let menu_before = matches!(
+            payload,
+            EventPayload::MenuOpened(_)
+                | EventPayload::MenuAnswered(_)
+                | EventPayload::MenuClosed { .. }
+        )
+        .then(|| self.active_menu_instance());
+        match at_ms {
+            Some(at_ms) => self.projection.apply_at(payload, at_ms),
+            None => self.projection.apply(payload),
         }
-        self.projection.apply(payload);
         // Chip questions are Subagent-scoped menus living in the CHIP's
         // projection — an answer closes the matching chip card too.
         if matches!(payload, EventPayload::MenuAnswered(_)) {
@@ -21073,6 +21999,9 @@ impl AppModel {
                 }
             }
             route(&mut self.chips, payload);
+        }
+        if menu_before.is_some_and(|before| before != self.active_menu_instance()) {
+            self.menu_selection = 0;
         }
         // Command-card consequences (sim /voice + /tools, tui.js:1824-1906)
         // apply AFTER the answer closed the card.
@@ -21110,17 +22039,19 @@ impl AppModel {
             ErrorAction::Reimport => {
                 self.enter_accounts();
                 self.requests.push(AppRequest::DeviceCandidatesRefresh);
-                self.accounts.message = Some("· looking for credentials to re-adopt…".into());
+                self.accounts
+                    .set_message(Some("· looking for credentials to re-adopt…".into()));
             }
             ErrorAction::SwitchAccount => {
                 self.enter_accounts();
-                self.accounts.message = Some("· choose another usable account".into());
+                self.accounts
+                    .set_message(Some("· choose another usable account".into()));
             }
             ErrorAction::EditKey => {
                 self.enter_accounts();
-                self.accounts.message = Some(
+                self.accounts.set_message(Some(
                     "· replace this key by removing the rejected account, then add it again".into(),
-                );
+                ));
             }
             ErrorAction::TopUp => self.projection.push_note(format!(
                 "· add credits in the {} billing portal, then retry",
@@ -22098,9 +23029,11 @@ impl AppModel {
             }
         }
         if let Some(workspace) = &summary.workspace_cwd {
+            let display = self.display_path(workspace);
             if self.active_session.as_ref() == Some(&summary.session_id) {
                 if self.session_workspace_cwd.as_ref() != Some(workspace) {
                     self.session_workspace_cwd = Some(workspace.clone());
+                    self.session_dir = display.clone();
                     self.dirty = true;
                 }
             } else if let Some(entry) = self
@@ -22110,6 +23043,7 @@ impl AppModel {
                 && entry.workspace_cwd.as_ref() != Some(workspace)
             {
                 entry.workspace_cwd = Some(workspace.clone());
+                entry.dir = display;
                 self.dirty = true;
             }
         }
@@ -22387,6 +23321,7 @@ impl AppModel {
         match self.input_owner() {
             InputOwner::Lockdown
             | InputOwner::Help
+            | InputOwner::AccountsNotice
             | InputOwner::SshList
             | InputOwner::SshForm
             | InputOwner::SshTerminal
@@ -22423,6 +23358,11 @@ impl AppModel {
                             | Hit::PermissionRetry
                             | Hit::InboxBand
                     )
+                    || (self.screen == Screen::Subagent
+                        && matches!(
+                            hit,
+                            Hit::SessionHome | Hit::ChipCloseBtn(_) | Hit::ChipCrumb(_)
+                        ))
             }
             InputOwner::PlanDoc | InputOwner::FileReviewDoc => matches!(
                 hit,
@@ -22508,7 +23448,26 @@ impl AppModel {
         }
     }
 
+    pub(crate) fn menu_hit_is_live(&self, id: &haider_protocol::ids::MenuId, index: usize) -> bool {
+        let menu = match self.screen {
+            Screen::Session => self.projection.open_menu(),
+            Screen::Subagent => self.viewed_chip().and_then(ChipModel::question_menu),
+            _ => None,
+        };
+        menu.is_some_and(|menu| {
+            menu.id == *id
+                && index < menu.options.len()
+                && (!is_deferred_approval(menu) || self.visible_spend_card().as_ref() == Some(id))
+        })
+    }
+
     pub fn handle_hit(&mut self, hit: Hit) {
+        self.retire_hidden_spend_card_navigation();
+        if let Hit::MenuOption { ref menu, index } = hit
+            && !self.menu_hit_is_live(menu, index)
+        {
+            return;
+        }
         if !self.hit_owned(&hit) {
             return;
         }
@@ -22586,6 +23545,12 @@ impl AppModel {
             // tui.js:3604 onClick useAccount). Value-carrying alias, and
             // NEVER an optimistic flip — select_account only requests.
             Hit::AccountRow(alias) if self.screen == Screen::Accounts => {
+                if let Some(cursor) = self.accounts.rows.iter().position(|row| row.alias == alias) {
+                    if cursor != self.accounts.cursor {
+                        self.accounts.pending_relogin = None;
+                    }
+                    self.accounts.cursor = cursor;
+                }
                 self.select_account(&alias);
             }
             Hit::AccountAdd(kind)
@@ -22598,7 +23563,7 @@ impl AppModel {
                 if self.screen == Screen::Providers {
                     self.enter_accounts();
                 }
-                self.accounts.message = None;
+                self.accounts.set_message(None);
                 // 971 F1(b): ONE pending add-form at a time — the choice
                 // REPLACES whatever is open, and only a form already holding
                 // typed secret bytes gets a confirm before the discard.
@@ -22674,32 +23639,19 @@ impl AppModel {
                     self.activate_model_picker_row(&row);
                 }
             }
-            Hit::MenuOption { menu, index } => {
-                // Only the SAME menu the row was rendered for may answer —
-                // and on the subagent screen that menu is the CHIP's card,
-                // which the session projection knows nothing about (review
-                // P2-7: chip-question clicks were silently dead).
+            Hit::MenuOption { index, .. } => {
+                // The event-time ownership check above already matched the
+                // card id, option row, surface, and deferred visibility.
                 if self.screen == Screen::Subagent {
                     let card = self
                         .viewed_chip()
                         .and_then(ChipModel::question_menu)
-                        .filter(|m| m.id == menu && index < m.options.len())
                         .cloned();
                     if let Some(card) = card {
                         self.menu_selection = index;
                         self.answer_chip_menu(&card);
                     }
-                } else if self.screen == Screen::Session
-                    && self
-                        .projection
-                        .open_menu()
-                        .is_some_and(|m| m.id == menu && index < m.options.len())
-                {
-                    // The card is only answerable while its own surface is
-                    // showing: Back leaves the projection (and its card)
-                    // intact, so without this a queued click on the old
-                    // option rect would answer an invisible card and start
-                    // its parked continuation (review r2 P1-2).
+                } else if self.screen == Screen::Session {
                     self.menu_selection = index;
                     self.submit_menu_answer();
                 }
@@ -23046,6 +23998,18 @@ impl AppModel {
     /// reads live DOM geometry, tui.js:2648).
     pub fn handle_wheel(&mut self, up: bool) {
         match self.input_owner() {
+            InputOwner::AccountsNotice => {
+                let current = self.accounts.message_scroll.get();
+                self.accounts.message_scroll.set(if up {
+                    current.saturating_sub(3)
+                } else {
+                    current
+                        .saturating_add(3)
+                        .min(self.accounts.message_scroll_max.get())
+                });
+                self.dirty = true;
+                return;
+            }
             InputOwner::ToolDetail => {
                 self.scroll_tool_detail(if up { -3 } else { 3 });
                 return;
@@ -23078,7 +24042,7 @@ impl AppModel {
             owner if owner.scrolls_transcript() || matches!(owner, InputOwner::Screen(_)) => {}
             // Accounts cards are pinned above a still-visible roster. The
             // wheel belongs to that screen's scroll state, as before.
-            InputOwner::Login if self.screen == Screen::Accounts => {}
+            InputOwner::Login | InputOwner::AccountsReplace if self.screen == Screen::Accounts => {}
             InputOwner::CustomProviderForm
                 if matches!(self.screen, Screen::Accounts | Screen::Providers) => {}
             _ => return,
@@ -23271,6 +24235,12 @@ impl AppModel {
     /// on hover (sim onMouseEnter, tui.js:2992/3073); everything else is
     /// hover chrome the renderer paints from [`Self::hovered`].
     pub fn handle_hover(&mut self, hit: Option<Hit>) {
+        self.retire_hidden_spend_card_navigation();
+        if let Some(Hit::MenuOption { ref menu, index }) = hit
+            && !self.menu_hit_is_live(menu, index)
+        {
+            return;
+        }
         if hit.as_ref().is_some_and(|hit| !self.hit_owned(hit)) {
             return;
         }
@@ -23289,24 +24259,9 @@ impl AppModel {
                     self.scroll_palette_into_view(count);
                 }
             }
-            Some(Hit::MenuOption { menu, index }) => {
-                // Hover moves the selection on BOTH card surfaces (sim
-                // `onMouseEnter` on `.imo`, tui.js:3093 — review P2-7).
-                let valid = if self.screen == Screen::Subagent {
-                    self.viewed_chip()
-                        .and_then(ChipModel::question_menu)
-                        .is_some_and(|m| m.id == menu && index < m.options.len())
-                } else {
-                    // Same surface gate as the click (review r2 P1-2).
-                    self.screen == Screen::Session
-                        && self
-                            .projection
-                            .open_menu()
-                            .is_some_and(|m| m.id == menu && index < m.options.len())
-                };
-                if valid {
-                    self.menu_selection = index;
-                }
+            Some(Hit::MenuOption { index, .. }) => {
+                // The ownership check above rejects stale or hidden cards.
+                self.menu_selection = index;
             }
             // Hover moves the `/theme` picker's highlight — and with it
             // the live PREVIEW (the picker's whole point).
@@ -23504,11 +24459,11 @@ impl AppModel {
                     lockdown: !matches!(summary.trust, haider_rpc::ProviderTrustWire::Full),
                     model: model.clone(),
                     auth,
-                    context_window: summary
-                        .model_details
-                        .iter()
-                        .find(|detail| detail.name == *model)
-                        .and_then(|detail| detail.context_window),
+                    context_window: self.session_declared_window(
+                        self.selection_surface_session().as_ref(),
+                        &summary.provider,
+                        model,
+                    ),
                     source: summary
                         .model_details
                         .iter()
@@ -24176,8 +25131,9 @@ impl AppModel {
         if viewed_child {
             self.launcher_identity.provider = provider.to_owned();
             self.launcher_identity.model_short = model.to_owned();
-            self.launcher_identity.context_window =
-                self.providers.declared_window(provider, model).unwrap_or(0);
+            self.launcher_identity.context_window = self
+                .session_declared_window(Some(session), provider, model)
+                .unwrap_or(0);
             self.launcher_pick_scope = self.pick_scope_for(provider, model);
             self.launcher_identity_pinned = true;
             self.model_commits += 1;
@@ -24505,6 +25461,9 @@ impl AppModel {
         if let Some((provider, _, _)) = self.session_catalog_keys.get_mut(session) {
             provider.clone_from(&rebound.provider);
         }
+        if self.active_session.as_ref() == Some(session) {
+            self.refresh_context_window();
+        }
         self.dirty = true;
     }
 
@@ -24738,6 +25697,9 @@ impl AppModel {
                         .is_none_or(|request| request < reset))
                 .then_some(epoch.selection_epoch)
                 .flatten();
+            }
+            if self.active_session.as_ref() == Some(session) {
+                self.refresh_context_window();
             }
             self.dirty = true;
         }
@@ -25108,7 +26070,8 @@ impl AppModel {
     /// exact selection is retained so repeating it is an explicit confirm.
     pub fn cache_epoch_confirmation_required(&mut self, change: PendingCacheChange, message: &str) {
         self.pending_cache_change = Some(change);
-        let notice = format!("{message} · repeat this selection to create the new epoch");
+        let action = "repeat this selection to create the new epoch";
+        let notice = format!("{message} · {action}");
         match &mut self.pending_cache_change {
             Some(PendingCacheChange::Model { .. }) => {
                 if let Some(picker) = self.model_picker.as_mut() {
@@ -25124,7 +26087,11 @@ impl AppModel {
             }
             Some(PendingCacheChange::Account { .. }) => {
                 self.accounts.pending_select = None;
-                self.accounts.message = Some(notice.clone());
+                self.accounts.set_detailed_message(
+                    message.to_owned(),
+                    message.to_owned(),
+                    action.to_owned(),
+                );
             }
             Some(PendingCacheChange::Fast { .. }) | None => {}
         }
@@ -25145,14 +26112,20 @@ impl AppModel {
             );
             return;
         }
-        if self.screen == Screen::Session && self.projection.open_menu().is_some() {
+        if self.screen == Screen::Session
+            && self
+                .projection
+                .open_menu()
+                .is_some_and(|menu| !is_deferred_approval(menu))
+        {
             self.flash = Some("· /theme — answer the open card first".to_owned());
             return;
         }
         if self.screen == Screen::Subagent
-            && self
-                .viewed_chip()
-                .is_some_and(|chip| chip.question_menu().is_some())
+            && self.viewed_chip().is_some_and(|chip| {
+                chip.question_menu()
+                    .is_some_and(|menu| !is_deferred_approval(menu))
+            })
         {
             self.flash = Some("· /theme — answer the open card first".to_owned());
             return;
@@ -25357,6 +26330,104 @@ pub fn tools_card(seq: u64) -> Menu {
         origin: "tools".to_owned(),
         ttl_ms: None,
         timeout_option: None,
+    }
+}
+
+/// A nonblocking, agent-initiated human decision (e.g. spending a usage
+/// reset credit). Such a card must never capture composer keystrokes.
+pub(crate) fn is_deferred_approval(menu: &Menu) -> bool {
+    matches!(menu.kind, MenuKind::DeferredApproval { .. })
+}
+
+#[cfg(test)]
+mod spend_event_snapshot_tests {
+    use super::*;
+    use haider_protocol::effect::EffectClass;
+    use haider_protocol::menu::{DecisionKind, MenuOption, MenuScope};
+
+    fn card() -> Menu {
+        Menu {
+            id: haider_protocol::ids::MenuId::new("event-snapshot-card"),
+            kind: MenuKind::DeferredApproval {
+                approval_id: "event-snapshot".into(),
+                effect: EffectClass::UsageResetApply,
+                account: None,
+                binding: None,
+            },
+            title: "Spend one credit?".into(),
+            body: Vec::new(),
+            options: vec![
+                MenuOption {
+                    key: "deny".into(),
+                    label: "Deny".into(),
+                    detail: None,
+                    decision: Some(DecisionKind::RejectOnce),
+                },
+                MenuOption {
+                    key: "approve".into(),
+                    label: "Apply".into(),
+                    detail: None,
+                    decision: Some(DecisionKind::AllowOnce),
+                },
+            ],
+            blocking: false,
+            scope: MenuScope::Session,
+            origin: "deferred_approval_v1".into(),
+            ttl_ms: None,
+            timeout_option: None,
+        }
+    }
+
+    #[test]
+    fn late_visibility_cannot_replace_the_event_entry_card_owner() {
+        let mut model = AppModel::new();
+        model.screen = Screen::Session;
+        let card = card();
+        model
+            .projection
+            .apply(&EventPayload::MenuOpened(card.clone()));
+        assert_eq!(model.visible_spend_card(), Some(card.id.clone()));
+        // The menu is visible NOW, but was hidden when the event began.
+        model.handle_menu_key(KeyCode::Down, None);
+        assert_eq!(model.menu_display_selection(&card), 0);
+        assert!(model.outbox.is_empty());
+        model.handle_menu_key(KeyCode::Enter, None);
+        assert!(model.outbox.is_empty());
+        // Negative control: a fresh event that starts on this card owns it.
+        model.handle_menu_key(KeyCode::Down, Some(&card.id));
+        assert_eq!(model.menu_display_selection(&card), 1);
+    }
+
+    #[test]
+    fn hidden_card_preserves_a_blocking_questions_choice() {
+        let mut model = AppModel::new();
+        model.screen = Screen::Session;
+        let mut question = card();
+        question.id = MenuId::new("held-question");
+        question.kind = MenuKind::Permission {
+            effect_summary: "synthetic write".into(),
+            file_review: None,
+        };
+        question.blocking = true;
+        question.origin = "permission".into();
+        question.options[1].key = "allow".into();
+        model.handle_envelope(&EventPayload::MenuOpened(question.clone()));
+        model.menu_selection = 1;
+        model.handle_envelope(&EventPayload::MenuOpened(card()));
+        assert_eq!(
+            model.projection.open_menu().map(|menu| &menu.id),
+            Some(&question.id)
+        );
+        assert_eq!(
+            model.menu_selection, 1,
+            "a lower pending card cannot reset the shown question"
+        );
+        question.id = MenuId::new("replacement-question");
+        model.handle_envelope(&EventPayload::MenuOpened(question));
+        assert_eq!(
+            model.menu_selection, 0,
+            "a changed input menu still resets the choice"
+        );
     }
 }
 

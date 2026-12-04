@@ -1,0 +1,7 @@
+   Compiling r12_custom_paths v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/custom-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.31s
+     Running manual.rs (target/debug/deps/manual_custom-2727d007badb345d)
+error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> manual_example_00.rs:99:1
+error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> manual_example_01.rs:99:1

@@ -15,10 +15,11 @@
 
 use crate::broker::{EffectBroker, EffectOperation, PermissionPolicy};
 use crate::process::{
-    Captured, PreparedProcessExec, ProcessBounds, ProcessExec, begin_group_termination,
-    observe_process_leader_exit, platform_group_exists, process_arguments, process_group_exists,
-    read_output, reap_process_leader, set_anchored_current_dir, shell_command, signal_group,
-    signal_group_for_sweep, signal_platform_group_for_sweep,
+    Captured, OutputPipeClosure, PreparedProcessExec, ProcessBounds, ProcessExec,
+    begin_group_termination, kill_group_for_sweep, observe_process_leader_exit,
+    platform_group_exists, process_arguments, process_group_exists, read_output,
+    reap_process_leader, set_anchored_current_dir, shell_command, signal_group,
+    signal_group_for_sweep,
 };
 use crate::workspace_receipt::WorkspaceReceiptLease;
 use crate::{ToolError, ToolResult};
@@ -177,21 +178,115 @@ impl EffectOperation for PreparedBackgroundExec<'_> {
     }
 }
 
-/// A freshly spawned, unsupervised background child. The caller must hand it
-/// to [`supervise_background`] promptly; dropping it leaks the child until
-/// the session-close fence.
+/// A freshly spawned background child. Cancellation ownership remains with
+/// this value until supervision relinquishes it before reaping the leader.
+/// Dropping an untransferred owner terminates its original process group.
 pub struct BackgroundSpawn {
     pub call_id: String,
     pub effect: EffectId,
     /// Process-group leader pid (`pgid == pid`).
     pub pid: i32,
-    child: Child,
+    process: BackgroundChild,
     stdout: ChildStdout,
     stderr: ChildStderr,
     pid_handle: Pid,
-    process_group: ProcessGroup,
     workspace_root: PathBuf,
     workspace_receipt: WorkspaceReceiptLease,
+}
+
+// Keep Child and cancellation authority together. Drop runs before the
+// Child field is released, so a live or unreaped leader still pins its PGID.
+struct BackgroundChild {
+    child: Option<Child>,
+    group: ProcessGroup,
+    pid: Pid,
+    cancel_on_drop: bool,
+}
+
+impl Drop for BackgroundChild {
+    fn drop(&mut self) {
+        if !self.cancel_on_drop {
+            return;
+        }
+        let Some(child) = self.child.take() else {
+            return;
+        };
+        let _ = haider_platform::signal_process_group(self.group, Signal::KILL);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            // Reaping owns only native resources, never a hub/store handle.
+            drop(runtime.spawn(reap_abandoned_background(child, self.group, self.pid)));
+        } else {
+            haider_platform::release_process_group(self.group);
+            drop(child);
+        }
+    }
+}
+
+fn report_abandoned_background_error(
+    reported: &mut bool,
+    pid: Pid,
+    phase: &str,
+    error: impl std::fmt::Display,
+) {
+    if !*reported {
+        // Cleanup must continue even if a detached caller closed stderr.
+        let _ = std::io::Write::write_fmt(
+            &mut std::io::stderr().lock(),
+            format_args!(
+                "haiderd: abandoned background group {} {phase} failed; retrying: {error}\n",
+                pid.as_raw_nonzero()
+            ),
+        );
+        *reported = true;
+    }
+}
+
+async fn reap_abandoned_background(mut child: Child, group: ProcessGroup, pid: Pid) {
+    // Report the first cleanup fault without flooding stderr on each retry.
+    let mut failure_reported = false;
+    loop {
+        match observe_process_leader_exit(pid).await {
+            Ok(()) => break,
+            Err(error) => report_abandoned_background_error(
+                &mut failure_reported,
+                pid,
+                "leader observation",
+                error,
+            ),
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    loop {
+        #[cfg(target_os = "macos")]
+        let complete = haider_platform::process_group_contains_only_leader(group, pid);
+        #[cfg(not(target_os = "macos"))]
+        let complete = haider_platform::process_group_exists(group).map(|exists| !exists);
+        match complete {
+            Ok(true) => break,
+            Ok(false) => {
+                let _ = haider_platform::signal_process_group(group, Signal::KILL);
+            }
+            Err(error) => report_abandoned_background_error(
+                &mut failure_reported,
+                pid,
+                "group observation",
+                error,
+            ),
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Relinquish authority BEFORE reaping: never probe/signal this numeric
+    // group again after the leader can release its PID for reuse.
+    haider_platform::release_process_group(group);
+    loop {
+        match child.wait().await {
+            Ok(_) => return,
+            Err(error) => {
+                report_abandoned_background_error(&mut failure_reported, pid, "leader reap", error)
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 impl std::fmt::Debug for BackgroundSpawn {
@@ -356,11 +451,15 @@ impl EffectBroker {
             call_id: resolved.call_id.clone(),
             effect: intent.effect.clone(),
             pid: pid_handle.as_raw_nonzero().get(),
-            child,
+            process: BackgroundChild {
+                child: Some(child),
+                group: platform_group,
+                pid: pid_handle,
+                cancel_on_drop: true,
+            },
             stdout,
             stderr,
             pid_handle,
-            process_group: platform_group,
             workspace_root,
             workspace_receipt,
         };
@@ -368,29 +467,120 @@ impl EffectBroker {
     }
 }
 
-/// Deterministic completion digest for one background task: the SAME
-/// reduced inline view a foreground `process_exec` result would show for
-/// these secret-redacted retained bytes ([`crate::reduce_tool_output`] is
-/// the single reduction path — no second reducer), then byte-capped to the
-/// notice tail budget with the shared head/tail elision. The boolean reports
+/// Deterministic completion digest for one background task, using the same
+/// adapter as foreground `process_exec` for secret-redacted retained bytes
+/// ([`crate::reduce_tool_output`] is the shared reduction path). Rust uses
+/// the smaller notice budget while
+/// selecting whole diagnostics and failure details; other adapters keep the
+/// shared head/tail cap after reduction. The boolean reports
 /// whether the digest displays the complete retained output; only an
 /// incomplete display earns a paging pointer (row-63 policy). Reapplying to
 /// the same bytes always produces byte-identical output.
 #[must_use]
 pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, bool)> {
+    task_completion_digest_for_command("", retained, failed)
+}
+
+/// Completion digest using the same output route as foreground shell output.
+#[must_use]
+pub fn task_completion_digest_for_command(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+) -> Option<(String, bool)> {
+    task_completion_digest_with_source(command, retained, failed, None)
+}
+
+/// Complete observed safe-source counts survive the live retention cap.
+#[must_use]
+pub fn task_completion_digest_with_source(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+    source_totals: Option<(usize, usize)>,
+) -> Option<(String, bool)> {
+    task_completion_digest_with_segments(command, retained, failed, source_totals)
+        .map(|(view, complete)| (view.text, complete))
+}
+
+/// Completion text with structural source identities before task serialization.
+#[must_use]
+pub fn task_completion_digest_with_segments(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+    source_totals: Option<(usize, usize)>,
+) -> Option<(crate::RenderedOutput, bool)> {
     if retained.is_empty() {
         return None;
     }
+    let digest_budget = haider_protocol::task::TASK_TAIL_BYTES.saturating_sub(1024);
+    if let Err(error) = std::str::from_utf8(retained) {
+        let totals = source_totals.unwrap_or((
+            retained.len(),
+            retained.iter().filter(|&&byte| byte == b'\n').count()
+                + usize::from(!retained.ends_with(b"\n")),
+        ));
+        if error.error_len().is_none() {
+            // The retention cap split one UTF-8 character. Keep the wave's
+            // lossy text and route, excluding its generated replacement from
+            // every subsequent source selection.
+            let text = String::from_utf8_lossy(retained);
+            let reduced = crate::shell::reduce_command_output_with_source_tail(
+                "process_exec",
+                command,
+                &text,
+                failed,
+                digest_budget,
+                Some(totals),
+                3,
+            );
+            return Some((
+                crate::RenderedOutput {
+                    text: reduced.text,
+                    source: reduced.source,
+                },
+                false,
+            ));
+        }
+        // Binary output keeps its normal lossy display with explicit origin
+        // spans, so replacements never become retained source bytes.
+        let (text, mut source) = crate::OutputSource::from_bytes(retained);
+        source.bytes = totals.0;
+        source.lines = totals.1;
+        let capped = source.cap(
+            &text,
+            digest_budget,
+            "background_task_digest_byte_cap",
+            true,
+        );
+        let source = source.after_cap(text.len(), &capped);
+        return Some((
+            crate::RenderedOutput {
+                text: capped.text,
+                source,
+            },
+            false,
+        ));
+    }
     let output = String::from_utf8_lossy(retained).into_owned();
-    let reduced = crate::reduce_tool_output("process_exec", &output, failed);
-    let digest = haider_protocol::context::elide_text_head_tail(
-        &reduced.text,
-        haider_protocol::task::TASK_TAIL_BYTES,
-        "background_task_digest_byte_cap",
-    )
-    .map_or(reduced.text, |elided| elided.text);
-    let complete = digest == output;
-    Some((digest, complete))
+    // Select directly from the safe retained source at the final budget.
+    let digest = crate::reduce_command_output_with_source(
+        "process_exec",
+        command,
+        &output,
+        failed,
+        digest_budget,
+        source_totals,
+    );
+    let complete = digest.source.retained_counts().0 == digest.source.bytes;
+    Some((
+        crate::RenderedOutput {
+            text: digest.text,
+            source: digest.source,
+        },
+        complete,
+    ))
 }
 
 /// Bounded combined stdout+stderr for one background task: a retained head
@@ -406,6 +596,8 @@ pub struct TaskOutputBuffer {
     tail: VecDeque<u8>,
     tail_cap: usize,
     total: u64,
+    source_newlines: usize,
+    source_ends_with_newline: bool,
     progress_stdout: TaskProgressLine,
     progress_stderr: TaskProgressLine,
     progress_stream: Option<OutputStream>,
@@ -486,6 +678,8 @@ impl TaskOutputBuffer {
             tail: VecDeque::new(),
             tail_cap,
             total: 0,
+            source_newlines: 0,
+            source_ends_with_newline: false,
             progress_stdout: TaskProgressLine::default(),
             progress_stderr: TaskProgressLine::default(),
             progress_stream: None,
@@ -508,7 +702,7 @@ impl TaskOutputBuffer {
         self.commit(bytes);
     }
 
-    fn append_stream(&mut self, stream: OutputStream, bytes: &[u8]) {
+    pub fn append_stream(&mut self, stream: OutputStream, bytes: &[u8]) {
         self.track_progress(stream, bytes);
         // Classify before the retained-head or completion-tail bounds can
         // split a credential. Unfinished lines remain replaceable live views.
@@ -517,7 +711,7 @@ impl TaskOutputBuffer {
         self.commit(&safe);
     }
 
-    fn finish_streams(&mut self) {
+    pub fn finish_streams(&mut self) {
         for mut redactor in std::mem::take(&mut self.pending_lines) {
             self.commit(&redactor.finish_bytes());
         }
@@ -537,6 +731,12 @@ impl TaskOutputBuffer {
         use sha2::Digest as _;
         self.original_hasher.update(bytes);
         self.total = self.total.saturating_add(bytes.len() as u64);
+        self.source_newlines = self
+            .source_newlines
+            .saturating_add(bytes.iter().filter(|&&byte| byte == b'\n').count());
+        if !bytes.is_empty() {
+            self.source_ends_with_newline = bytes.ends_with(b"\n");
+        }
         let room = self.retain_cap.saturating_sub(self.retained.len());
         self.retained
             .extend_from_slice(&bytes[..bytes.len().min(room)]);
@@ -549,6 +749,12 @@ impl TaskOutputBuffer {
     #[must_use]
     pub fn total_bytes(&self) -> u64 {
         self.total
+    }
+
+    /// Exact source lines observed before retention, including a final partial line.
+    #[must_use]
+    pub fn source_lines(&self) -> usize {
+        self.source_newlines + usize::from(self.total > 0 && !self.source_ends_with_newline)
     }
 
     /// Bytes in the current safe rendering, including unfinished lines after
@@ -693,14 +899,24 @@ async fn supervise_background_with_exit_observation(
         call_id,
         effect,
         pid: _,
-        mut child,
+        mut process,
         stdout,
         stderr,
         pid_handle: pid,
-        process_group: group,
         workspace_root,
         workspace_receipt,
     } = spawn;
+    let group = process.group;
+    let Some(child) = process.child.as_mut() else {
+        return BackgroundExitStatus {
+            exit_code: None,
+            signal: None,
+            killed: false,
+            fault: Some("background child ownership was already released".into()),
+            workspace_mutation: None,
+        };
+    };
+    let pipe_closure = OutputPipeClosure::capture(&stdout, &stderr);
     let (captured_sender, mut captured) = mpsc::channel(1);
     let (output_stop, stdout_stop) = watch::channel(false);
     let (stdout_ready_sender, stdout_ready) = tokio::sync::oneshot::channel();
@@ -784,6 +1000,9 @@ async fn supervise_background_with_exit_observation(
                 }
             }, if pipe_drain_deadline.is_some() => {
                 pipe_drain_deadline = None;
+                if pipe_closure.can_finish_drain(&captured) {
+                    continue;
+                }
                 output_open = false;
                 escalation_notes.push(
                     "output pipes remained open after the process-group sweep; \
@@ -831,8 +1050,9 @@ async fn supervise_background_with_exit_observation(
                 };
                 if kill_deadline.is_none() {
                     sweep_group = None;
+                    process.cancel_on_drop = false;
                     reap_process_leader(
-                        &mut child,
+                        child,
                         &stdin,
                         &call_id,
                         &mut exit_status,
@@ -889,12 +1109,7 @@ async fn supervise_background_with_exit_observation(
                     }
                     Ok(true) => {
                         if let Err(error) =
-                            signal_platform_group_for_sweep(
-                                group,
-                                pid,
-                                Signal::KILL,
-                                leader_is_zombie,
-                            ).await
+                            kill_group_for_sweep(group, pid, leader_is_zombie).await
                         {
                             escalation_notes.push(format!(
                                 "SIGKILL escalation failed for background task group {}: {error}",
@@ -916,8 +1131,9 @@ async fn supervise_background_with_exit_observation(
                 }
                 if kill_deadline.is_none() && leader_exit_observed && !leader_reaped {
                     sweep_group = None;
+                    process.cancel_on_drop = false;
                     reap_process_leader(
-                        &mut child,
+                        child,
                         &stdin,
                         &call_id,
                         &mut exit_status,
@@ -941,6 +1157,7 @@ async fn supervise_background_with_exit_observation(
         // from returning while descendants remain alive behind a retained
         // registry handle.
         if !normal_completion_relinquished {
+            process.cancel_on_drop = false;
             haider_platform::release_process_group(group);
         }
         if !leader_reaped {
@@ -1116,7 +1333,7 @@ mod supervisor_tests {
             .await
             .expect("spawn background process");
         let pid = spawn.pid;
-        let mut fixture_group = crate::process::FixtureProcessGroup::new(spawn.process_group);
+        let mut fixture_group = crate::process::FixtureProcessGroup::new(spawn.process.group);
         let (_kill, kill_signal) = task_kill_channel();
         let observer_started = descendant_started.clone();
         let exit_observation: BackgroundLeaderExitObservation = Box::pin(async move {
@@ -1270,14 +1487,17 @@ pub fn task_output_manifest() -> haider_protocol::tool::ToolManifest {
     haider_protocol::tool::ToolManifest {
         name: "task_output".into(),
         description: "Read a foreground capture handle or bounded output from a background task started with \
-                      process_exec background=true. Without a cursor it returns the \
-                      rolling tail preview; with a cursor it pages the retained output."
+                      process_exec background=true or automatic foreground handoff. Without a cursor it returns the \
+                      rolling tail preview; with a cursor it pages the retained output. Optional wait_ms waits \
+                      for completion or an observation deadline; it never stops the task."
             .into(),
         effects: vec![],
         dispatch: haider_protocol::tool::DispatchMode::Await,
         input_schema: json!({
             "type": "object",
             "properties": {
+                "wait_ms": { "type":"integer", "minimum":0, "maximum":86400000,
+                    "description":"Optional completion observation wait; expiry returns the live task without killing it" },
                 "task_id": {
                     "type": "string",
                     "minLength": 1,

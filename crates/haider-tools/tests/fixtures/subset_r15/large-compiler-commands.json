@@ -1,0 +1,42 @@
+[
+  {
+    "name": "direct",
+    "command": "cargo check --offline",
+    "expected": "Compiler",
+    "rc": 101,
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4",
+    "bytes": 68384
+  },
+  {
+    "name": "nice",
+    "command": "nice -n0 cargo check --offline",
+    "expected": "Compiler",
+    "rc": 101,
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4",
+    "bytes": 68384
+  },
+  {
+    "name": "env-s",
+    "command": "env -S 'cargo check --offline'",
+    "expected": "Compiler",
+    "rc": 101,
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4",
+    "bytes": 68384
+  },
+  {
+    "name": "quoted-brace",
+    "command": "printf '%s\\n' 'prefix{cargo' test 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+    "expected": "Compiler",
+    "rc": 101,
+    "sha256": "085b85b260a974041b4d565bbb0f540c394d61cb5082611e4e6672a06d74984e",
+    "bytes": 68450
+  },
+  {
+    "name": "literal-brace",
+    "command": "printf '%s\\n' prefix{cargo test 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+    "expected": "Compiler",
+    "rc": 101,
+    "sha256": "085b85b260a974041b4d565bbb0f540c394d61cb5082611e4e6672a06d74984e",
+    "bytes": 68450
+  }
+]
