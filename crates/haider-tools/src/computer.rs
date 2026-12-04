@@ -52,6 +52,23 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// Image-space point used to mark a coordinate-bearing action. Drags mark
+/// their destination; coordinate-less actions leave the pointer in place.
+#[must_use]
+pub fn presence_action_point(
+    action: &ComputerAction,
+) -> Option<haider_protocol::computer::ScreenPoint> {
+    use haider_protocol::computer::ScreenPoint;
+    match action {
+        ComputerAction::LeftClick { x, y }
+        | ComputerAction::MouseMove { x, y }
+        | ComputerAction::Inspect { x, y }
+        | ComputerAction::Scroll { x, y, .. } => Some(ScreenPoint { x: *x, y: *y }),
+        ComputerAction::LeftClickDrag { to, .. } => Some(*to),
+        _ => None,
+    }
+}
+
 pub const COMPUTER_WAIT_MAX_MS: u64 = 60_000;
 pub const COMPUTER_TEXT_MAX_CHARS: usize = 100_000;
 pub const COMPUTER_REDACT_REGIONS_ENV: &str = "HAIDER_COMPUTER_REDACT_REGIONS";

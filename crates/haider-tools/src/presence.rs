@@ -49,7 +49,6 @@ mod overlay_linux_logic;
 #[path = "presence/overlay_macos_logic.rs"]
 mod overlay_macos_logic;
 
-use haider_protocol::activity::ActivityKind;
 use haider_protocol::computer::{CU_PRESENCE_IDLE_SECS, ComputerAction};
 use haider_protocol::mobile::MobileAction;
 use serde::{Deserialize, Serialize};
@@ -94,62 +93,15 @@ pub const STOPPED_LEASE_RETENTION: Duration = Duration::from_secs(600);
 /// screen before a model-facing capture. Missing acks refuse capture.
 pub const CONCEAL_ACK_TIMEOUT: Duration = Duration::from_millis(600);
 
+/// Separate bounded allowance for a cold helper to report Ready.
+pub const PRESENCE_STARTUP_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Upper bound the daemon waits for an overlay to acknowledge a pointer
 /// command before the input is posted (the overlay moves its Stop badge out
 /// of the way of a synthetic click). Missing acks never block control.
 pub const POINTER_ACK_TIMEOUT: Duration = Duration::from_millis(250);
 
-/// What is being controlled. Each surface renders its own indicator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PresenceSurface {
-    /// The local desktop driven by the `computer` tool.
-    Screen,
-    /// The Android device driven by the `mobile` tool.
-    Phone,
-    /// A browser attached for automation (webextract-2 contract).
-    Browser,
-}
-
-impl PresenceSurface {
-    /// The badge / chip text shown while presence is active.
-    #[must_use]
-    pub const fn badge_label(self) -> &'static str {
-        match self {
-            Self::Screen => "Haider is controlling this screen",
-            Self::Phone => "Haider is controlling your phone",
-            Self::Browser => "Haider is controlling this browser",
-        }
-    }
-
-    /// 973-activity-icons: the badge when a named SUBAGENT drives this
-    /// surface — `🖥️ Ammar is using your screen`. The activity glyph leads
-    /// (the same vocabulary as the fleet rows); `emoji: false` drops it for
-    /// displays configured for text/no icons.
-    #[must_use]
-    pub fn actor_label(self, actor: &str, emoji: bool) -> String {
-        let (kind, object) = match self {
-            Self::Screen => (ActivityKind::Computer, "your screen"),
-            Self::Phone => (ActivityKind::Mobile, "your phone"),
-            Self::Browser => (ActivityKind::Web, "this browser"),
-        };
-        if emoji {
-            format!("{} {actor} is using {object}", kind.emoji())
-        } else {
-            format!("{actor} is using {object}")
-        }
-    }
-
-    /// Short noun used by the TUI header chip.
-    #[must_use]
-    pub const fn noun(self) -> &'static str {
-        match self {
-            Self::Screen => "screen",
-            Self::Phone => "phone",
-            Self::Browser => "browser",
-        }
-    }
-}
+pub use haider_protocol::presence::PresenceSurface;
 
 /// The named subagent driving a surface (973-activity-icons badge).
 #[derive(Debug, Clone, PartialEq, Eq)]

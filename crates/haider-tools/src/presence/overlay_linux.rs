@@ -19,7 +19,7 @@
 //! screen; it is posted with low urgency so the desktop retires the popup
 //! into its notification list quickly, where Stop stays available.
 
-use super::overlay_linux_logic::{LinuxPopupState, confirm_close};
+use super::overlay_linux_logic::{LinuxPopupState, conceal_popup};
 use super::{
     LinuxNotificationPlan, LinuxStopRouter, PresenceCommand, PresenceEvent, PresenceMark,
     encode_event, parse_command_line,
@@ -59,15 +59,14 @@ fn emit(event: &PresenceEvent) {
     let _ = stdout.flush();
 }
 
-/// Time for the desktop to retire a closed popup before a capture starts.
-const CONCEAL_SETTLE: Duration = Duration::from_millis(200);
-
 struct Notifier {
     connection: zbus::Connection,
     id: u32,
     label: String,
     last_update: Option<Instant>,
     plan: LinuxNotificationPlan,
+    /// Notify may have posted before its reply failed or returned no usable id.
+    unknown_notification: bool,
 }
 
 impl Notifier {
@@ -101,15 +100,19 @@ impl Notifier {
             )
             .await;
         match reply.and_then(|reply| reply.body().deserialize::<u32>()) {
-            Ok(id) => {
+            Ok(id) if id != 0 => {
                 self.id = id;
                 router.posted(id);
             }
-            Err(error) => emit(&PresenceEvent::Error {
-                message: format!("desktop notification failed: {error}"),
-            }),
+            Ok(_) => self.notify_failed("desktop notification returned an untrackable id".into()),
+            Err(error) => self.notify_failed(format!("desktop notification failed: {error}")),
         }
         self.last_update = Some(Instant::now());
+    }
+
+    fn notify_failed(&mut self, message: String) {
+        self.unknown_notification = true;
+        emit(&PresenceEvent::Error { message });
     }
 
     /// Closes the current notification. Its id stays live in the router
@@ -130,6 +133,17 @@ impl Notifier {
             .map_err(|error| format!("desktop notification close failed: {error}"))?;
         self.id = 0;
         Ok(())
+    }
+
+    /// Every popup closure, including shutdown, owes the compositor settle.
+    async fn conceal(&mut self) -> Result<(), String> {
+        let had_popup = self.id != 0;
+        conceal_popup(had_popup, self.close()).await?;
+        if self.unknown_notification {
+            Err("desktop notification outcome could not be verified".into())
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -204,6 +218,7 @@ async fn run_async() -> i32 {
         label: "Haider is controlling this screen".into(),
         last_update: None,
         plan,
+        unknown_notification: false,
     };
     let mut router = LinuxStopRouter::default();
     let mut popup = LinuxPopupState::default();
@@ -238,17 +253,18 @@ async fn run_async() -> i32 {
                         PresenceCommand::Hide { .. } => {
                             router.hide();
                             popup.hide();
-                            let _ = notifier.close().await;
+                            if let Err(message) = notifier.conceal().await {
+                                emit(&PresenceEvent::Error { message });
+                            }
                         }
-                        // The popup is an ordinary window: close it around a
-                        // model-facing capture, then post it again.
+                        // Only a popup actually closed needs a compositor
+                        // settle. Capture-only Reveal never re-posts it.
                         PresenceCommand::Conceal { seq, .. } => {
                             popup.conceal();
-                            if let Err(message) = confirm_close(notifier.close(), Duration::from_millis(300)).await {
+                            if let Err(message) = notifier.conceal().await {
                                 emit(&PresenceEvent::ConcealFailed { seq, message });
                                 continue;
                             }
-                            tokio::time::sleep(CONCEAL_SETTLE).await;
                             emit(&PresenceEvent::Ack { seq });
                         }
                         PresenceCommand::Reveal { .. } => {
@@ -283,8 +299,13 @@ async fn run_async() -> i32 {
             }
         }
     }
-    let _ = notifier.close().await;
-    0
+    match notifier.conceal().await {
+        Ok(()) => 0,
+        Err(message) => {
+            emit(&PresenceEvent::Error { message });
+            70
+        }
+    }
 }
 
 #[cfg(test)]
