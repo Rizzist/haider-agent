@@ -118,7 +118,7 @@
             "type": "string"
           },
           "multiline": {
-            "description": "Let ^/$ match line boundaries.",
+            "description": "^/$ anchor each physical line.",
             "type": "boolean"
           },
           "path": {
@@ -251,7 +251,7 @@
     },
     {
       "name": "todo_write",
-      "description": "Replace the plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.",
+      "description": "Replace the whole plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.",
       "input_schema": {
         "properties": {
           "items": {
@@ -420,7 +420,7 @@
             "type": "string"
           },
           "multiline": {
-            "description": "Let ^/$ match line boundaries.",
+            "description": "^/$ anchor each physical line.",
             "type": "boolean"
           },
           "path": {
@@ -703,7 +703,7 @@
             "type": "string"
           },
           "multiline": {
-            "description": "Let ^/$ match line boundaries.",
+            "description": "^/$ anchor each physical line.",
             "type": "boolean"
           },
           "path": {

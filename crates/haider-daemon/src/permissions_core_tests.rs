@@ -1705,7 +1705,7 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // Compact background/wait_ms and foreground timeout controls; full
     // manifests stay pinned independently below. Exclude only the platform's
     // shell-syntax hint from this cross-platform advertisement ratchet.
-    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_466;
+    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_472;
     let factory: Arc<dyn TurnToolFactory> = Arc::new(BrokerToolFactory);
     let authorized =
         advertised_tool_definitions(&factory, None, "fake", WebCapabilityDegrade::default());

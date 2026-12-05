@@ -15297,7 +15297,7 @@ impl TurnToolPackCache {
                 .find(|tool| tool.name == "tool_script")
                 .cloned()
                 .unwrap_or_else(|| {
-                    tool_script_definition_for_names(registered_tools(), Some(&children))
+                    advertised_tool_script_definition_for_names(registered_tools(), Some(&children))
                 }),
             snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
             children,
@@ -15934,7 +15934,10 @@ impl OrchestrationToolCatalog {
         let mut catalog = PreparedOrchestrationCatalog {
             definitions: Vec::new(),
             projection: Arc::new(OrchestrationCatalogProjection {
-                definition: tool_script_definition_for_names(registered_tools(), Some(&children)),
+                definition: advertised_tool_script_definition_for_names(
+                    registered_tools(),
+                    Some(&children),
+                ),
                 snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
                 children,
             }),
@@ -16050,6 +16053,16 @@ impl haider_core::ToolCatalogProjection for OrchestrationToolCatalog {
 
 fn tool_script_definition(entries: &[RegisteredTool]) -> ToolDefinition {
     tool_script_definition_for_names(entries, None)
+}
+
+/// Compact model-facing wrappers; runtime snapshots keep the full manifests.
+fn advertised_tool_script_definition_for_names(
+    entries: &[RegisteredTool],
+    child_tools: Option<&[String]>,
+) -> ToolDefinition {
+    let mut definition = tool_script_definition_for_names(entries, child_tools);
+    definition.input_schema = advertised_input_schema(&definition.name, &definition.input_schema);
+    definition
 }
 
 fn tool_script_definition_for_names(
@@ -16234,11 +16247,7 @@ fn scoped_orchestration_tool_packs(
         let definition = scoped_definitions
             .entry(children)
             .or_insert_with_key(|children| {
-                let mut definition =
-                    tool_script_definition_for_names(registered_tools(), Some(children));
-                definition.input_schema =
-                    advertised_input_schema(&definition.name, &definition.input_schema);
-                definition
+                advertised_tool_script_definition_for_names(registered_tools(), Some(children))
             });
         definitions
             .iter()
@@ -17299,7 +17308,7 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
             "Read numbered UTF-8 lines (64 KiB / 2,000 lines); offset/limit page lines, column continues long lines. Secrets stay redacted.".into()
         }
         "todo_write" => {
-            "Replace the plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.".into()
+            "Replace the whole plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.".into()
         }
         _ => usage_description(manifest),
     };
@@ -17369,7 +17378,7 @@ fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json
     if name == "fs_search" {
         input_schema["properties"]["mode"]["description"] = "Regex: max 1024 UTF-8 bytes.".into();
         input_schema["properties"]["multiline"]["description"] =
-            "Let ^/$ match line boundaries.".into();
+            "^/$ anchor each physical line.".into();
     }
     if name == "spawn_subagent" {
         for (field, description) in [

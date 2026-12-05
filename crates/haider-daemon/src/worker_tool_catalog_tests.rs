@@ -472,6 +472,36 @@ fn wire_schema_trim_covers_the_whole_registered_and_scoped_catalog() {
                 .len(),
             2
         );
+        let projection = OrchestrationToolCatalog::empty();
+        let exposed = packs
+            .base
+            .iter()
+            .filter(|tool| matches!(tool.name.as_str(), "fs_search" | "process_exec"))
+            .cloned()
+            .collect::<Vec<_>>();
+        let direct =
+            haider_core::ToolCatalogProjection::project(&projection, packs.base.as_ref(), &exposed);
+        for definition in direct.iter() {
+            check(&definition.input_schema);
+        }
+        assert_eq!(
+            direct.iter().find(|tool| tool.name == "tool_script"),
+            Some(advertised),
+            "direct and cached advertisements use the same compact wrappers"
+        );
+        haider_core::ToolCatalogProjection::activate(&projection, &exposed);
+        let snapshot = projection.snapshot();
+        assert_eq!(snapshot.wrappers.len(), 2);
+        for (name, wrapper) in &snapshot.wrappers {
+            assert_eq!(
+                wrapper.input_schema,
+                registered_tool_by_name(name)
+                    .expect("full manifest")
+                    .manifest
+                    .input_schema,
+                "runtime validation stays full after advertisement projection: {name}"
+            );
+        }
     }
     let details = &registered_tool_catalog().discovery_definitions;
     assert!(!details.iter().any(|tool| tool.name == "tool_script"));
