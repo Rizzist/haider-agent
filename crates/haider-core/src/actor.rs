@@ -10615,11 +10615,30 @@ impl HarnessActor {
             if let Some((tier, retained_pairs)) = structural_tier {
                 let estimated_tokens_before =
                     estimated_request_savings_tokens(&self.config, messages, volatile_user_tail);
-                let trimmed = trim_stale_tool_pairs_in_batches(
+                let trim_allowance =
+                    if self.config.compaction_guard_v1 && *compaction_guard_consumed {
+                        window.checked_sub(self.config.reserved_output_tokens)
+                    } else {
+                        // The ordinary policy compacts at the soft line itself.
+                        context_soft_threshold_tokens(window, self.config.reserved_output_tokens)
+                            .map(|threshold| threshold.saturating_sub(1))
+                    };
+                let trimmed = trim_stale_tool_pairs_to_fit(
                     messages,
                     *current_turn_start,
                     retained_pairs,
                     structural_trim_batch(retained_pairs),
+                    |projection| {
+                        trim_allowance.is_none_or(|allowance| {
+                            estimated_request_shaped_context_footprint(
+                                &self.config,
+                                projection,
+                                volatile_user_tail,
+                            )
+                            .used_tokens
+                                <= allowance
+                        })
+                    },
                 );
                 if trimmed.removed_pairs > 0 {
                     *current_turn_start = current_turn_start
@@ -17132,6 +17151,13 @@ struct MessageBlockCoordinate {
     block: usize,
 }
 
+struct StaleToolPair {
+    call_id: String,
+    call: MessageBlockCoordinate,
+    result: MessageBlockCoordinate,
+    has_images: bool,
+}
+
 /// Drops complete, unambiguous stale tool-call/result pairs while retaining
 /// every other block byte-for-byte. Current-turn pairs and image-bearing
 /// results are protected regardless of the requested pair count.
@@ -17148,9 +17174,9 @@ fn trim_stale_tool_pairs(
 /// structural trim runs. A trim removes the OLDEST pairs, so it rewrites the
 /// provider prefix from near its start: trimming one pair per turn would
 /// re-write (and re-bill) almost the whole cached history every turn. With a
-/// batch, one trim leaves exactly `retained_pairs` and the prefix then stays
-/// byte-stable until another batch of pairs has aged, so a session pays one
-/// cache rewrite per batch instead of one per turn.
+/// batch and sufficient headroom, one trim leaves exactly `retained_pairs`
+/// and the prefix stays byte-stable until another batch has aged. Capacity
+/// pressure can admit a smaller trim before this preferred batch is ready.
 fn structural_trim_batch(retained_pairs: usize) -> usize {
     (retained_pairs / 2).max(1)
 }
@@ -17167,14 +17193,26 @@ fn remap_cache_boundaries_after_trim(
         logical_request_cacheable_history_end.saturating_sub(removed_messages);
 }
 
-/// The stale-pair trim, leaving history untouched until at least
-/// `retained_pairs + batch` stale pairs are eligible, then trims back down to
-/// exactly `retained_pairs`. A batch of one is the unbatched rule.
+/// Test control for the cache-friendly batch path without capacity pressure.
+#[cfg(test)]
 fn trim_stale_tool_pairs_in_batches(
     messages: &mut Vec<Message>,
     protected_start: usize,
     retained_pairs: usize,
     batch: usize,
+) -> StructuralTrimOutcome {
+    trim_stale_tool_pairs_to_fit(messages, protected_start, retained_pairs, batch, |_| true)
+}
+
+/// Prefer a full batch. When fewer excess pairs exist and compaction is
+/// imminent, select the smallest oldest-pair prefix that avoids it. Trial
+/// projections are local; only the selected trim changes durable history.
+fn trim_stale_tool_pairs_to_fit(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    retained_pairs: usize,
+    batch: usize,
+    fits: impl Fn(&[Message]) -> bool,
 ) -> StructuralTrimOutcome {
     let mut calls = HashMap::<&str, Vec<MessageBlockCoordinate>>::new();
     let mut results = HashMap::<&str, Vec<(MessageBlockCoordinate, bool)>>::new();
@@ -17212,42 +17250,50 @@ fn trim_stale_tool_pairs_in_batches(
             else {
                 return None;
             };
-            (call.message < result.message).then_some((
-                call_id.to_owned(),
-                *call,
-                *result,
-                *has_images,
-            ))
+            (call.message < result.message).then_some(StaleToolPair {
+                call_id: call_id.to_owned(),
+                call: *call,
+                result: *result,
+                has_images: *has_images,
+            })
         })
         .collect::<Vec<_>>();
-    pairs.sort_unstable_by_key(|(_, call, _, _)| (call.message, call.block));
+    pairs.sort_unstable_by_key(|pair| (pair.call.message, pair.call.block));
     // Current-turn and image-bearing pairs are independently protected. They
     // do not consume the stale-pair retention quota.
-    let eligible_pairs = pairs
-        .iter()
-        .filter(|(_, call, result, has_images)| {
-            !has_images && call.message < protected_start && result.message < protected_start
-        })
-        .count();
-    let remove_count = if eligible_pairs >= retained_pairs.saturating_add(batch.max(1)) {
-        eligible_pairs.saturating_sub(retained_pairs)
+    pairs.retain(|pair| {
+        !pair.has_images
+            && pair.call.message < protected_start
+            && pair.result.message < protected_start
+    });
+    let excess = pairs.len().saturating_sub(retained_pairs);
+    let remove_count = if excess >= batch.max(1) {
+        excess
+    } else if excess > 0 && !fits(messages) {
+        (1..=excess)
+            .find(|count| {
+                let mut projection = messages.clone();
+                remove_stale_tool_pairs(&mut projection, protected_start, &pairs[..*count]);
+                fits(&projection)
+            })
+            .unwrap_or(0)
     } else {
         0
     };
+    remove_stale_tool_pairs(messages, protected_start, &pairs[..remove_count])
+}
+
+fn remove_stale_tool_pairs(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    pairs: &[StaleToolPair],
+) -> StructuralTrimOutcome {
     let mut remove = HashSet::<MessageBlockCoordinate>::new();
-    let mut removed_pairs = 0_usize;
     let mut removed_tool_call_ids = Vec::new();
-    for (call_id, call, result, has_images) in pairs {
-        if has_images || call.message >= protected_start || result.message >= protected_start {
-            continue;
-        }
-        if removed_pairs >= remove_count {
-            break;
-        }
-        remove.insert(call);
-        remove.insert(result);
-        removed_tool_call_ids.push(call_id);
-        removed_pairs = removed_pairs.saturating_add(1);
+    for pair in pairs {
+        remove.insert(pair.call);
+        remove.insert(pair.result);
+        removed_tool_call_ids.push(pair.call_id.clone());
     }
     if remove.is_empty() {
         return StructuralTrimOutcome {
@@ -17282,7 +17328,7 @@ fn trim_stale_tool_pairs_in_batches(
     removed_tool_call_ids.dedup();
     StructuralTrimOutcome {
         removed_messages_before_protected_start,
-        removed_pairs,
+        removed_pairs: pairs.len(),
         removed_tool_call_ids,
     }
 }

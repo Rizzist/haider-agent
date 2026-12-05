@@ -2369,6 +2369,114 @@ async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_
     );
 }
 
+/// Partial batches must be admitted by the actual request policy, at both
+/// accepted-turn entry and the request after tool-result growth.
+#[tokio::test]
+async fn partial_trim_avoids_compaction_at_both_request_boundaries() {
+    for excess in 1..=5 {
+        for growing in [false, true] {
+            let mut messages = Vec::new();
+            for n in 0..12 + excess {
+                let id = format!("partial-{n:02}");
+                messages.push(Message::assistant(vec![Block::ToolCall {
+                    call_id: id.clone(),
+                    name: "read_file".into(),
+                    args: serde_json::json!({}),
+                }]));
+                messages.push(Message::tool_result(&id, "old output ".repeat(900), false));
+            }
+            messages.push(Message::user_text("accepted current turn"));
+            let used = estimate_provider_request_input_tokens(&messages, &None, &[], &[]);
+            let mut cfg = config();
+            cfg.context_window = Some(used + 30_000 + if growing { 100 } else { 0 });
+            cfg.reserved_output_tokens = 30_000;
+            cfg.context_compaction_v1 = true;
+            cfg.structural_context_trimming = true;
+            // No compactor: choosing compaction instead of the safe trim errors.
+            let mut script = Vec::new();
+            if growing {
+                script.extend([
+                    FakeStep::EmitToolCall {
+                        call_id: "active".into(),
+                        name: "read_file".into(),
+                        args: serde_json::json!({}),
+                    },
+                    FakeStep::Finish {
+                        reason: FinishReason::ToolUse,
+                    },
+                ]);
+            }
+            script.push(FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            });
+            let provider = Arc::new(FakeProvider::new(script));
+            let store = Arc::new(MemoryStore::new());
+            let (actor, handle) = HarnessActor::new_with_dispatcher(
+                cfg,
+                provider.clone(),
+                store.clone(),
+                Some(Arc::new(LargeResultDispatcher {
+                    preview: "new output ".repeat(300),
+                })),
+            );
+            let task = tokio::spawn(actor.run());
+            let outcome = handle
+                .submit_committed_turn(SubmitCommittedTurn {
+                    run_id: RunId::new(format!("partial-{excess}-{growing}")),
+                    messages,
+                })
+                .await
+                .expect("accepted")
+                .wait()
+                .await
+                .expect("completed");
+            assert_eq!(
+                outcome.state,
+                RunState::Done,
+                "safe trim must avoid compaction"
+            );
+            let requests = provider.requests();
+            assert_eq!(requests.len(), if growing { 2 } else { 1 });
+            let last = requests.last().expect("provider request");
+            let ids = last
+                .messages
+                .iter()
+                .flat_map(|m| &m.blocks)
+                .filter_map(|b| match b {
+                    Block::ToolCall { call_id, .. } => Some(call_id.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(!ids.contains(&"partial-00"));
+            assert!(ids.contains(&"partial-01"), "only one pair is needed");
+            assert_eq!(ids.len(), 12 + excess - 1 + usize::from(growing));
+            assert_eq!(
+                ids.contains(&"active"),
+                growing,
+                "current-turn pair protected"
+            );
+            let events = store.events(&SessionId::new(SESSION)).await;
+            let savings = events
+                .iter()
+                .filter_map(|event| match typed(event) {
+                    EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { kind, data },
+                        ..
+                    }) if kind == CONTEXT_SAVINGS_EXTENSION_KIND => {
+                        serde_json::from_value::<ContextSavingsEvent>(data).ok()
+                    }
+                    _ => None,
+                })
+                .filter(|event| event.conversation().is_some())
+                .collect::<Vec<_>>();
+            assert_eq!(savings.len(), 1, "exactly one history rewrite");
+            assert_eq!(savings[0].conversation().expect("trim").1, ["partial-00"]);
+            handle.stop().await.expect("stop");
+            task.await.expect("join");
+        }
+    }
+}
+
 /// MUTATION CHECK: substitute any default model window for `None`. Expected
 /// runtime failure: the oversized unknown-window request auto-compacts or its
 /// footprint fabricates a threshold/window.

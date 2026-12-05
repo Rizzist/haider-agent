@@ -4,7 +4,7 @@ use super::{
     Block, ContextCompactionTier, ContextEconomy, HarnessConfig, ImageBlockRef, Message,
     context_accounting, estimate_provider_request_input_tokens, remap_cache_boundaries_after_trim,
     structural_trim_batch, trim_stale_tool_pairs, trim_stale_tool_pairs_in_batches,
-    with_structural_trim_view_epoch,
+    trim_stale_tool_pairs_to_fit, with_structural_trim_view_epoch,
 };
 use haider_protocol::context::OutputSavings;
 use haider_protocol::ids::{ArtifactRef, DeviceId, SessionId};
@@ -428,4 +428,126 @@ fn structural_trim_rewrites_history_once_per_batch_not_once_per_turn() {
     }
     // 30 + 6 = 36 eligible at turn 5, then every 12 aged pairs.
     assert_eq!(rewrites, vec![5, 17, 29]);
+}
+
+/// The same selector runs at accepted-turn entry and after tool-result growth.
+/// Every 1..5 under-batch excess must yield to capacity, retaining the quota.
+#[test]
+fn structural_trim_capacity_precedes_the_batch_minimum() {
+    for retained in [12, 24] {
+        for excess in 1..=5 {
+            for growing in [false, true] {
+                for needed in 1..=excess {
+                    let mut messages = Vec::new();
+                    for n in 0..retained + excess {
+                        let id = format!("capacity-{n:02}");
+                        messages.push(tool_call(&id));
+                        messages.push(tool_result(&id, Vec::new()));
+                    }
+                    let protected = messages.len();
+                    messages.push(Message::user_text("accepted current user"));
+                    if growing {
+                        messages.push(tool_call("active"));
+                        messages.push(tool_result("active", Vec::new()));
+                    }
+                    let original = messages.clone();
+                    let allowance = original.len() - needed * 2;
+                    let outcome = trim_stale_tool_pairs_to_fit(
+                        &mut messages,
+                        protected,
+                        retained,
+                        structural_trim_batch(retained),
+                        |projection| projection.len() <= allowance,
+                    );
+                    assert_eq!(outcome.removed_pairs, needed, "smallest trim that fits");
+                    assert_eq!(outcome.removed_messages_before_protected_start, needed * 2);
+                    assert_eq!(
+                        outcome.removed_tool_call_ids,
+                        (0..needed)
+                            .map(|n| format!("capacity-{n:02}"))
+                            .collect::<Vec<_>>()
+                    );
+                    assert_eq!(
+                        messages,
+                        original[needed * 2..],
+                        "all retained content is identical"
+                    );
+                    let saved = messages.clone();
+                    let outcome = trim_stale_tool_pairs_to_fit(
+                        &mut messages,
+                        protected - needed * 2,
+                        retained,
+                        structural_trim_batch(retained),
+                        |projection| projection.len() <= allowance,
+                    );
+                    assert_eq!(
+                        outcome.removed_pairs, 0,
+                        "no second rewrite on unchanged content"
+                    );
+                    assert_eq!(messages, saved);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn structural_trim_capacity_keeps_batching_and_protections() {
+    for excess in [0, 1, 5, 6, 9] {
+        let mut messages = Vec::new();
+        for n in 0..12 + excess {
+            let id = format!("negative-{n:02}");
+            messages.push(tool_call(&id));
+            messages.push(tool_result(&id, Vec::new()));
+        }
+        let protected = messages.len();
+        messages.push(Message::user_text("current"));
+        let original = messages.clone();
+        let outcome = trim_stale_tool_pairs_to_fit(&mut messages, protected, 12, 6, |_| true);
+        assert_eq!(outcome.removed_pairs, if excess >= 6 { excess } else { 0 });
+        if excess < 6 {
+            assert_eq!(messages, original);
+        }
+        // No sufficient safe trim: leave the under-batch history intact for compaction.
+        let mut messages = original.clone();
+        let outcome = trim_stale_tool_pairs_to_fit(&mut messages, protected, 12, 6, |_| false);
+        assert_eq!(outcome.removed_pairs, if excess >= 6 { excess } else { 0 });
+    }
+    let image = ImageBlockRef {
+        artifact: ArtifactRef::new("protected"),
+        media_type: "image/png".into(),
+        width: 1,
+        height: 1,
+        byte_len: 1,
+    };
+    let mut messages = vec![
+        tool_call("image"),
+        tool_result("image", vec![image]),
+        tool_call("ambiguous"),
+        tool_call("ambiguous"),
+        tool_result("ambiguous", Vec::new()),
+        tool_call("orphan"),
+        tool_result("result-only", Vec::new()),
+        tool_result("backwards", Vec::new()),
+        tool_call("backwards"),
+    ];
+    let protected_content = messages.clone();
+    for n in 0..13 {
+        let id = format!("safe-{n:02}");
+        messages.push(tool_call(&id));
+        messages.push(tool_result(&id, Vec::new()));
+    }
+    let protected = messages.len();
+    messages.push(Message::user_text("current"));
+    messages.push(tool_call("active"));
+    messages.push(tool_result("active", Vec::new()));
+    let allowance = messages.len() - 2;
+    let outcome =
+        trim_stale_tool_pairs_to_fit(&mut messages, protected, 12, 6, |p| p.len() <= allowance);
+    assert_eq!(outcome.removed_tool_call_ids, ["safe-00"]);
+    assert_eq!(messages[..protected_content.len()], protected_content);
+    assert_eq!(
+        messages[messages.len() - 2..],
+        [tool_call("active"), tool_result("active", Vec::new())]
+    );
 }
