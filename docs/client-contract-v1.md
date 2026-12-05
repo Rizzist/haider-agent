@@ -4033,9 +4033,23 @@ the macro, and still receive the same tracked-path and source checks. Untracked 
 forbid-protected tree cannot grant a working allowance because the compiler
 rejects that allowance with E0453.
 
-In those unprotected regions, a `macro_rules!` definition requires review if a
-transcriber contains a module, forwarded attribute name/metadata, dynamic macro
-name/path, include, or emitted whole item/tt fragment, including nested groups.
+Every `macro_rules!` definition in the workspace source set is classified by
+capability, wherever it is defined. The pass starts from all tracked Rust files
+and every Cargo target root, including roots with other extensions. A configured
+root owns its directory for ordinary child modules. Included item and expression
+source both receive definition and child-module checks, with BOMs and shebangs
+handled as Rust source. A capable definition requires an exact review
+entry if any arm can emit a module, path, nested macro definition, attribute other
+than doc/cfg/derive, dynamic macro name/path, include, or whole item/tt fragment,
+including nested groups. The definition pass visits protected crates and modules,
+private and re-exported macros, cfg and forwarded definitions, and code loaded by
+include or module paths. Lint inheritance at the definition does not protect an
+exempt invocation. Nonliteral code includes and include aliases require review
+also in protected trees, because they can select an unseen macro definition.
+Macro transcribers that emit an include alias, a fragment-selected import or an
+identifier argument as an item keyword also require review. Ordinary identifier
+expressions, calls, casts and block forwarding remain accepted. Data includes do not define macros and retain their existing
+scoped input rules.
 Fixed doc/cfg/derive values, matcher-only fragments and expression forwarding
 remain accepted. All seven existing macro definition reviews stay pinned even
 when the surrounding crate inherits a forbid; changing a review revokes it.
@@ -4046,10 +4060,14 @@ Every row pins the file, macro name, SHA-256 of the definition's
 `proc_macro2::TokenStream::to_string()` text (including its name and attached
 outer attributes), and a review reason. The guard checks
 that every entry is exercised and that any definition change requires review.
-The six existing matching macros are the two private `string_id` helpers in
+The original six matching macros are the two private `string_id` helpers in
 haider-protocol and haider-rpc (fixed string newtypes), crossterm's `Attribute`
 (enum metadata) and `calculated_docs` (documented style methods), and the daemon
-test `print`/`println` helpers (`format_args!` and best-effort stdout writes).
+test `print`/`println` helpers (`format_args!` and best-effort stdout writes). Additional exact reviews cover the fixed
+vendor Stylize implementation, output formatting, output fixture test helpers,
+synthetic owner/model test generators and schema inventory generators. Their
+fixed inline/test/dead-code attributes and data includes make them capable under
+the rule; each review row records the restricted current purpose.
 The compatibility entrypoint's parameterless `embedded_members` macro is also
 reviewed: its two fixed build-selected executable inputs are embedded data.
 Five exact regression controls in the accounts module are also pinned as test
