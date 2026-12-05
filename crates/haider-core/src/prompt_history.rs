@@ -1091,6 +1091,23 @@ impl PromptHistoryCache {
                     {
                         return Ok(None);
                     }
+                    if cached.checkpoint_base.is_some() {
+                        // A restored checkpoint omits ancestor nodes. Rebuild
+                        // their resident index once, rather than treating the
+                        // omitted parent as corruption or replaying every actor.
+                        let mut rebuilt =
+                            replay_cached_session(store, session_id, cached.head_seq).await?;
+                        if rebuilt.revision == cached.revision
+                            && rebuilt.mutation_generation == cached.mutation_generation
+                        {
+                            // Keep the validated prefix through idle compaction.
+                            // A concurrent journal rewrite must discard it.
+                            rebuilt.projections = std::mem::take(&mut cached.projections);
+                            rebuilt.append_prefixes = std::mem::take(&mut cached.append_prefixes);
+                            rebuilt.saved_boundaries = std::mem::take(&mut cached.saved_boundaries);
+                        }
+                        cached = rebuilt;
+                    }
                     if legacy_journal_only(&cached.envelopes, branch_id, agent_id) {
                         return Ok(Some(None));
                     }

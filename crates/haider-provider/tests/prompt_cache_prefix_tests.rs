@@ -115,6 +115,7 @@ fn cache_metadata(
         },
         cache_epoch: "cache-epoch-a".into(),
         request_view_epoch: None,
+        request_local_start: None,
         header_epoch: String::new(),
         compaction_epoch: "compaction-epoch-a".into(),
         provider: provider.into(),

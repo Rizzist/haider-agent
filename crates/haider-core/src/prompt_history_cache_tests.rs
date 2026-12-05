@@ -336,6 +336,7 @@ struct RevisionStore {
     mutation_generation: AtomicU64,
     full_reads: AtomicUsize,
     suffix_reads: AtomicUsize,
+    replacements_on_full_read: StdMutex<Vec<(u64, RawEnvelope)>>,
 }
 
 impl RevisionStore {
@@ -415,6 +416,15 @@ impl StoreHandle for RevisionStore {
         limit: usize,
     ) -> Result<Vec<RawEnvelope>, HaiderError> {
         self.full_reads.fetch_add(1, AtomicOrdering::Relaxed);
+        let replacements = std::mem::take(
+            &mut *self
+                .replacements_on_full_read
+                .lock()
+                .expect("read-boundary replacements"),
+        );
+        for (seq, replacement) in replacements {
+            self.replace_at(seq, replacement, true);
+        }
         Ok(self
             .envelopes
             .lock()
@@ -1478,6 +1488,267 @@ async fn idle_compaction_keeps_cross_run_prefix_and_replays_only_the_new_suffix(
             matches!(block, Block::Text { text } if text == "answer retained through suffix extension")
         })
     }));
+}
+
+#[tokio::test]
+async fn cached_tree_head_checkpoint_rebuild_preserves_ancestry_and_warm_reads() {
+    for missing_parent in [false, true] {
+        let store = RevisionStore::default();
+        let session = SessionId::new(format!("checkpoint-tree-head-{missing_parent}"));
+        let root_id = NodeId::new("checkpoint-root");
+        let child_id = NodeId::new("checkpoint-child");
+        let root_run = RunId::new("checkpoint-root-run");
+        let child_run = RunId::new("checkpoint-child-run");
+        if !missing_parent {
+            let mut root = pressure_envelope(&session, 1);
+            root.run_id = Some(root_run.clone());
+            *root.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+                node: root_id.clone(),
+                parent: None,
+                kind: NodeKind::UserTurn {
+                    text: "checkpointed history".into(),
+                    attachments: Vec::new(),
+                },
+            }))
+            .expect("root node");
+            store
+                .append(&mut [
+                    visible_user(
+                        &session,
+                        &root_run,
+                        "checkpoint-root-user",
+                        "checkpointed history",
+                    ),
+                    root,
+                ])
+                .await
+                .expect("durable parent");
+        }
+        let mut child = pressure_envelope(&session, 2);
+        child.run_id = Some(child_run.clone());
+        *child.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+            node: child_id.clone(),
+            parent: Some(root_id.clone()),
+            kind: NodeKind::UserTurn {
+                text: "new turn after restore".into(),
+                attachments: Vec::new(),
+            },
+        }))
+        .expect("child node");
+        let mut suffix = [
+            visible_user(
+                &session,
+                &child_run,
+                "checkpoint-child-user",
+                "new turn after restore",
+            ),
+            child,
+        ];
+        store.append(&mut suffix).await.expect("durable child");
+        let cache = PromptHistoryCache::default();
+        let mut resident = CachedPromptSession {
+            checkpoint_base: Some(PromptCheckpointBase {
+                timeline: PromptTimelineKey {
+                    branch_id: None,
+                    agent_id: None,
+                },
+                prefix_node_ids: vec![root_id],
+                prefix_run_ids: vec![root_run],
+            }),
+            ..CachedPromptSession::default()
+        };
+        if !missing_parent {
+            cache
+                .compile_provider_projection_with_artifacts(
+                    &store,
+                    &NoArtifacts,
+                    &session,
+                    None,
+                    None,
+                    &child_run,
+                )
+                .await
+                .expect("compile the retained provider prefix");
+            let compiled = cache
+                .sessions
+                .lock()
+                .await
+                .remove(&session)
+                .expect("resident prefix");
+            resident.projections = compiled.projections;
+            resident.append_prefixes = compiled.append_prefixes;
+            resident.saved_boundaries = compiled.saved_boundaries;
+        }
+        for envelope in &suffix {
+            resident.push_envelope(envelope.clone());
+        }
+        resident.head_seq = suffix[1].seq;
+        resident.mutation_generation = Some(0);
+        cache.install(session.clone(), resident).await;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            cache.latest_tree_head(&store, &session, None, None),
+        )
+        .await
+        .expect("checkpoint tree-head lookup completes");
+        if missing_parent {
+            assert_eq!(
+                result
+                    .expect_err("a genuinely absent parent remains corrupt")
+                    .code,
+                ErrorCode::StoreCorrupt
+            );
+            continue;
+        }
+        assert_eq!(
+            result.expect("checkpoint omission is not durable corruption"),
+            Some(Some(child_id.clone()))
+        );
+        cache.compact_session_history(&session).await;
+        store.reset_read_counts();
+        let warm = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            cache.latest_tree_head(&store, &session, None, None),
+        )
+        .await
+        .expect("warm tree-head lookup completes")
+        .expect("rebuilt resident ancestry");
+        assert_eq!(warm, Some(Some(child_id)));
+        assert_eq!(store.full_read_count(), 0, "do not replay each actor");
+    }
+}
+
+#[tokio::test]
+async fn cached_tree_head_rebuild_discards_a_projection_replaced_during_replay() {
+    let store = RevisionStore::default();
+    let session = SessionId::new("checkpoint-rebuild-replacement");
+    let run = RunId::new("checkpoint-rebuild-run");
+    let node_id = NodeId::new("checkpoint-rebuild-node");
+    let mut node = pressure_envelope(&session, 2);
+    node.run_id = Some(run.clone());
+    *node.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+        node: node_id.clone(),
+        parent: None,
+        kind: NodeKind::UserTurn {
+            text: "original".into(),
+            attachments: Vec::new(),
+        },
+    }))
+    .expect("user node");
+    let mut terminal = pressure_envelope(&session, 3);
+    terminal.run_id = Some(run.clone());
+    *terminal.payload =
+        serde_json::to_value(EventPayload::RunState(RunState::Done)).expect("terminal run");
+    let mut accepted = [
+        visible_user(&session, &run, "checkpoint-original-user", "original"),
+        node,
+        terminal,
+    ];
+    store.append(&mut accepted).await.expect("durable history");
+    let cache = PromptHistoryCache::default();
+    let original = cache
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("compile original prefix");
+    assert_eq!(original.messages, vec![Message::user_text("original")]);
+    let compiled = cache
+        .sessions
+        .lock()
+        .await
+        .remove(&session)
+        .expect("resident prefix");
+    let resident = CachedPromptSession {
+        head_seq: compiled.head_seq,
+        revision: compiled.revision,
+        mutation_generation: compiled.mutation_generation,
+        projections: compiled.projections,
+        append_prefixes: compiled.append_prefixes,
+        saved_boundaries: compiled.saved_boundaries,
+        checkpoint_base: Some(PromptCheckpointBase {
+            timeline: PromptTimelineKey {
+                branch_id: None,
+                agent_id: None,
+            },
+            prefix_node_ids: vec![node_id.clone()],
+            prefix_run_ids: vec![run.clone()],
+        }),
+        ..CachedPromptSession::default()
+    };
+    cache.install(session.clone(), resident).await;
+    let mut replacement_node = accepted[1].clone();
+    *replacement_node.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+        node: node_id.clone(),
+        parent: None,
+        kind: NodeKind::UserTurn {
+            text: "replacement".into(),
+            attachments: Vec::new(),
+        },
+    }))
+    .expect("replacement node");
+    // Keep the durable head, event IDs and sequences unchanged. The rewrite
+    // happens after suffix validation, inside the first full replay read.
+    *store
+        .replacements_on_full_read
+        .lock()
+        .expect("install replacement") = vec![
+        (
+            accepted[0].seq,
+            visible_user(&session, &run, "ignored-id", "replacement"),
+        ),
+        (accepted[1].seq, replacement_node),
+    ];
+    let head = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        cache.latest_tree_head(&store, &session, None, None),
+    )
+    .await
+    .expect("revision-checked rebuild completes")
+    .expect("rebuild current ancestry");
+    assert_eq!(head, Some(Some(node_id)));
+    let actual = cache
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("compile the rewritten journal");
+    let expected = PromptHistoryCompiler::compile(&store, &session, None, None, &run)
+        .await
+        .expect("fresh journal oracle");
+    assert_eq!(expected, vec![Message::user_text("replacement")]);
+    assert_eq!(
+        actual.messages, expected,
+        "do not resurrect the old compiled prefix"
+    );
+}
+
+#[tokio::test]
+async fn cached_tree_head_unusable_resident_returns_for_journal_fallback() {
+    let store = RevisionStore::default();
+    let session = SessionId::new("unusable-tree-head");
+    let cache = PromptHistoryCache::default();
+    cache
+        .install(session.clone(), CachedPromptSession::default())
+        .await;
+    let head = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        cache.latest_tree_head(&store, &session, None, None),
+    )
+    .await
+    .expect("unusable resident lookup completes")
+    .expect("journal fallback remains available");
+    assert_eq!(head, None);
 }
 
 /// MUTATION CHECK: bypassing the resident prompt projection here restores one

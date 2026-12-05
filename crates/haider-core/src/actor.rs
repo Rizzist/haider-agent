@@ -6277,7 +6277,8 @@ impl HarnessActor {
             let newest_volatile_history_start = messages.len();
             messages.extend(std::mem::take(&mut self.pending_nudges));
             let wake_remap = wake::normalize_tail(&mut messages);
-            let newest_volatile_history_start = wake_remap.boundary(newest_volatile_history_start);
+            let mut newest_volatile_history_start =
+                wake_remap.boundary(newest_volatile_history_start);
             stable_history_end = wake_remap.boundary(stable_history_end);
             current_turn_start = wake_remap.boundary(current_turn_start);
             latest_compaction_summary_end =
@@ -6285,6 +6286,7 @@ impl HarnessActor {
             logical_request_cacheable_history_end =
                 wake_remap.boundary(logical_request_cacheable_history_end);
             let switch_ordinal_before_context = provider_pair_switch_ordinal;
+            let message_count_before_context = messages.len();
             let request_projection_compacted = match haider_platform::phase_trace::measure_active(
                 haider_platform::phase_trace::Phase::ProviderViewCompile,
                 self.enforce_context_policy(
@@ -6323,6 +6325,13 @@ impl HarnessActor {
                         .await;
                 }
             };
+            if !request_projection_compacted {
+                remap_cache_boundaries_after_trim(
+                    message_count_before_context.saturating_sub(messages.len()),
+                    &mut newest_volatile_history_start,
+                    &mut logical_request_cacheable_history_end,
+                );
+            }
             if request_projection_compacted {
                 cache_rewarm_pending = Some(CacheRewarmReasonV1::PlannedCompaction);
             }
@@ -6392,7 +6401,7 @@ impl HarnessActor {
             if let Some(trace) = self.config.turn_trace.as_ref() {
                 trace.register_request(&request_correlation);
             }
-            let previous_stable_history_end = previous_provider_view
+            let mut previous_stable_history_end = previous_provider_view
                 .as_ref()
                 .and_then(|view| usize::try_from(view.stable_history_end).ok())
                 .or_else(|| {
@@ -6504,9 +6513,12 @@ impl HarnessActor {
                             .await;
                     }
                 };
-            let request_view_snapshot = combine_provider_view_epochs(
-                volatile_context_epoch.as_deref(),
-                request_image_projection_epoch.as_deref(),
+            let request_view_snapshot = with_structural_trim_view_epoch(
+                combine_provider_view_epochs(
+                    volatile_context_epoch.as_deref(),
+                    request_image_projection_epoch.as_deref(),
+                ),
+                &self.config.context_economy,
             );
             // Cache metadata must exist before provider preparation, so this
             // is the last provider-neutral request-send boundary available to
@@ -6534,6 +6546,28 @@ impl HarnessActor {
                 usage_account.as_ref(),
                 request_view_snapshot.as_deref(),
             );
+            // The snapshot is request-local: mark where it was spliced, and
+            // anchor on the part of the previous request this one resends.
+            // A new turn (or a refreshed snapshot) no longer carries the old
+            // snapshot, so the old entries past it can never be read again.
+            cache_metadata.request_local_start = volatile_user_tail
+                .is_some()
+                .then_some(snapshot_insert_at)
+                .filter(|start| *start < request_stable_history_end);
+            if let Some(view) = previous_provider_view.as_ref() {
+                let current_view_epoch = cache_metadata
+                    .request_view_epoch
+                    .as_deref()
+                    .unwrap_or(&cache_metadata.cache_epoch);
+                let reusable =
+                    haider_provider::reusable_previous_history_end(view, current_view_epoch);
+                if reusable != view.stable_history_end
+                    && let Ok(reusable) = usize::try_from(reusable)
+                {
+                    previous_stable_history_end = Some(wake_remap.boundary(reusable));
+                    cache_metadata.previous_stable_history_end = previous_stable_history_end;
+                }
+            }
             // Built-in adapters render directly from the daemon's Arc-backed
             // definitions. Standalone/injected providers retain the owned Vec
             // compatibility path below.
@@ -6690,6 +6724,10 @@ impl HarnessActor {
                 usage_account.as_ref(),
                 request_view_snapshot.as_deref(),
             );
+            cache_metadata.request_local_start = volatile_user_tail
+                .is_some()
+                .then_some(snapshot_insert_at)
+                .filter(|start| *start < request_stable_history_end);
             provider_request.cache_metadata = Some(cache_metadata.clone());
             if let Some(provider_view) = prepared
                 .as_ref()
@@ -10577,7 +10615,31 @@ impl HarnessActor {
             if let Some((tier, retained_pairs)) = structural_tier {
                 let estimated_tokens_before =
                     estimated_request_savings_tokens(&self.config, messages, volatile_user_tail);
-                let trimmed = trim_stale_tool_pairs(messages, *current_turn_start, retained_pairs);
+                let trim_allowance =
+                    if self.config.compaction_guard_v1 && *compaction_guard_consumed {
+                        window.checked_sub(self.config.reserved_output_tokens)
+                    } else {
+                        // The ordinary policy compacts at the soft line itself.
+                        context_soft_threshold_tokens(window, self.config.reserved_output_tokens)
+                            .map(|threshold| threshold.saturating_sub(1))
+                    };
+                let trimmed = trim_stale_tool_pairs_to_fit(
+                    messages,
+                    *current_turn_start,
+                    retained_pairs,
+                    structural_trim_batch(retained_pairs),
+                    |projection| {
+                        trim_allowance.is_none_or(|allowance| {
+                            estimated_request_shaped_context_footprint(
+                                &self.config,
+                                projection,
+                                volatile_user_tail,
+                            )
+                            .used_tokens
+                                <= allowance
+                        })
+                    },
+                );
                 if trimmed.removed_pairs > 0 {
                     *current_turn_start = current_turn_start
                         .saturating_sub(trimmed.removed_messages_before_protected_start);
@@ -16881,6 +16943,7 @@ fn prompt_cache_metadata(
         current_user_start,
         previous_stable_history_end,
         latest_compaction_summary_end,
+        request_local_start: None,
         prefix_digests,
         cache_epoch,
         request_view_epoch,
@@ -17088,13 +17151,68 @@ struct MessageBlockCoordinate {
     block: usize,
 }
 
+struct StaleToolPair {
+    call_id: String,
+    call: MessageBlockCoordinate,
+    result: MessageBlockCoordinate,
+    has_images: bool,
+}
+
 /// Drops complete, unambiguous stale tool-call/result pairs while retaining
 /// every other block byte-for-byte. Current-turn pairs and image-bearing
 /// results are protected regardless of the requested pair count.
+#[cfg(test)]
 fn trim_stale_tool_pairs(
     messages: &mut Vec<Message>,
     protected_start: usize,
     retained_pairs: usize,
+) -> StructuralTrimOutcome {
+    trim_stale_tool_pairs_in_batches(messages, protected_start, retained_pairs, 1)
+}
+
+/// Stale pairs that must accumulate beyond the retained count before a
+/// structural trim runs. A trim removes the OLDEST pairs, so it rewrites the
+/// provider prefix from near its start: trimming one pair per turn would
+/// re-write (and re-bill) almost the whole cached history every turn. With a
+/// batch and sufficient headroom, one trim leaves exactly `retained_pairs`
+/// and the prefix stays byte-stable until another batch has aged. Capacity
+/// pressure can admit a smaller trim before this preferred batch is ready.
+fn structural_trim_batch(retained_pairs: usize) -> usize {
+    (retained_pairs / 2).max(1)
+}
+
+/// A trim removes only messages before the accepted current user. Keep the
+/// immutable request end before any newly queued nudge, including on retries.
+fn remap_cache_boundaries_after_trim(
+    removed_messages: usize,
+    newest_volatile_history_start: &mut usize,
+    logical_request_cacheable_history_end: &mut usize,
+) {
+    *newest_volatile_history_start = newest_volatile_history_start.saturating_sub(removed_messages);
+    *logical_request_cacheable_history_end =
+        logical_request_cacheable_history_end.saturating_sub(removed_messages);
+}
+
+/// Test control for the cache-friendly batch path without capacity pressure.
+#[cfg(test)]
+fn trim_stale_tool_pairs_in_batches(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    retained_pairs: usize,
+    batch: usize,
+) -> StructuralTrimOutcome {
+    trim_stale_tool_pairs_to_fit(messages, protected_start, retained_pairs, batch, |_| true)
+}
+
+/// Prefer a full batch. When fewer excess pairs exist and compaction is
+/// imminent, select the smallest oldest-pair prefix that avoids it. Trial
+/// projections are local; only the selected trim changes durable history.
+fn trim_stale_tool_pairs_to_fit(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    retained_pairs: usize,
+    batch: usize,
+    fits: impl Fn(&[Message]) -> bool,
 ) -> StructuralTrimOutcome {
     let mut calls = HashMap::<&str, Vec<MessageBlockCoordinate>>::new();
     let mut results = HashMap::<&str, Vec<(MessageBlockCoordinate, bool)>>::new();
@@ -17132,38 +17250,50 @@ fn trim_stale_tool_pairs(
             else {
                 return None;
             };
-            (call.message < result.message).then_some((
-                call_id.to_owned(),
-                *call,
-                *result,
-                *has_images,
-            ))
+            (call.message < result.message).then_some(StaleToolPair {
+                call_id: call_id.to_owned(),
+                call: *call,
+                result: *result,
+                has_images: *has_images,
+            })
         })
         .collect::<Vec<_>>();
-    pairs.sort_unstable_by_key(|(_, call, _, _)| (call.message, call.block));
+    pairs.sort_unstable_by_key(|pair| (pair.call.message, pair.call.block));
     // Current-turn and image-bearing pairs are independently protected. They
     // do not consume the stale-pair retention quota.
-    let eligible_pairs = pairs
-        .iter()
-        .filter(|(_, call, result, has_images)| {
-            !has_images && call.message < protected_start && result.message < protected_start
-        })
-        .count();
-    let remove_count = eligible_pairs.saturating_sub(retained_pairs);
+    pairs.retain(|pair| {
+        !pair.has_images
+            && pair.call.message < protected_start
+            && pair.result.message < protected_start
+    });
+    let excess = pairs.len().saturating_sub(retained_pairs);
+    let remove_count = if excess >= batch.max(1) {
+        excess
+    } else if excess > 0 && !fits(messages) {
+        (1..=excess)
+            .find(|count| {
+                let mut projection = messages.clone();
+                remove_stale_tool_pairs(&mut projection, protected_start, &pairs[..*count]);
+                fits(&projection)
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    remove_stale_tool_pairs(messages, protected_start, &pairs[..remove_count])
+}
+
+fn remove_stale_tool_pairs(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    pairs: &[StaleToolPair],
+) -> StructuralTrimOutcome {
     let mut remove = HashSet::<MessageBlockCoordinate>::new();
-    let mut removed_pairs = 0_usize;
     let mut removed_tool_call_ids = Vec::new();
-    for (call_id, call, result, has_images) in pairs {
-        if has_images || call.message >= protected_start || result.message >= protected_start {
-            continue;
-        }
-        if removed_pairs >= remove_count {
-            break;
-        }
-        remove.insert(call);
-        remove.insert(result);
-        removed_tool_call_ids.push(call_id);
-        removed_pairs = removed_pairs.saturating_add(1);
+    for pair in pairs {
+        remove.insert(pair.call);
+        remove.insert(pair.result);
+        removed_tool_call_ids.push(pair.call_id.clone());
     }
     if remove.is_empty() {
         return StructuralTrimOutcome {
@@ -17198,7 +17328,7 @@ fn trim_stale_tool_pairs(
     removed_tool_call_ids.dedup();
     StructuralTrimOutcome {
         removed_messages_before_protected_start,
-        removed_pairs,
+        removed_pairs: pairs.len(),
         removed_tool_call_ids,
     }
 }
@@ -18183,6 +18313,36 @@ fn combine_provider_view_epochs(volatile: Option<&str>, images: Option<&str>) ->
         (None, Some(images)) => Some(images.to_owned()),
         (Some(volatile), Some(images)) => Some(digest_json(&(volatile, images))),
     }
+}
+
+/// The last structural selection survives restart. Output savings preserve
+/// that conversation event, so ordinary tool output cannot rotate this epoch.
+/// Summary compaction already declares its own epoch in cache metadata.
+fn with_structural_trim_view_epoch(
+    epoch: Option<String>,
+    economy: &ContextEconomy,
+) -> Option<String> {
+    let Some(event) = economy.last_event.as_ref() else {
+        return epoch;
+    };
+    let Some((tier, removed)) = event.conversation() else {
+        return epoch;
+    };
+    if removed.is_empty()
+        || !matches!(
+            tier,
+            ContextCompactionTier::StructuralTrim24 | ContextCompactionTier::StructuralTrim12
+        )
+    {
+        return epoch;
+    }
+    Some(digest_json(&(
+        epoch,
+        "structural_trim",
+        event.session_operation_count,
+        tier,
+        removed,
+    )))
 }
 
 /// E2 normalization point: every tool result passes through the actor before

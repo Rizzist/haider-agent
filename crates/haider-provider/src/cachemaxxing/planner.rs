@@ -212,6 +212,71 @@ pub fn plan_inline_breakpoints(
     has_tools: bool,
     stable_prefix_tokens: u64,
 ) -> InlineBreakpointPlan {
+    plan_inline_breakpoints_with_request_local(
+        provider,
+        model,
+        messages,
+        stable_history_end,
+        previous_history_end,
+        latest_compaction_summary_end,
+        None,
+        has_system,
+        has_tools,
+        stable_prefix_tokens,
+    )
+}
+
+/// The one Anthropic placement entry used by request preparation, the wire
+/// overlay and the provider-view ledger, so all three emit identical markers.
+#[must_use]
+pub(crate) fn plan_anthropic_request_breakpoints(
+    request: &crate::TurnRequest,
+    metadata: &crate::PromptCacheMetadata,
+    has_tools: bool,
+) -> InlineBreakpointPlan {
+    plan_inline_breakpoints_with_request_local(
+        &metadata.provider,
+        &request.model,
+        &request.messages,
+        metadata.cacheable_history_end(),
+        metadata.previous_stable_history_end,
+        metadata.latest_compaction_summary_end,
+        metadata.request_local_start,
+        request
+            .system_prompt
+            .as_ref()
+            .is_some_and(|text| !text.is_empty()),
+        has_tools,
+        metadata.stable_prefix_tokens,
+    )
+}
+
+/// [`plan_inline_breakpoints`] plus the durable end before a request-local
+/// splice (the volatile context snapshot placed before the current user).
+///
+/// Anthropic writes cache entries only at marked positions, and a later turn
+/// no longer sends this turn's snapshot, so every entry that ends after the
+/// splice is unreachable from the next turn. Marking the last durable
+/// boundary before the splice leaves the next turn an exact entry to read,
+/// however long this turn's tool loop grows (the 20-block lookback alone
+/// cannot reach back across a long turn). When the three history anchors
+/// (newest, previous, pre-splice) need every remaining slot, the final-tool
+/// marker yields: tools precede the system prompt, so the system marker's
+/// entry already covers the tool schemas.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plan_inline_breakpoints_with_request_local(
+    provider: &str,
+    model: &str,
+    messages: &[Message],
+    stable_history_end: usize,
+    previous_history_end: Option<usize>,
+    latest_compaction_summary_end: Option<usize>,
+    request_local_start: Option<usize>,
+    has_system: bool,
+    has_tools: bool,
+    stable_prefix_tokens: u64,
+) -> InlineBreakpointPlan {
     let capabilities = cache_placement_capabilities(provider, model);
     let stable_history_end = stable_history_end.min(messages.len());
     if !matches!(
@@ -228,47 +293,61 @@ pub fn plan_inline_breakpoints(
         };
     }
 
+    let anthropic = capabilities.marker_mode == CacheMarkerMode::AnthropicExplicit;
     let mut budget = usize::from(capabilities.marker_budget);
-    let mark_system =
-        capabilities.marker_mode == CacheMarkerMode::AnthropicExplicit && has_system && budget > 0;
+    let mark_system = anthropic && has_system && budget > 0;
     budget = budget.saturating_sub(usize::from(mark_system));
-    let mark_final_tool =
-        capabilities.marker_mode == CacheMarkerMode::AnthropicExplicit && has_tools && budget > 0;
-    budget = budget.saturating_sub(usize::from(mark_final_tool));
 
-    let newest = atomic_boundary_at_or_before(messages, stable_history_end);
+    let newest =
+        atomic_boundary_at_or_before(messages, stable_history_end, capabilities.marker_mode);
     let preferred_oldest = previous_history_end
         .filter(|boundary| *boundary <= stable_history_end)
         .or(latest_compaction_summary_end.filter(|boundary| *boundary <= stable_history_end))
         .or_else(|| (stable_history_end > 0).then_some(1));
-    let oldest = preferred_oldest
-        .and_then(|boundary| atomic_boundary_at_or_after(messages, boundary, stable_history_end));
-    let mut history_ends = Vec::new();
-    if budget > 1
-        && let Some(oldest) = oldest
-        && Some(oldest) != newest
+    let oldest = preferred_oldest.and_then(|boundary| {
+        atomic_boundary_at_or_after(
+            messages,
+            boundary,
+            stable_history_end,
+            capabilities.marker_mode,
+        )
+    });
+    // Only Anthropic receives the pre-splice anchor; other dialects keep
+    // their verified two-block layout.
+    let durable_before_splice = request_local_start
+        .filter(|start| anthropic && *start > 0 && *start < stable_history_end)
+        .and_then(|start| atomic_boundary_at_or_before(messages, start, capabilities.marker_mode));
+    // Priority when slots are short: newest, then the previous request's
+    // exact boundary, then the pre-splice anchor.
+    let mut anchors = Vec::with_capacity(3);
+    for anchor in [newest, oldest, durable_before_splice]
+        .into_iter()
+        .flatten()
     {
-        history_ends.push(oldest);
+        if !anchors.contains(&anchor) {
+            anchors.push(anchor);
+        }
     }
-    if budget > 0
-        && let Some(newest) = newest
-    {
-        history_ends.push(newest);
-    }
-    history_ends.sort_unstable();
-    history_ends.dedup();
-    history_ends.truncate(budget);
+    let mark_final_tool =
+        anthropic && has_tools && budget > 0 && (anchors.len() < 3 || budget > anchors.len());
+    budget = budget.saturating_sub(usize::from(mark_final_tool));
+    anchors.truncate(budget);
+    anchors.sort_unstable();
     InlineBreakpointPlan {
         mark_system,
         mark_final_tool,
-        history_ends,
+        history_ends: anchors,
     }
 }
 
-fn atomic_boundary_at_or_before(messages: &[Message], boundary: usize) -> Option<usize> {
+fn atomic_boundary_at_or_before(
+    messages: &[Message],
+    boundary: usize,
+    mode: CacheMarkerMode,
+) -> Option<usize> {
     let mut candidate = boundary.min(messages.len());
     while candidate > 0 {
-        if !splits_tool_pair(messages, candidate) && annotatable(messages, candidate) {
+        if !splits_tool_pair(messages, candidate) && annotatable(messages, candidate, mode) {
             return Some(candidate);
         }
         candidate = candidate.saturating_sub(1);
@@ -280,11 +359,12 @@ fn atomic_boundary_at_or_after(
     messages: &[Message],
     boundary: usize,
     ceiling: usize,
+    mode: CacheMarkerMode,
 ) -> Option<usize> {
     let mut candidate = boundary.max(1);
     let ceiling = ceiling.min(messages.len());
     while candidate <= ceiling {
-        if !splits_tool_pair(messages, candidate) && annotatable(messages, candidate) {
+        if !splits_tool_pair(messages, candidate) && annotatable(messages, candidate, mode) {
             return Some(candidate);
         }
         candidate = candidate.saturating_add(1);
@@ -292,11 +372,28 @@ fn atomic_boundary_at_or_after(
     None
 }
 
-fn annotatable(messages: &[Message], boundary: usize) -> bool {
+/// One eligibility rule for the planner, wire overlay and emission ledger.
+/// Empty text cannot receive Anthropic cache controls. Provider-owned blocks
+/// remain untouched even when their apparent text is nonempty.
+pub(crate) fn anthropic_cache_endpoint_eligible(block: &Block) -> bool {
+    match block {
+        Block::ProviderOpaque { .. } => false,
+        Block::Text { text } => !text.is_empty(),
+        _ => true,
+    }
+}
+
+fn annotatable(messages: &[Message], boundary: usize, mode: CacheMarkerMode) -> bool {
     messages
         .get(boundary.saturating_sub(1))
         .and_then(|message| message.blocks.last())
-        .is_some_and(|block| !matches!(block, Block::ProviderOpaque { .. }))
+        .is_some_and(|block| {
+            if mode == CacheMarkerMode::AnthropicExplicit {
+                anthropic_cache_endpoint_eligible(block)
+            } else {
+                !matches!(block, Block::ProviderOpaque { .. })
+            }
+        })
 }
 
 fn splits_tool_pair(messages: &[Message], boundary: usize) -> bool {
@@ -373,6 +470,135 @@ mod tests {
         assert!(plan.mark_final_tool);
         assert_eq!(plan.history_ends, vec![1, 3]);
         assert_eq!(plan.ledger_boundaries().len(), 4);
+    }
+
+    fn snapshot_messages() -> Vec<Message> {
+        vec![
+            Message::user_text("first task"),
+            Message::assistant(vec![Block::Text {
+                text: "answer".into(),
+            }]),
+            Message::user_text("request-local snapshot"),
+            Message::user_text("live"),
+        ]
+    }
+
+    /// MUTATION CHECK: dropping the pre-splice anchor removes boundary 2;
+    /// keeping the tool marker regardless truncates an anchor away.
+    #[test]
+    fn anthropic_marks_the_durable_end_before_a_request_local_snapshot() {
+        let messages = snapshot_messages();
+        let plan = plan_inline_breakpoints_with_request_local(
+            ANTHROPIC_PROVIDER_NAME,
+            "claude-opus-5",
+            &messages,
+            3,
+            Some(1),
+            None,
+            Some(2),
+            true,
+            true,
+            8_192,
+        );
+        assert!(plan.mark_system);
+        assert!(
+            !plan.mark_final_tool,
+            "the system entry already covers the tool schemas"
+        );
+        assert_eq!(plan.history_ends, vec![1, 2, 3]);
+        assert_eq!(plan.ledger_boundaries().len(), 4);
+
+        let no_system = plan_inline_breakpoints_with_request_local(
+            ANTHROPIC_PROVIDER_NAME,
+            "claude-opus-5",
+            &messages,
+            3,
+            Some(1),
+            None,
+            Some(2),
+            false,
+            true,
+            8_192,
+        );
+        assert!(no_system.mark_final_tool);
+        assert_eq!(no_system.history_ends, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn request_local_anchor_is_inert_without_a_distinct_durable_boundary() {
+        let messages = snapshot_messages();
+        let expected = plan_inline_breakpoints(
+            ANTHROPIC_PROVIDER_NAME,
+            "claude-opus-5",
+            &messages,
+            3,
+            Some(1),
+            None,
+            true,
+            true,
+            8_192,
+        );
+        assert!(expected.mark_final_tool);
+        assert_eq!(expected.history_ends, vec![1, 3]);
+        // Absent, at/after the cacheable end, at zero, or equal to the
+        // previous anchor: the historical four-slot plan is unchanged.
+        for (start, previous, ends) in [
+            (None, Some(1), vec![1, 3]),
+            (Some(3), Some(1), vec![1, 3]),
+            (Some(4), Some(1), vec![1, 3]),
+            (Some(0), Some(1), vec![1, 3]),
+            (Some(2), Some(2), vec![2, 3]),
+        ] {
+            let plan = plan_inline_breakpoints_with_request_local(
+                ANTHROPIC_PROVIDER_NAME,
+                "claude-opus-5",
+                &messages,
+                3,
+                previous,
+                None,
+                start,
+                true,
+                true,
+                8_192,
+            );
+            assert!(plan.mark_final_tool, "{start:?}");
+            assert_eq!(plan.history_ends, ends, "{start:?}");
+        }
+        // Other dialects keep their verified two-block layout.
+        let openai = plan_inline_breakpoints_with_request_local(
+            OPENAI_PROVIDER_NAME,
+            "gpt-5.6",
+            &messages,
+            3,
+            Some(1),
+            None,
+            Some(2),
+            true,
+            false,
+            8_192,
+        );
+        assert_eq!(openai.history_ends, vec![1, 3]);
+    }
+
+    #[test]
+    fn empty_text_is_never_a_cache_endpoint() {
+        let messages = vec![
+            Message::user_text("stable"),
+            Message::assistant(vec![Block::Text { text: "".into() }]),
+            Message::user_text("live"),
+        ];
+        let plan = plan_inline_breakpoints(
+            ANTHROPIC_PROVIDER_NAME,
+            "claude-opus-5",
+            &messages,
+            2,
+            None,
+            None,
+            true,
+            true,
+            8_192,
+        );
+        assert_eq!(plan.history_ends, vec![1]);
     }
 
     #[test]

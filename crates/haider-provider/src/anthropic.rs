@@ -1751,7 +1751,12 @@ fn anthropic_cache_controls_would_emit(
     payload: &serde_json::Value,
     plan: &crate::InlineBreakpointPlan,
 ) -> bool {
-    if plan.mark_system && request.system_prompt.is_some() {
+    if plan.mark_system
+        && request
+            .system_prompt
+            .as_ref()
+            .is_some_and(|text| !text.is_empty())
+    {
         return true;
     }
     if plan.mark_final_tool
@@ -1776,12 +1781,7 @@ fn anthropic_cache_controls_would_emit(
             && request.messages[*boundary - 1]
                 .blocks
                 .last()
-                .is_some_and(|block| {
-                    !matches!(
-                        block,
-                        haider_protocol::provider::Block::ProviderOpaque { .. }
-                    )
-                })
+                .is_some_and(crate::cachemaxxing::anthropic_cache_endpoint_eligible)
             && messages[*boundary - 1]
                 .get("content")
                 .and_then(serde_json::Value::as_array)
@@ -1804,16 +1804,10 @@ fn apply_anthropic_cache_controls(
     let Some(metadata) = request.cache_metadata.as_ref() else {
         return false;
     };
-    let plan = crate::plan_inline_breakpoints(
-        &metadata.provider,
-        &request.model,
-        &request.messages,
-        metadata.cacheable_history_end(),
-        metadata.previous_stable_history_end,
-        metadata.latest_compaction_summary_end,
-        request.system_prompt.is_some(),
+    let plan = crate::cachemaxxing::plan_anthropic_request_breakpoints(
+        request,
+        metadata,
         has_tools || web_tools,
-        metadata.stable_prefix_tokens,
     );
     let Some(object) = payload.as_object_mut() else {
         return false;
@@ -1868,12 +1862,7 @@ fn apply_anthropic_cache_controls(
             if request.messages[boundary - 1]
                 .blocks
                 .last()
-                .is_none_or(|block| {
-                    matches!(
-                        block,
-                        haider_protocol::provider::Block::ProviderOpaque { .. }
-                    )
-                })
+                .is_none_or(|block| !crate::cachemaxxing::anthropic_cache_endpoint_eligible(block))
             {
                 continue;
             }
@@ -1946,33 +1935,16 @@ impl AnthropicProvider {
         let mut full_payload =
             crate::AttachmentMovePayload::new(rendered_payload, attachment_moves);
         let metadata = request.cache_metadata.as_ref()?;
-        let ledger_plan = crate::plan_inline_breakpoints(
-            &metadata.provider,
-            &request.model,
-            &request.messages,
-            metadata.cacheable_history_end(),
-            metadata.previous_stable_history_end,
-            metadata.latest_compaction_summary_end,
-            request.system_prompt.is_some(),
-            !tools.is_empty(),
-            metadata.stable_prefix_tokens,
-        );
-        let wire_plan = crate::plan_inline_breakpoints(
-            &metadata.provider,
-            &request.model,
-            &request.messages,
-            metadata.cacheable_history_end(),
-            metadata.previous_stable_history_end,
-            metadata.latest_compaction_summary_end,
-            request.system_prompt.is_some(),
+        let plan = crate::cachemaxxing::plan_anthropic_request_breakpoints(
+            request,
+            metadata,
             !tools.is_empty() || self.web_tools,
-            metadata.stable_prefix_tokens,
         );
         let cache_ttl = self.request_cache_ttl(request);
         let will_emit = cache_ttl.is_some()
-            && anthropic_cache_controls_would_emit(request, &full_payload, &wire_plan);
+            && anthropic_cache_controls_would_emit(request, &full_payload, &plan);
         let boundaries = if will_emit {
-            ledger_plan.ledger_boundaries()
+            plan.ledger_boundaries()
         } else {
             Vec::new()
         };
@@ -2908,3 +2880,7 @@ mod cache_reuse_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "anthropic_cache_efficiency_tests.rs"]
+mod cache_efficiency_tests;

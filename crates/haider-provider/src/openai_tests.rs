@@ -2463,6 +2463,7 @@ fn cm2_cache_metadata(provider: &str, stable_history_end: usize) -> PromptCacheM
         },
         cache_epoch: "epoch-a".into(),
         request_view_epoch: None,
+        request_local_start: None,
         header_epoch: "provider-header-a".into(),
         compaction_epoch: "compaction-a".into(),
         provider: provider.into(),

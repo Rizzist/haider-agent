@@ -1270,6 +1270,7 @@ impl DaemonContextCompactor {
             prefix_digests,
             cache_epoch,
             request_view_epoch: None,
+            request_local_start: None,
             header_epoch: String::new(),
             compaction_epoch,
             provider: self.usage_scope.provider.clone(),
@@ -1820,7 +1821,7 @@ impl ContextCompactor for DaemonContextCompactor {
             self.agent_id.as_ref(),
         )
         .await?;
-        let previous_stable_history_end = previous_provider_view
+        let mut previous_stable_history_end = previous_provider_view
             .as_ref()
             .and_then(|view| usize::try_from(view.stable_history_end).ok())
             .or_else(|| {
@@ -1860,6 +1861,20 @@ impl ContextCompactor for DaemonContextCompactor {
             prefix_digests.clone(),
             latest_compaction_summary_end,
         );
+        // The replay resends durable history without the main lane's
+        // request-local snapshot: anchor on the newest entry the previous
+        // request wrote before that snapshot, not on its full extent.
+        if let Some(view) = previous_provider_view.as_ref() {
+            let reusable =
+                haider_provider::reusable_previous_history_end(view, &cache_metadata.cache_epoch);
+            if reusable != view.stable_history_end
+                && let Ok(reusable) = usize::try_from(reusable)
+            {
+                previous_stable_history_end =
+                    Some(reusable).filter(|end| *end <= covered_history_end);
+                cache_metadata.previous_stable_history_end = previous_stable_history_end;
+            }
+        }
         let mut request = TurnRequest {
             messages: replay_messages,
             model: self.model.clone(),

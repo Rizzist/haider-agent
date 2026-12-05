@@ -125,6 +125,36 @@ pub fn validate_provider_view_prefix(
     Ok(ProviderViewContinuity::AppendOnly)
 }
 
+/// Exclusive end of the previous request's history that a new request can
+/// still read from the provider cache.
+///
+/// `current_view_epoch` is the new request's provider-view epoch
+/// (`request_view_epoch`, else `cache_epoch`). An unchanged epoch means the
+/// previous stable prefix is resent byte-for-byte, so its whole extent stays
+/// reusable. A changed epoch means the previous request carried request-local
+/// content (a volatile snapshot spliced before the current user) or a new
+/// domain: only an entry the previous request actually wrote before its live
+/// region can match, so the anchor is its newest history marker below
+/// `current_user_start`. Without such a marker the old extent is returned
+/// unchanged.
+#[must_use]
+pub fn reusable_previous_history_end(
+    previous: &ProviderViewLedgerV1,
+    current_view_epoch: &str,
+) -> u64 {
+    if previous.cache_epoch == current_view_epoch {
+        return previous.stable_history_end;
+    }
+    previous
+        .boundaries
+        .iter()
+        .filter(|boundary| boundary.section == "history")
+        .filter_map(|boundary| boundary.message_end)
+        .filter(|end| *end < previous.current_user_start && *end <= previous.stable_history_end)
+        .max()
+        .unwrap_or(previous.stable_history_end)
+}
+
 // These arguments map ten independent adapter wire facts directly at each call site.
 #[cfg(test)]
 #[allow(clippy::expect_used)]
@@ -337,6 +367,7 @@ mod tests {
                 },
                 cache_epoch: "epoch".into(),
                 request_view_epoch: None,
+                request_local_start: None,
                 header_epoch: String::new(),
                 compaction_epoch: "root".into(),
                 provider: "openai".into(),
@@ -350,6 +381,74 @@ mod tests {
             }),
             tool_result_image_projection: Default::default(),
         }
+    }
+
+    fn history_boundary(end: u64) -> ProviderViewBoundaryV1 {
+        ProviderViewBoundaryV1 {
+            section: "history".into(),
+            message_end: Some(end),
+        }
+    }
+
+    /// MUTATION CHECK: returning `stable_history_end` for a changed view
+    /// epoch makes the second assertion fail; dropping the
+    /// `current_user_start` cut makes it return 2.
+    #[test]
+    fn reusable_previous_history_end_stops_before_a_request_local_snapshot() {
+        let previous_request = request(
+            vec![
+                Message::user_text("old"),
+                Message::user_text("snapshot"),
+                Message::user_text("live"),
+            ],
+            None,
+        );
+        let payload = serde_json::json!({
+            "instructions": "system",
+            "tools": [],
+            "input": [
+                {"role": "user", "content": "old"},
+                {"role": "user", "content": "snapshot"},
+                {"role": "user", "content": "live"},
+            ],
+        });
+        let mut ledger = crate::cachemaxxing::prepared_array_provider_view(
+            &previous_request,
+            &payload,
+            "openai_responses",
+            "instructions",
+            "tools",
+            "input",
+            0,
+            2,
+            None,
+            vec![history_boundary(1), history_boundary(2)],
+        )
+        .expect("previous view")
+        .ledger()
+        .clone();
+        // As recorded by a request whose snapshot sat at index 1.
+        ledger.stable_history_end = 2;
+        ledger.current_user_start = 2;
+        ledger.cache_epoch = "view-with-snapshot".into();
+        assert_eq!(
+            reusable_previous_history_end(&ledger, "view-with-snapshot"),
+            2,
+            "the same view resends its whole stable prefix"
+        );
+        assert_eq!(
+            reusable_previous_history_end(&ledger, "next-turn-view"),
+            1,
+            "a new view can read only the durable marker before the snapshot"
+        );
+        ledger
+            .boundaries
+            .retain(|boundary| boundary.message_end != Some(1));
+        assert_eq!(
+            reusable_previous_history_end(&ledger, "next-turn-view"),
+            2,
+            "without a durable marker the recorded extent is kept"
+        );
     }
 
     #[test]
