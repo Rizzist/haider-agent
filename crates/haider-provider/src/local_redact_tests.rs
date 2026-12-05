@@ -1082,3 +1082,34 @@ fn labelled_credentials_cover_labels_separators_case_and_phrasing() {
         assert_eq!(local_raw_detail(keep), keep);
     }
 }
+
+#[test]
+fn labelled_basic_values_recognize_complete_introducers() {
+    // Both callers of the labelled-value policy must recognize a scheme even
+    // when an assignment separator directly touches it. Exercise this pass
+    // independently so an earlier scheme pass cannot hide a local regression.
+    for field in ["Authorization", "auth_token"] {
+        for separator in [":", "="] {
+            for gap in ["", " ", "\t"] {
+                for scheme in ["Basic", "basic", "BASIC"] {
+                    for whitespace in [" ", "  ", "\t", "\n", "\u{a0}", "\u{2003}", "\u{2028}"] {
+                        for quote in ["", "\"", "'"] {
+                            let prefix =
+                                format!("Denied {field}{separator}{gap}{scheme}{whitespace}");
+                            // Synthetic lowercase base64 for j:1j:1 has no
+                            // ordinary mixed-case or numeric shape evidence.
+                            let input = format!("{prefix}{quote}ajoxajox{quote}; retry.");
+                            assert_eq!(
+                                redact_labeled_tokens(&input),
+                                format!("{prefix}{quote}[REDACTED:high_entropy]{quote}; retry."),
+                                "{input}"
+                            );
+                            let prose = format!("{prefix}{quote}software{quote}; retry.");
+                            assert_eq!(redact_labeled_tokens(&prose), prose);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
