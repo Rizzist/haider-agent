@@ -10,8 +10,10 @@
 //! Production Clippy forbids protect the other crates. Identifier-pasting
 //! dependencies require a separate review.
 //! The source set is git-tracked workspace files, excluding target and .git.
-//! Source-input tripwires cover only the three defining crates, account_changes
-//! tree and daemon root items. Other trees inherit forbid through includes,
+//! Source-input tripwires walk every root exempt from compiler forbid: the three
+//! defining libraries, daemon library and synthetic account fixture example.
+//! Descendants without their own forbid receive the same checks. Other trees
+//! inherit forbid through includes,
 //! macros, paths and function-local modules; an allowance fails Clippy E0453.
 //! Unprotected crate roots allow only modules, imports and cfg compile_error
 //! literals. Daemon modules except account_changes carry the forbid marker.
@@ -1078,6 +1080,23 @@ fn workspace_packages() -> Vec<serde_json::Value> {
         .collect()
 }
 
+// Exempt exact reviewed roots, never whole Cargo packages. Every exemption is
+// also a source-walk root, including the fixture's reviewed main allowance.
+const EXEMPT_ROOTS: &[&str] = &[
+    "crates/haider-accounts/src/lib.rs",
+    "crates/haider-core/src/lib.rs",
+    "crates/haider-store/src/lib.rs",
+    "crates/haider-daemon/src/lib.rs",
+    "crates/haider-daemon/examples/limit_wait_accounts.rs",
+];
+
+fn exempt_roots(directory: &Path) -> BTreeSet<PathBuf> {
+    EXEMPT_ROOTS
+        .iter()
+        .map(|path| directory.join(path))
+        .collect()
+}
+
 const FORBID_MARKER: &str = "cfg_attr (not (test) , forbid (clippy :: disallowed_methods))";
 
 fn has_forbid(attrs: &[Attribute]) -> bool {
@@ -1114,16 +1133,7 @@ fn root_item_errors(ast: &syn::File, daemon: bool) -> Vec<String> {
 
 #[test]
 fn compiler_forbids_cover_workspace_roots_and_daemon_modules() {
-    // Exempt exact reviewed roots, never their whole Cargo packages: another
-    // binary or example in a defining package still needs compiler protection.
-    let reviewed_roots = [
-        "crates/haider-accounts/src/lib.rs",
-        "crates/haider-core/src/lib.rs",
-        "crates/haider-store/src/lib.rs",
-        "crates/haider-daemon/src/lib.rs",
-        "crates/haider-daemon/examples/limit_wait_accounts.rs",
-    ]
-    .map(|path| root().join(path));
+    let reviewed_roots = exempt_roots(&root());
     let mut targets = BTreeSet::new();
     for package in workspace_packages() {
         for target in package["targets"].as_array().expect("targets") {
@@ -1812,31 +1822,43 @@ fn inspect_input_at<'a>(
     review
 }
 
-#[test]
-fn module_and_include_inputs_stay_in_the_tracked_source_set() {
-    let set = source_set();
-    let mut pending: Vec<_> = ["accounts", "core", "store", "daemon"]
-        .map(|name| {
-            SourceInput::explicit(
-                set.root.join(format!("crates/haider-{name}/src/lib.rs")),
-                InputContext::Items,
-            )
-        })
-        .into();
-    let mut seen = BTreeSet::new();
-    let mut errors = Vec::new();
-    let mut reviewed = BTreeSet::new();
-    let (mut paths, mut includes) = (0, 0);
+struct SourceWalk {
+    roots: BTreeSet<PathBuf>,
+    seen: BTreeSet<SourceInput>,
+    errors: Vec<String>,
+    paths: usize,
+    includes: usize,
+}
+
+impl SourceWalk {
+    fn walked_roots(&self) -> BTreeSet<PathBuf> {
+        let visited = self.seen.iter().map(|input| input.file.clone()).collect();
+        self.roots.intersection(&visited).cloned().collect()
+    }
+}
+
+fn walk_exempt_sources(set: &SourceSet) -> SourceWalk {
+    let mut pending: Vec<_> = exempt_roots(&set.root)
+        .into_iter()
+        .map(|file| SourceInput::explicit(file, InputContext::Items))
+        .collect();
+    let mut walk = SourceWalk {
+        roots: pending.iter().map(|input| input.file.clone()).collect(),
+        seen: BTreeSet::new(),
+        errors: Vec::new(),
+        paths: 0,
+        includes: 0,
+    };
     while let Some(input) = pending.pop() {
-        if !seen.insert(input.clone()) {
+        if !walk.seen.insert(input.clone()) {
             continue;
         }
         let file = input.file;
         let source = fs::read_to_string(&file).expect("tracked Rust input");
         let review = inspect_context_at(set, &file, &source, input.context, input.module_directory);
-        paths += review.paths;
-        includes += review.includes;
-        errors.extend(
+        walk.paths += review.paths;
+        walk.includes += review.includes;
+        walk.errors.extend(
             review
                 .errors
                 .iter()
@@ -1844,6 +1866,20 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
         );
         pending.extend(review.inputs);
     }
+    walk
+}
+
+#[test]
+fn module_and_include_inputs_stay_in_the_tracked_source_set() {
+    let set = source_set();
+    let walk = walk_exempt_sources(set);
+    assert_eq!(
+        walk.walked_roots(),
+        exempt_roots(&set.root),
+        "walked roots must equal exempt roots"
+    );
+    let mut errors = walk.errors;
+    let mut reviewed = BTreeSet::new();
     // Preserve the seven exact definition reviews even in compiler-protected
     // crates. New definitions there inherit forbid and need no source tripwire.
     let reviewed_files: BTreeSet<_> = include_str!("fixtures/account_mutation_macro_reviews.txt")
@@ -1887,8 +1923,11 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
     );
     assert!(errors.is_empty(), "unreviewed source inputs: {errors:?}");
     println!(
-        "SOURCE-SET files={} modules={paths} includes={includes} wrong=0",
-        seen.len()
+        "SOURCE-SET roots={} files={} modules={} includes={} wrong=0",
+        EXEMPT_ROOTS.len(),
+        walk.seen.len(),
+        walk.paths,
+        walk.includes
     );
 }
 
@@ -1908,6 +1947,187 @@ impl Drop for TestSources {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn every_exempt_root_and_descendant_receives_source_tripwires() {
+    let fixture = TestSources::new("exempt-root-inputs");
+    let directory = fixture.0.canonicalize().expect("fixture root");
+    let write = |file: &Path, source: &str| {
+        fs::create_dir_all(file.parent().expect("fixture parent")).expect("fixture directory");
+        fs::write(file, source).expect("fixture source");
+    };
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&directory)
+            .status()
+            .expect("fixture git")
+            .success()
+    );
+    for file in exempt_roots(&directory) {
+        write(&file, "");
+        let parent = file.parent().expect("root parent");
+        for (name, source) in [
+            ("r32_parent.rs", ""),
+            ("r32_items.inc", ""),
+            ("r32_nested.inc", "include!(\"r32_items.inc\");"),
+            ("r32_expr.inc", "32"),
+            ("r32_data.txt", "fixture data"),
+        ] {
+            write(&parent.join(name), source);
+        }
+    }
+    assert!(
+        std::process::Command::new("git")
+            .args(["add", "."])
+            .current_dir(&directory)
+            .status()
+            .expect("track fixtures")
+            .success()
+    );
+    // All omitted inputs exist; rejection must use the tracked source set.
+    for file in exempt_roots(&directory) {
+        let parent = file.parent().expect("root parent");
+        for name in [
+            "omitted.rs",
+            "omitted/mod.rs",
+            "r32_parent/omitted.rs",
+            "omitted.inc",
+            "omitted.txt",
+        ] {
+            write(&parent.join(name), "pub fn omitted() {}");
+        }
+    }
+    for name in ["target/omitted.inc", ".git/omitted.inc"] {
+        write(&directory.join(name), "pub fn omitted() {}");
+    }
+    let outside = TestSources::new("outside-exempt-root");
+    write(&outside.0.join("omitted.inc"), "pub fn omitted() {}");
+    let set = SourceSet::tracked(&directory);
+    let check = || {
+        let walk = walk_exempt_sources(&set);
+        assert_eq!(
+            walk.walked_roots(),
+            exempt_roots(&directory),
+            "walked roots must equal exempt roots"
+        );
+        walk
+    };
+    let (mut rejected, mut controls) = (0, 0);
+    for file in exempt_roots(&directory) {
+        let parent = file.parent().expect("root parent");
+        let outside_path = format!(
+            "../../../../{}/omitted.inc",
+            outside
+                .0
+                .file_name()
+                .expect("outside name")
+                .to_string_lossy()
+        );
+        let cases = [
+            "mod omitted;".to_owned(),
+            "mod r#omitted;".into(),
+            "mod omitted { mod child; }".into(),
+            "#[path = \"../../../target/omitted.inc\"] mod hidden;".into(),
+            "#[path = \"../../../.git/omitted.inc\"] mod hidden;".into(),
+            format!("#[path = {outside_path:?}] mod hidden;"),
+            format!("#[path = {:?}] mod hidden;", parent.join("omitted.rs")),
+            "#[path = \"../../../crates/../target/omitted.inc\"] mod hidden;".into(),
+            "mod hidden { include!(\"../../../target/omitted.inc\"); }".into(),
+            "include!(\"omitted.inc\");".into(),
+            "include!(\"omitted.txt\");".into(),
+            "include!(\"omitted.rs\");".into(),
+            "std::include!(\"omitted.inc\");".into(),
+            "r#include!(\"omitted.inc\");".into(),
+            "const VALUE: usize = include!(\"omitted.inc\");".into(),
+            "fn f() { include!(\"omitted.inc\"); }".into(),
+            "include_str!(\"omitted.txt\");".into(),
+            "include_bytes!(\"omitted.txt\");".into(),
+            "include!(concat!(\"omitted\", \".inc\"));".into(),
+            "#[cfg_attr(unix, path = \"r32_parent.rs\")] mod hidden;".into(),
+            "fn f() { mod omitted; }".into(),
+            "fn f() { #[path = \"omitted.rs\"] mod hidden; }".into(),
+            "forward! { mod hidden {} }".into(),
+            "forward! { #[path = \"r32_parent.rs\"] mod hidden; }".into(),
+            "macro_rules! m { () => { mod hidden {} }; } m!();".into(),
+            "macro_rules! m { ($a:meta) => { #[$a] mod hidden; }; }".into(),
+            "macro_rules! m { ($i:item) => { $i }; }".into(),
+        ];
+        // Use the real root selection and queue at every depth, not just the
+        // single-file inspector: an omitted root or skipped child must fail.
+        for (route, destination) in [
+            ("", file.clone()),
+            ("mod r32_parent;", parent.join("r32_parent.rs")),
+            (
+                "#[path = \"r32_parent.rs\"] mod alias;",
+                parent.join("r32_parent.rs"),
+            ),
+            (
+                "mod inline { include!(\"r32_parent.rs\"); }",
+                parent.join("r32_parent.rs"),
+            ),
+            (
+                "include!(\"r32_nested.inc\");",
+                parent.join("r32_items.inc"),
+            ),
+        ] {
+            for source in &cases {
+                write(&file, route);
+                write(&destination, source);
+                assert!(
+                    !check().errors.is_empty(),
+                    "exempt root {} route {route:?} missed {source}",
+                    file.display()
+                );
+                rejected += 1;
+                write(&file, "");
+                write(&destination, "");
+            }
+        }
+        for source in [
+            "mod r32_parent;",
+            "#[path = \"r32_parent.rs\"] mod alias;",
+            "include!(\"r32_nested.inc\");",
+            "const VALUE: usize = include!(\"r32_expr.inc\");",
+            "const VALUE: &str = include_str!(\"r32_data.txt\");",
+            "macro_rules! doc { ($s:literal) => { #[doc = $s] struct S; }; }",
+            "#[cfg_attr(not(test), forbid(clippy::disallowed_methods))] mod omitted;",
+        ] {
+            write(&file, source);
+            let walk = check();
+            assert!(
+                walk.errors.is_empty(),
+                "control {source}: {:?}",
+                walk.errors
+            );
+            controls += 1;
+            write(&file, "");
+        }
+        write(&file, "const VALUE: usize = include!(\"r32_expr.inc\");");
+        write(
+            &parent.join("r32_expr.inc"),
+            "{ #[path = \"omitted.rs\"] mod hidden; 32 }",
+        );
+        assert!(
+            !check().errors.is_empty(),
+            "expression descendant: {}",
+            file.display()
+        );
+        rejected += 1;
+        write(&parent.join("r32_expr.inc"), "32");
+        write(&file, "");
+        assert!(
+            check().errors.is_empty(),
+            "restored exempt root: {}",
+            file.display()
+        );
+    }
+    println!(
+        "EXEMPT-ROOTS roots={} rejected={rejected} controls={controls} restored={} wrong=0",
+        EXEMPT_ROOTS.len(),
+        EXEMPT_ROOTS.len()
+    );
 }
 
 #[test]

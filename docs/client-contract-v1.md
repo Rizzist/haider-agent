@@ -4007,11 +4007,16 @@ Includes, other macro invocations/definitions, functions, constants, types and
 implementations belong inside modules. The three defining crate roots
 (haider-accounts, haider-core and haider-store) accept the same item kinds;
 their implementation modules need the existing reviewed allowances and remain
-under source tripwires. All other production crate roots carry a forbid.
+under source tripwires. The synthetic `limit_wait_accounts` example also needs its existing reviewed
+`main` allowance. All other production crate roots carry a forbid.
 
 Source-input tripwires apply only where compiler inheritance does not protect
-code: the account_changes tree, the three defining crates, and items at the
-daemon root. Their source set is git-tracked workspace files, excluding `target`
+code. The source walk starts from every root in the compiler forbid exemption
+table: the three defining libraries, the daemon library, and the synthetic
+`limit_wait_accounts` example. A guard assertion keeps the walked roots equal to
+that exempt set. Every descendant without an inherited forbid receives the same
+tripwires, including example helpers; the fixture's reviewed `main` allowance
+does not approve helper allowances. Their source set is git-tracked workspace files, excluding `target`
 and `.git`. Every ordinary out-of-line module must resolve to one tracked
 `name.rs` or `name/mod.rs` input, including raw module identifiers. Child modules
 of ordinary files use the module's subdirectory; children of `#[path]` inputs
