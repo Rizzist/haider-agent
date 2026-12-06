@@ -105,6 +105,11 @@ fn max_used(value: &Value) -> u64 {
         _ => 0,
     }
 }
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Seeds only the fresh in-memory vault used by this loopback CLI fixture."
+)]
 async fn journey(
     label: &str,
     output_reservation: u64,
