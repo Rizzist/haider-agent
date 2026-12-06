@@ -61,6 +61,7 @@ impl ProviderFactory for AnthropicFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(&self.provider),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
@@ -71,6 +72,7 @@ impl ProviderFactory for AnthropicFactory {
             .filter(|window| *window > 0),
             account_alias: Some(self.alias.as_str().to_owned()),
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
