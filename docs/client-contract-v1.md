@@ -4079,9 +4079,10 @@ haider-protocol and haider-rpc (fixed string newtypes), crossterm's `Attribute`
 (enum metadata) and `calculated_docs` (documented style methods), and the daemon
 test `print`/`println` helpers (`format_args!` and best-effort stdout writes). Additional exact reviews cover the fixed
 vendor Stylize implementation, output formatting, output fixture test helpers,
-synthetic owner/model test generators and schema inventory generators. Their
-fixed inline/test/dead-code attributes and data includes make them capable under
-the rule; each review row records the restricted current purpose.
+synthetic owner/model test generators, schema inventory generators, and captured
+diagnostic fixture generators. Their fixed inline/test/dead-code attributes and
+data includes make them capable under the rule; each review row records the
+restricted current purpose.
 The compatibility entrypoint's parameterless `embedded_members` macro is also
 reviewed: its two fixed build-selected executable inputs are embedded data.
 Five exact regression controls in the accounts module are also pinned as test

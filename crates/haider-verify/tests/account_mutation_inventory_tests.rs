@@ -1321,29 +1321,33 @@ fn has_fragment(tokens: TokenStream) -> bool {
 
 // Only parsed definitions may omit matcher tokens from input inspection.
 // A macro argument can contain the same token spelling as a definition.
-fn parsed_macro_definitions(stream: TokenStream) -> BTreeSet<(usize, usize)> {
-    #[derive(Default)]
-    struct Definitions(BTreeSet<(usize, usize)>);
-    impl<'ast> Visit<'ast> for Definitions {
-        fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
-            if item.ident.is_some() && path_name(&item.mac.path).as_deref() == Some("macro_rules") {
-                let position = item.mac.path.span().start();
-                self.0.insert((position.line, position.column));
-            }
+fn macro_definition_position(item: &syn::ItemMacro) -> Option<(usize, usize)> {
+    if item.ident.is_some() && path_name(&item.mac.path).as_deref() == Some("macro_rules") {
+        let position = item.mac.path.span().start();
+        Some((position.line, position.column))
+    } else {
+        None
+    }
+}
+
+#[derive(Default)]
+struct ParsedMacroDefinitions(BTreeSet<(usize, usize)>);
+
+impl<'ast> Visit<'ast> for ParsedMacroDefinitions {
+    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        if let Some(position) = macro_definition_position(item) {
+            self.0.insert(position);
         }
     }
-    let mut definitions = Definitions::default();
-    if let Ok(file) = syn::parse2::<syn::File>(stream.clone()) {
-        definitions.visit_file(&file);
-    } else if let Ok(expression) = syn::parse2::<syn::Expr>(stream) {
-        definitions.visit_expr(&expression);
-    }
-    definitions.0
 }
 
 // Renaming an include in a use item can select another source input. A value
 // cast with the same spelling is an expression, and selects no input.
-fn include_import_aliases(stream: TokenStream, data: bool) -> Vec<proc_macro2::Span> {
+fn include_import_aliases(
+    stream: TokenStream,
+    data: bool,
+    definitions: &BTreeSet<(usize, usize)>,
+) -> Vec<proc_macro2::Span> {
     fn scan(
         stream: TokenStream,
         data: bool,
@@ -1388,8 +1392,7 @@ fn include_import_aliases(stream: TokenStream, data: bool) -> Vec<proc_macro2::S
         }
     }
     let mut aliases = Vec::new();
-    let definitions = parsed_macro_definitions(stream.clone());
-    scan(stream, data, false, &definitions, &mut aliases);
+    scan(stream, data, false, definitions, &mut aliases);
     aliases
 }
 
@@ -1587,7 +1590,7 @@ fn macro_needs_review(definition: TokenStream) -> bool {
         let mut kinds = BTreeMap::new();
         fragments(matcher.stream(), &mut kinds);
         if indirect_module_input(body.stream())
-            || !include_import_aliases(body.stream(), true).is_empty()
+            || !include_import_aliases(body.stream(), true, &BTreeSet::new()).is_empty()
             || emits(body.stream(), &kinds)
         {
             return true;
@@ -1667,15 +1670,15 @@ impl MacroDefinitions {
         stream: TokenStream,
         inputs: &mut Vec<PathBuf>,
         input_directory: &Path,
+        definitions: &BTreeSet<(usize, usize)>,
     ) {
-        if !include_import_aliases(stream.clone(), false).is_empty() {
+        if !include_import_aliases(stream.clone(), false, definitions).is_empty() {
             self.errors.push(format!(
                 "{}: macro definition input include alias requires review",
                 file.display()
             ));
         }
-        let definitions = parsed_macro_definitions(stream.clone());
-        self.tokens_inner(set, file, stream, inputs, input_directory, &definitions);
+        self.tokens_inner(set, file, stream, inputs, input_directory, definitions);
     }
 
     fn tokens_inner(
@@ -1966,6 +1969,17 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
             source
         };
         let ast = syn::parse_file(source);
+        let expression = if ast.is_err() {
+            syn::parse_str::<syn::Expr>(source).ok()
+        } else {
+            None
+        };
+        let mut definitions = ParsedMacroDefinitions::default();
+        if let Ok(ast) = &ast {
+            definitions.visit_file(ast);
+        } else if let Some(expression) = &expression {
+            definitions.visit_expr(expression);
+        }
         let tokens = match &ast {
             // syn handles crate shebangs and BOMs; neither hides definitions.
             Ok(ast) => ast.to_token_stream(),
@@ -1976,7 +1990,14 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
         };
         if scanned.insert((file.clone(), file_directory.clone())) {
             let mut inputs = Vec::new();
-            review.tokens(set, &file, tokens, &mut inputs, &file_directory);
+            review.tokens(
+                set,
+                &file,
+                tokens,
+                &mut inputs,
+                &file_directory,
+                &definitions.0,
+            );
             pending.extend(inputs.into_iter().map(|file| {
                 let directory = file.parent().expect("include parent").to_path_buf();
                 (file, Some(directory))
@@ -1995,7 +2016,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
         };
         if let Ok(ast) = ast {
             visitor.visit_file(&ast);
-        } else if let Ok(expression) = syn::parse_str::<syn::Expr>(source) {
+        } else if let Some(expression) = expression {
             visitor.visit_expr(&expression);
         }
         review.errors.extend(
@@ -2067,6 +2088,7 @@ struct SourceInputs<'a> {
     inputs: Vec<SourceInput>,
     expression_includes: BTreeSet<(usize, usize)>,
     item_includes: BTreeSet<(usize, usize)>,
+    definitions: BTreeSet<(usize, usize)>,
     parsed_attributes: BTreeSet<(usize, usize)>,
     parsed_modules: BTreeSet<(usize, usize)>,
     protected: Vec<proc_macro2::Span>,
@@ -2092,7 +2114,7 @@ impl SourceInputs<'_> {
         }
     }
     fn includes(&mut self, stream: TokenStream) {
-        for alias in include_import_aliases(stream.clone(), false) {
+        for alias in include_import_aliases(stream.clone(), false, &self.definitions) {
             let position = alias.start();
             if !self.protected.iter().any(|span| {
                 let start = span.start();
@@ -2103,7 +2125,7 @@ impl SourceInputs<'_> {
                 self.errors.push("include alias requires review".into());
             }
         }
-        let definitions = parsed_macro_definitions(stream.clone());
+        let definitions = self.definitions.clone();
         self.includes_tokens(stream, &definitions);
     }
 
@@ -2242,6 +2264,9 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
     }
 
     fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        if let Some(position) = macro_definition_position(item) {
+            self.definitions.insert(position);
+        }
         if let Some(position) = include_position(&item.mac) {
             self.item_includes.insert(position);
         }
@@ -2361,6 +2386,7 @@ fn inspect_input_at<'a>(
         inputs: Vec::new(),
         expression_includes: BTreeSet::new(),
         item_includes: BTreeSet::new(),
+        definitions: BTreeSet::new(),
         parsed_attributes: BTreeSet::new(),
         parsed_modules: BTreeSet::new(),
         protected: Vec::new(),
