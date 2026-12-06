@@ -1319,6 +1319,28 @@ fn has_fragment(tokens: TokenStream) -> bool {
     })
 }
 
+// Only parsed definitions may omit matcher tokens from input inspection.
+// A macro argument can contain the same token spelling as a definition.
+fn parsed_macro_definitions(stream: TokenStream) -> BTreeSet<(usize, usize)> {
+    #[derive(Default)]
+    struct Definitions(BTreeSet<(usize, usize)>);
+    impl<'ast> Visit<'ast> for Definitions {
+        fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+            if item.ident.is_some() && path_name(&item.mac.path).as_deref() == Some("macro_rules") {
+                let position = item.mac.path.span().start();
+                self.0.insert((position.line, position.column));
+            }
+        }
+    }
+    let mut definitions = Definitions::default();
+    if let Ok(file) = syn::parse2::<syn::File>(stream.clone()) {
+        definitions.visit_file(&file);
+    } else if let Ok(expression) = syn::parse2::<syn::Expr>(stream) {
+        definitions.visit_expr(&expression);
+    }
+    definitions.0
+}
+
 // Renaming an include in a use item can select another source input. A value
 // cast with the same spelling is an expression, and selects no input.
 fn include_import_aliases(stream: TokenStream, data: bool) -> Vec<proc_macro2::Span> {
@@ -1326,14 +1348,17 @@ fn include_import_aliases(stream: TokenStream, data: bool) -> Vec<proc_macro2::S
         stream: TokenStream,
         data: bool,
         inherited_import: bool,
+        definitions: &BTreeSet<(usize, usize)>,
         aliases: &mut Vec<proc_macro2::Span>,
     ) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut importing = inherited_import;
         let mut index = 0;
         while index < tokens.len() {
-            // A definition's transcriber is covered by its capability review.
-            if token_name(&tokens[index]).as_deref() == Some("macro_rules")
+            // A real definition's transcriber has a separate capability review.
+            let position = tokens[index].span().start();
+            if definitions.contains(&(position.line, position.column))
+                && token_name(&tokens[index]).as_deref() == Some("macro_rules")
                 && punct(tokens.get(index + 1), '!')
                 && matches!(tokens.get(index + 3), Some(TokenTree::Group(_)))
             {
@@ -1357,13 +1382,14 @@ fn include_import_aliases(stream: TokenStream, data: bool) -> Vec<proc_macro2::S
                 aliases.push(tokens[index].span());
             }
             if let TokenTree::Group(group) = &tokens[index] {
-                scan(group.stream(), data, importing, aliases);
+                scan(group.stream(), data, importing, definitions, aliases);
             }
             index += 1;
         }
     }
     let mut aliases = Vec::new();
-    scan(stream, data, false, &mut aliases);
+    let definitions = parsed_macro_definitions(stream.clone());
+    scan(stream, data, false, &definitions, &mut aliases);
     aliases
 }
 
@@ -1648,7 +1674,8 @@ impl MacroDefinitions {
                 file.display()
             ));
         }
-        self.tokens_inner(set, file, stream, inputs, input_directory);
+        let definitions = parsed_macro_definitions(stream.clone());
+        self.tokens_inner(set, file, stream, inputs, input_directory, &definitions);
     }
 
     fn tokens_inner(
@@ -1658,6 +1685,7 @@ impl MacroDefinitions {
         stream: TokenStream,
         inputs: &mut Vec<PathBuf>,
         input_directory: &Path,
+        definitions: &BTreeSet<(usize, usize)>,
     ) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
@@ -1670,9 +1698,13 @@ impl MacroDefinitions {
                 let review = review_macro_definition(set, file, &tokens, i, &name, body);
                 self.errors.extend(review.errors);
                 self.reviewed.extend(review.reviewed);
-                // The whole transcriber is classified, including nested definitions.
-                i += 4;
-                continue;
+                // Only real definitions can omit their matcher tokens. Opaque
+                // arguments may use the same spelling around forwarded code.
+                let position = tokens[i].span().start();
+                if definitions.contains(&(position.line, position.column)) {
+                    i += 4;
+                    continue;
+                }
             }
             if token_name(&tokens[i]).as_deref() == Some("include") && punct(tokens.get(i + 1), '!')
             {
@@ -1688,7 +1720,14 @@ impl MacroDefinitions {
                 }
             }
             if let TokenTree::Group(group) = &tokens[i] {
-                self.tokens_inner(set, file, group.stream(), inputs, input_directory);
+                self.tokens_inner(
+                    set,
+                    file,
+                    group.stream(),
+                    inputs,
+                    input_directory,
+                    definitions,
+                );
             }
             i += 1;
         }
@@ -1745,7 +1784,14 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
                         let alternate = matches!(&parsed, syn::Item::Mod(_))
                             && !visitor.inline
                             && visitor.directory != visitor.file_directory;
-                        visitor.visit_item(&parsed);
+                        if let syn::Item::Macro(item) = &parsed
+                            && item.ident.is_some()
+                            && path_name(&item.mac.path).as_deref() == Some("macro_rules")
+                        {
+                            groups(visitor, item.mac.tokens.clone());
+                        } else {
+                            visitor.visit_item(&parsed);
+                        }
                         if alternate {
                             // An opaque module item may be forwarded as an
                             // item or inside a block; neither origin is guessed.
@@ -1754,23 +1800,6 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
                         continue;
                     }
                     let token: TokenTree = input.parse()?;
-                    if token_name(&token).as_deref() == Some("macro_rules") {
-                        let definition = input.fork();
-                        if let (
-                            Ok(TokenTree::Punct(bang)),
-                            Ok(TokenTree::Ident(_)),
-                            Ok(TokenTree::Group(_)),
-                        ) = (
-                            definition.parse::<TokenTree>(),
-                            definition.parse::<TokenTree>(),
-                            definition.parse::<TokenTree>(),
-                        ) && bang.as_char() == '!'
-                        {
-                            // A transcriber is classified by its own review.
-                            input.advance_to(&definition);
-                            continue;
-                        }
-                    }
                     if let TokenTree::Group(group) = token {
                         groups(visitor, group.stream());
                     }
@@ -2074,10 +2103,11 @@ impl SourceInputs<'_> {
                 self.errors.push("include alias requires review".into());
             }
         }
-        self.includes_tokens(stream);
+        let definitions = parsed_macro_definitions(stream.clone());
+        self.includes_tokens(stream, &definitions);
     }
 
-    fn includes_tokens(&mut self, stream: TokenStream) {
+    fn includes_tokens(&mut self, stream: TokenStream, definitions: &BTreeSet<(usize, usize)>) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
         while i < tokens.len() {
@@ -2100,9 +2130,12 @@ impl SourceInputs<'_> {
                 let review = review_macro_definition(self.set, self.file, &tokens, i, &name, body);
                 self.errors.extend(review.errors);
                 self.reviewed.extend(review.reviewed);
-                // Includes inside a macro are handled by its definition review.
-                i += 4;
-                continue;
+                // Parsed definitions have a capability review. The same text
+                // in opaque arguments still needs its literal input checks.
+                if definitions.contains(&(position.line, position.column)) {
+                    i += 4;
+                    continue;
+                }
             }
             if punct(Some(token), '#')
                 && let Some(TokenTree::Group(group)) = tokens.get(i + 1)
@@ -2164,7 +2197,7 @@ impl SourceInputs<'_> {
                 }
             }
             if let TokenTree::Group(group) = token {
-                self.includes_tokens(group.stream());
+                self.includes_tokens(group.stream(), definitions);
             }
             i += 1;
         }
@@ -4309,4 +4342,220 @@ fn cast_value_source_names_are_not_include_imports() {
             .is_empty()
     );
     println!("CAST-SOURCE controls=2 imports=3 protected=1 wrong=0");
+}
+
+#[test]
+fn opaque_argument_markers_keep_source_inputs_reviewed() {
+    let mut missing = Vec::new();
+    for (name, source) in [
+        (
+            "alias-parentheses",
+            "macro_rules! forward { (macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! () { { use std::include as selected; selected!(\"value.inc\") } } } }\n",
+        ),
+        (
+            "include-parentheses",
+            "macro_rules! forward { (macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! () { { include!(\"expression.inc\") } } } }\n",
+        ),
+        (
+            "module-parentheses",
+            "macro_rules! forward { (macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! () { { #[path=\"definition.inc\"] mod child; 1usize } } } }\n",
+        ),
+        (
+            "alias-brackets",
+            "macro_rules! forward { (macro_rules! [] { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! [] { { use std::include as selected; selected!(\"value.inc\") } } } }\n",
+        ),
+        (
+            "include-brackets",
+            "macro_rules! forward { (macro_rules! [] { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! [] { { include!(\"expression.inc\") } } } }\n",
+        ),
+        (
+            "module-brackets",
+            "macro_rules! forward { (macro_rules! [] { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! [] { { #[path=\"definition.inc\"] mod child; 1usize } } } }\n",
+        ),
+        (
+            "alias-braces",
+            "macro_rules! forward { (macro_rules! {} { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! {} { { use std::include as selected; selected!(\"value.inc\") } } } }\n",
+        ),
+        (
+            "include-braces",
+            "macro_rules! forward { (macro_rules! {} { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! {} { { include!(\"expression.inc\") } } } }\n",
+        ),
+        (
+            "module-braces",
+            "macro_rules! forward { (macro_rules! {} { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! {} { { #[path=\"definition.inc\"] mod child; 1usize } } } }\n",
+        ),
+        (
+            "alias-number",
+            "macro_rules! forward { (macro_rules! 0 { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! 0 { { use std::include as selected; selected!(\"value.inc\") } } } }\n",
+        ),
+        (
+            "include-number",
+            "macro_rules! forward { (macro_rules! 0 { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! 0 { { include!(\"expression.inc\") } } } }\n",
+        ),
+        (
+            "module-number",
+            "macro_rules! forward { (macro_rules! 0 { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! 0 { { #[path=\"definition.inc\"] mod child; 1usize } } } }\n",
+        ),
+        (
+            "alias-punctuation",
+            "macro_rules! forward { (macro_rules! @ { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! @ { { use std::include as selected; selected!(\"value.inc\") } } } }\n",
+        ),
+        (
+            "include-punctuation",
+            "macro_rules! forward { (macro_rules! @ { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! @ { { include!(\"expression.inc\") } } } }\n",
+        ),
+        (
+            "module-punctuation",
+            "macro_rules! forward { (macro_rules! @ { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! @ { { #[path=\"definition.inc\"] mod child; 1usize } } } }\n",
+        ),
+        (
+            "alias-raw",
+            "macro_rules! forward { (r#macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { r#macro_rules! () { { use std::include as selected; selected!(\"value.inc\") } } } }\n",
+        ),
+        (
+            "include-raw",
+            "macro_rules! forward { (r#macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { r#macro_rules! () { { include!(\"expression.inc\") } } } }\n",
+        ),
+        (
+            "module-raw",
+            "macro_rules! forward { (r#macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { r#macro_rules! () { { #[path=\"definition.inc\"] mod child; 1usize } } } }\n",
+        ),
+        (
+            "alias-qualified",
+            "macro_rules! forward { (crate::macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { crate::macro_rules! () { { use std::include as selected; selected!(\"value.inc\") } } } }\n",
+        ),
+        (
+            "include-qualified",
+            "macro_rules! forward { (crate::macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { crate::macro_rules! () { { include!(\"expression.inc\") } } } }\n",
+        ),
+        (
+            "module-qualified",
+            "macro_rules! forward { (crate::macro_rules! () { $body:block }) => { $body }; }\npub fn value() -> usize { forward! { crate::macro_rules! () { { #[path=\"definition.inc\"] mod child; 1usize } } } }\n",
+        ),
+        (
+            "alias-definition-shaped",
+            "macro_rules! forward { (macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! marker { ({ use std::include as selected; selected!(\"value.inc\") }) => {1}; } } }\n",
+        ),
+        (
+            "include-definition-shaped",
+            "macro_rules! forward { (macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! marker { ({ include!(\"expression.inc\") }) => {1}; } } }\n",
+        ),
+        (
+            "module-definition-shaped",
+            "macro_rules! forward { (macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { macro_rules! marker { ({ #[path=\"definition.inc\"] mod child; 1usize }) => {1}; } } }\n",
+        ),
+        (
+            "alias-raw-definition-shaped",
+            "macro_rules! forward { (r#macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { r#macro_rules! marker { ({ use std::include as selected; selected!(\"value.inc\") }) => {1}; } } }\n",
+        ),
+        (
+            "include-raw-definition-shaped",
+            "macro_rules! forward { (r#macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { r#macro_rules! marker { ({ include!(\"expression.inc\") }) => {1}; } } }\n",
+        ),
+        (
+            "module-raw-definition-shaped",
+            "macro_rules! forward { (r#macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { r#macro_rules! marker { ({ #[path=\"definition.inc\"] mod child; 1usize }) => {1}; } } }\n",
+        ),
+        (
+            "alias-qualified-definition-shaped",
+            "macro_rules! forward { (crate::macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { crate::macro_rules! marker { ({ use std::include as selected; selected!(\"value.inc\") }) => {1}; } } }\n",
+        ),
+        (
+            "include-qualified-definition-shaped",
+            "macro_rules! forward { (crate::macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { crate::macro_rules! marker { ({ include!(\"expression.inc\") }) => {1}; } } }\n",
+        ),
+        (
+            "module-qualified-definition-shaped",
+            "macro_rules! forward { (crate::macro_rules! marker { ($body:block) => {1}; }) => { $body }; }\npub fn value() -> usize { forward! { crate::macro_rules! marker { ({ #[path=\"definition.inc\"] mod child; 1usize }) => {1}; } } }\n",
+        ),
+    ] {
+        let fixture = TestSources::new(name);
+        let root = fixture.0.canonicalize().expect("opaque source root");
+        fs::create_dir_all(root.join("src")).expect("opaque source directory");
+        let file = root.join("src/lib.rs");
+        fs::write(&file, source).expect("opaque source");
+        fs::write(root.join("src/value.inc"), "1usize\n").expect("opaque input");
+        fs::write(
+            root.join("src/definition.inc"),
+            "#[macro_export] macro_rules! generated { () => { mod selected {} }; }\n",
+        )
+        .expect("opaque definition input");
+        fs::write(
+            root.join("src/expression.inc"),
+            "{ macro_rules! generated { () => { mod selected {} }; } generated!(); 1usize }\n",
+        )
+        .expect("opaque expression input");
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(&root)
+                .status()
+                .expect("opaque git")
+                .success()
+        );
+        assert!(
+            std::process::Command::new("git")
+                .args(["add", "src/lib.rs"])
+                .current_dir(&root)
+                .status()
+                .expect("opaque source tracking")
+                .success()
+        );
+        let set = SourceSet::tracked(&root);
+        let global = review_workspace_macro_definitions(&set);
+        let scoped = inspect_source_inputs(&set, &file, source);
+        println!(
+            "OPAQUE-CONTROL {name} global={:?} scoped={:?}",
+            global.errors, scoped.errors
+        );
+        if global.errors.is_empty() || scoped.errors.is_empty() {
+            missing.push(name);
+        }
+    }
+    println!("OPAQUE-CONTROL-MISSING={missing:?}");
+    assert!(
+        missing.is_empty(),
+        "opaque include imports need review: {missing:?}"
+    );
+}
+
+#[test]
+fn actual_macro_matchers_keep_source_tokens_opaque() {
+    let fixture = TestSources::new("actual-macro-matchers");
+    let root = fixture.0.canonicalize().expect("matcher source root");
+    fs::create_dir_all(root.join("src")).expect("matcher directory");
+    let file = root.join("src/lib.rs");
+    fs::write(&file, "").expect("matcher source");
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&root)
+            .status()
+            .expect("matcher git")
+            .success()
+    );
+    assert!(
+        std::process::Command::new("git")
+            .args(["add", "src/lib.rs"])
+            .current_dir(&root)
+            .status()
+            .expect("matcher tracking")
+            .success()
+    );
+    let set = SourceSet::tracked(&root);
+    for matcher in [
+        "use std::include as selected;",
+        "{ use std::{include as selected}; }",
+        "macro_rules! marker { (use std::include as selected;) => { 1 }; }",
+        "include!(\"absent.inc\")",
+        "{ include!(\"absent.inc\"); 1usize }",
+        "{ #[path=\"absent.inc\"] mod child; 1usize }",
+    ] {
+        let source = format!("macro_rules! matcher_only {{ ({matcher}) => {{ 1 }}; }}");
+        fs::write(&file, &source).expect("matcher control source");
+        let global = review_workspace_macro_definitions(&set);
+        assert!(global.errors.is_empty(), "{source}: {:?}", global.errors);
+        let scoped = inspect_source_inputs(&set, &file, &source);
+        assert!(scoped.errors.is_empty(), "{source}: {:?}", scoped.errors);
+    }
 }

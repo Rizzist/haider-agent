@@ -4059,7 +4059,10 @@ Macro transcribers that emit an include alias, a fragment-selected import or an
 identifier argument as an item keyword also require review. Ordinary identifier
 expressions, calls, casts and block forwarding remain accepted. Include aliases
 are recognized in use items, including grouped imports; a value cast with the
-same name does not select source input. Data includes do not define macros and
+same name does not select source input. Only parsed macro definitions can omit
+matcher tokens from input inspection. Definition-like text inside an opaque
+invocation argument retains include, import and module checks; it does not gain
+a definition's matcher exemption. Data includes do not define macros and
 retain their existing scoped input rules.
 Fixed doc/cfg/derive values, matcher-only fragments and expression forwarding
 remain accepted. All seven existing macro definition reviews stay pinned even
