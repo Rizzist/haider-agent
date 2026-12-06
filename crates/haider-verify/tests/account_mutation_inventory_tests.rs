@@ -1590,6 +1590,7 @@ impl MacroDefinitions {
         file: &Path,
         stream: TokenStream,
         inputs: &mut Vec<PathBuf>,
+        input_directory: &Path,
     ) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
@@ -1611,7 +1612,7 @@ impl MacroDefinitions {
                     if let Some(TokenTree::Group(args)) = tokens.get(i + 2)
                         && let Ok(literal) = syn::parse2::<syn::LitStr>(args.stream())
                     {
-                        inputs.push(file.parent().expect("input parent").join(literal.value()));
+                        inputs.push(input_directory.join(literal.value()));
                     } else {
                         self.errors.push(format!(
                             "{}: macro definition input requires a literal code include",
@@ -1626,97 +1627,177 @@ impl MacroDefinitions {
                 }
             }
             if let TokenTree::Group(group) = &tokens[i] {
-                self.tokens(set, file, group.stream(), inputs);
+                self.tokens(set, file, group.stream(), inputs, input_directory);
             }
             i += 1;
         }
     }
 }
 
-// Follow code inputs even in protected trees: their macros can be invoked in an
-// exempt tree. Data includes do not define macros. Missing/generated inputs stay
-// subject to the existing build-script and scoped source-input policies.
+// A source file's path attributes and its ordinary child modules have different
+// origins. Cargo roots and explicit inputs own their directory; ordinary modules
+// own the same-name child directory. Inline modules extend that known origin.
 struct DefinitionInputs {
+    file_directory: PathBuf,
     directory: PathBuf,
+    inline: bool,
     inputs: Vec<(PathBuf, PathBuf)>,
+    errors: Vec<String>,
+}
+
+impl DefinitionInputs {
+    fn block_scope(&mut self, visit: impl FnOnce(&mut Self)) {
+        let directory = self.directory.clone();
+        if !self.inline {
+            // A block consumes no deferred same-name source-file directory.
+            self.directory = self.file_directory.clone();
+        }
+        visit(self);
+        self.directory = directory;
+    }
 }
 
 impl<'ast> Visit<'ast> for DefinitionInputs {
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        self.block_scope(|visitor| visit::visit_block(visitor, block));
+    }
+
+    fn visit_expr_macro(&mut self, expression: &'ast syn::ExprMacro) {
+        self.block_scope(|visitor| visit::visit_expr_macro(visitor, expression));
+    }
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         if path_name(&mac.path).as_deref() == Some("macro_rules") {
             return;
         }
-        // Forwarding macros leave literal module items in token groups. Inspect
-        // that syntax without selecting a cfg branch or expanding the macro.
+        // Forwarded arguments need not form a whole file or expression. Read
+        // literal module items wherever they occur, including blocks with a
+        // trailing expression. This reads syntax without expanding a macro.
         fn groups(visitor: &mut DefinitionInputs, stream: TokenStream) {
-            if let Ok(ast) = syn::parse2::<syn::File>(stream.clone()) {
-                visitor.visit_file(&ast);
-            } else {
-                for token in stream {
+            use syn::parse::{Parser, discouraged::Speculative};
+            let parser = |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+                while !input.is_empty() {
+                    let item = input.fork();
+                    if let Ok(parsed) = item.parse::<syn::Item>()
+                        && !matches!(&parsed, syn::Item::Verbatim(_))
+                    {
+                        input.advance_to(&item);
+                        let alternate = matches!(&parsed, syn::Item::Mod(_))
+                            && !visitor.inline
+                            && visitor.directory != visitor.file_directory;
+                        visitor.visit_item(&parsed);
+                        if alternate {
+                            // An opaque module item may be forwarded as an
+                            // item or inside a block; neither origin is guessed.
+                            visitor.block_scope(|visitor| visitor.visit_item(&parsed));
+                        }
+                        continue;
+                    }
+                    let token: TokenTree = input.parse()?;
+                    if token_name(&token).as_deref() == Some("macro_rules") {
+                        let definition = input.fork();
+                        if let (
+                            Ok(TokenTree::Punct(bang)),
+                            Ok(TokenTree::Ident(_)),
+                            Ok(TokenTree::Group(_)),
+                        ) = (
+                            definition.parse::<TokenTree>(),
+                            definition.parse::<TokenTree>(),
+                            definition.parse::<TokenTree>(),
+                        ) && bang.as_char() == '!'
+                        {
+                            // A transcriber is classified by its own review.
+                            input.advance_to(&definition);
+                            continue;
+                        }
+                    }
                     if let TokenTree::Group(group) = token {
                         groups(visitor, group.stream());
                     }
                 }
-            }
+                Ok(())
+            };
+            parser.parse2(stream).expect("token groups");
         }
         groups(self, mac.tokens.clone());
     }
 
-    fn visit_attribute(&mut self, attr: &'ast Attribute) {
-        fn paths(meta: &Meta, inputs: &mut Vec<(PathBuf, PathBuf)>, directory: &Path) {
-            if let Meta::NameValue(value) = meta
-                && path_name(&value.path).as_deref() == Some("path")
-                && let syn::Expr::Lit(value) = &value.value
-                && let syn::Lit::Str(literal) = &value.lit
-            {
-                let file = directory.join(literal.value());
-                let parent = file.parent().expect("path parent").to_path_buf();
-                inputs.push((file, parent));
-            }
-            if let Meta::List(list) = meta
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
+        fn paths(meta: &Meta, values: &mut Vec<String>, errors: &mut Vec<String>) {
+            if path_name(meta.path()).as_deref() == Some("path") {
+                if let Meta::NameValue(value) = meta
+                    && let syn::Expr::Lit(value) = &value.value
+                    && let syn::Lit::Str(literal) = &value.lit
+                {
+                    values.push(literal.value());
+                } else {
+                    errors.push("macro definition module input requires a literal path".into());
+                }
+            } else if let Meta::List(list) = meta
                 && path_name(&list.path).as_deref() == Some("cfg_attr")
                 && let Ok(nested) = list.parse_args_with(
                     syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
                 )
             {
                 for meta in nested.iter().skip(1) {
-                    paths(meta, inputs, directory);
+                    paths(meta, values, errors);
                 }
             }
         }
-        paths(&attr.meta, &mut self.inputs, &self.directory);
-    }
-
-    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
-        for attr in &module.attrs {
-            self.visit_attribute(attr);
+        let mut selected = Vec::new();
+        for attribute in &module.attrs {
+            paths(&attribute.meta, &mut selected, &mut self.errors);
         }
-        let directory = self.directory.clone();
+        let direct = module
+            .attrs
+            .iter()
+            .any(|attr| path_name(attr.path()).as_deref() == Some("path"));
+        let path_directory = if self.inline {
+            &self.directory
+        } else {
+            &self.file_directory
+        };
+        let selected: Vec<_> = selected
+            .into_iter()
+            .map(|value| path_directory.join(value))
+            .collect();
         let name = module.ident.to_string();
         let name = name.trim_start_matches("r#");
         if let Some((_, items)) = &module.content {
-            self.directory.push(name);
-            for item in items {
-                self.visit_item(item);
+            let directory = self.directory.clone();
+            let inline = self.inline;
+            let mut origins = selected;
+            if !direct {
+                // A conditional path also has the ordinary module alternative.
+                origins.push(directory.join(name));
             }
-        } else if !module
-            .attrs
-            .iter()
-            .any(|attr| path_name(attr.path()).as_deref() == Some("path"))
-        {
-            self.inputs.extend(
-                [
-                    directory.join(format!("{name}.rs")),
-                    directory.join(name).join("mod.rs"),
-                ]
-                .into_iter()
-                .map(|file| {
-                    let directory = ordinary_module_directory(&file);
-                    (file, directory)
-                }),
-            );
+            self.inline = true;
+            for origin in origins {
+                self.directory = origin;
+                for item in items {
+                    self.visit_item(item);
+                }
+            }
+            self.directory = directory;
+            self.inline = inline;
+        } else {
+            self.inputs.extend(selected.into_iter().map(|file| {
+                let directory = file.parent().expect("path parent").to_path_buf();
+                (file, directory)
+            }));
+            if !direct {
+                self.inputs.extend(
+                    [
+                        self.directory.join(format!("{name}.rs")),
+                        self.directory.join(name).join("mod.rs"),
+                    ]
+                    .into_iter()
+                    .map(|file| {
+                        let directory = ordinary_module_directory(&file);
+                        (file, directory)
+                    }),
+                );
+            }
         }
-        self.directory = directory;
     }
 }
 
@@ -1764,12 +1845,15 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
         (file, Some(directory))
     }));
     let mut seen = BTreeSet::new();
+    let mut scanned = BTreeSet::new();
     while let Some((file, directory)) = pending.pop() {
+        let file_directory = file.parent().expect("source parent").to_path_buf();
+        let file_directory = file_directory.canonicalize().unwrap_or(file_directory);
         let Ok(file) = file.canonicalize() else {
             continue;
         };
-        let directory = directory.unwrap_or_else(|| ordinary_module_directory(&file));
-        if !seen.insert((file.clone(), directory.clone())) {
+        let directory = directory.map(|path| path.canonicalize().unwrap_or(path));
+        if !seen.insert((file.clone(), file_directory.clone(), directory.clone())) {
             continue;
         }
         let source = fs::read_to_string(&file).expect("macro definition source");
@@ -1800,21 +1884,36 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
                 Err(_) => continue,
             },
         };
-        let mut inputs = Vec::new();
-        review.tokens(set, &file, tokens, &mut inputs);
-        pending.extend(inputs.into_iter().map(|file| {
-            let directory = file.parent().expect("include parent").to_path_buf();
-            (file, Some(directory))
-        }));
+        if scanned.insert((file.clone(), file_directory.clone())) {
+            let mut inputs = Vec::new();
+            review.tokens(set, &file, tokens, &mut inputs, &file_directory);
+            pending.extend(inputs.into_iter().map(|file| {
+                let directory = file.parent().expect("include parent").to_path_buf();
+                (file, Some(directory))
+            }));
+        }
+        // All tracked definitions are classified above. Follow child modules
+        // only with a Cargo or reached-input origin, without guessing ownership
+        // from the filename of an otherwise unconnected tracked source.
+        let Some(directory) = directory else { continue };
         let mut visitor = DefinitionInputs {
+            file_directory: file_directory.clone(),
             directory,
+            inline: false,
             inputs: Vec::new(),
+            errors: Vec::new(),
         };
         if let Ok(ast) = ast {
             visitor.visit_file(&ast);
         } else if let Ok(expression) = syn::parse_str::<syn::Expr>(source) {
             visitor.visit_expr(&expression);
         }
+        review.errors.extend(
+            visitor
+                .errors
+                .into_iter()
+                .map(|error| format!("{}: {error}", file.display())),
+        );
         pending.extend(
             visitor
                 .inputs
@@ -3404,5 +3503,620 @@ fn expression_includes_are_expressions_and_keep_the_tracked_path_rule() {
         !inspect_context(set, &file, "not valid Rust @@", InputContext::Opaque)
             .errors
             .is_empty()
+    );
+}
+
+#[test]
+fn definition_inputs_preserve_module_origins_and_opaque_blocks() {
+    let scratch = TestSources::new("definition-input-origins");
+    let cases = [
+        (
+            r###"ordinary-file-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+#[path="definitions.inc"] mod definitions;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"mod-rs-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected/mod.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+#[path="definitions.inc"] mod definitions;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/protected/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"explicit-extension-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+#[path="selected.inc"] pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/selected.inc"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+#[path="definitions.inc"] mod definitions;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"inline-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+mod inline { #[path="definitions.inc"] mod definitions; }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/protected/inline/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"inline-directory-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+#[path="chosen"] mod inline { mod definitions; }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/chosen/definitions.rs"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"conditional-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+#[cfg_attr(unix, cfg_attr(unix, path="definitions.inc"))] mod definitions;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"ordinary-descendant-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+mod nested;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/protected/nested.rs"###,
+                    r###"#[path="definitions.inc"] mod definitions;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/protected/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"opaque-expression-block"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+pub fn value() { let _ = vec![{ #[path="definitions.inc"] mod definitions; 0 }]; }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"opaque-mixed-items"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+macro_rules! forward { ($title:ident, $item:item, $value:expr) => {{ $item $value }}; }
+pub fn value() { let _ = forward!(title, #[path="definitions.inc"] mod definitions;, 0); }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"opaque-inline-block"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+pub fn value() { let _ = vec![{ mod inline { #[path="definitions.inc"] mod definitions; } 0 }]; }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/inline/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"raw-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+#[r#path="definitions.inc"] mod definitions;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"included-expression-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+pub fn value() { let _ = include!("fragment.inc"); }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/fragment.inc"###,
+                    r###"{ #[path="definitions.inc"] mod definitions; 0 }
+"###,
+                    false,
+                ),
+                (
+                    r###"src/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"explicit-rs-unused-sibling"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+#[path="selected.rs"] pub mod selected;
+"###,
+            vec![
+                (
+                    r###"src/selected.rs"###,
+                    r###"mod child;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/child.rs"###,
+                    r###"macro_rules! benign { ($value:expr) => { $value }; }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/selected/child.rs"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            false,
+        ),
+        (
+            r###"unconnected-tracked-definition"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+"###,
+            vec![(
+                r###"src/unconnected.rs"###,
+                r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                true,
+            )],
+            true,
+        ),
+        (
+            r###"benign-protected-path"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+#[path="definitions.inc"] mod definitions;
+"###,
+                    true,
+                ),
+                (
+                    r###"src/definitions.inc"###,
+                    r###"macro_rules! benign { ($value:expr) => { $value }; }
+"###,
+                    false,
+                ),
+            ],
+            false,
+        ),
+        (
+            r###"function-block-inline"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+pub fn value() { mod inline { #[path="definitions.inc"] mod definitions; } }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/inline/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"function-inside-inline"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+mod outer { pub fn value() { mod inner { #[path="definitions.inc"] mod definitions; } } }
+"###,
+                    true,
+                ),
+                (
+                    r###"src/protected/outer/inner/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"opaque-expression-at-item"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+macro_rules! identity { ($value:expr) => { $value }; }
+pub const VALUE: () = identity!({ mod inline { #[path="definitions.inc"] mod definitions; } });
+"###,
+                    true,
+                ),
+                (
+                    r###"src/inline/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"opaque-item-block"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+macro_rules! make_const { ($value:expr) => { pub const VALUE: () = $value; }; }
+make_const!({ mod inline { #[path="definitions.inc"] mod definitions; } });
+"###,
+                    true,
+                ),
+                (
+                    r###"src/inline/definitions.inc"###,
+                    r###"#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }
+"###,
+                    false,
+                ),
+            ],
+            true,
+        ),
+        (
+            r###"benign-opaque-origins"###,
+            r###"#![forbid(clippy::disallowed_methods)]
+pub mod protected;
+"###,
+            vec![
+                (
+                    r###"src/protected.rs"###,
+                    r###"#![forbid(clippy::disallowed_methods)]
+macro_rules! make_const { ($value:expr) => { pub const VALUE: () = $value; }; }
+make_const!({ mod inline { #[path="definitions.inc"] mod definitions; } });
+"###,
+                    true,
+                ),
+                (
+                    r###"src/inline/definitions.inc"###,
+                    r###"macro_rules! benign { ($value:expr) => { $value }; }
+"###,
+                    false,
+                ),
+                (
+                    r###"src/protected/inline/definitions.inc"###,
+                    r###"macro_rules! benign { ($value:expr) => { $value }; }
+"###,
+                    false,
+                ),
+            ],
+            false,
+        ),
+    ];
+    let mut rejected = 0;
+    let mut controls = 0;
+    for (name, root_source, files, needs_review) in cases {
+        let directory = scratch.0.join(name);
+        fs::create_dir_all(directory.join("src")).expect("fixture source directory");
+        fs::write(directory.join("src/lib.rs"), root_source).expect("fixture root");
+        let mut tracked = vec!["src/lib.rs"];
+        for (file, source, is_tracked) in files {
+            let path = directory.join(file);
+            fs::create_dir_all(path.parent().expect("source parent")).expect("source directory");
+            fs::write(path, source).expect("fixture source");
+            if is_tracked {
+                tracked.push(file);
+            }
+        }
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(&directory)
+                .status()
+                .expect("fixture git")
+                .success()
+        );
+        assert!(
+            std::process::Command::new("git")
+                .arg("add")
+                .args(tracked)
+                .current_dir(&directory)
+                .status()
+                .expect("track source")
+                .success()
+        );
+        let set = SourceSet::tracked(&directory);
+        let review = review_workspace_macro_definitions(&set);
+        if needs_review {
+            assert!(
+                review
+                    .errors
+                    .iter()
+                    .any(|e| e.contains("macro origin_candidate requires review")),
+                "omitted definition input {name}: {:?}",
+                review.errors
+            );
+            rejected += 1;
+        } else {
+            assert!(
+                review.errors.is_empty(),
+                "unused or benign input {name}: {:?}",
+                review.errors
+            );
+            controls += 1;
+        }
+    }
+    #[cfg(unix)]
+    let mut tracked_aliases = 0;
+    #[cfg(not(unix))]
+    let tracked_aliases = 0;
+    #[cfg(unix)]
+    for (name, module_source) in [
+        (
+            "file-alias-path",
+            "#[path=\"definitions.inc\"] mod definitions;\n",
+        ),
+        ("file-alias-include", "include!(\"definitions.inc\");\n"),
+    ] {
+        let directory = scratch.0.join(name);
+        fs::create_dir_all(directory.join("src/real")).expect("alias source directory");
+        fs::write(directory.join("src/lib.rs"), "pub mod protected;\n").expect("alias root");
+        fs::write(directory.join("src/real/implementation.inc"), module_source)
+            .expect("alias target");
+        std::os::unix::fs::symlink(
+            "real/implementation.inc",
+            directory.join("src/protected.rs"),
+        )
+        .expect("source alias");
+        fs::write(
+            directory.join("src/definitions.inc"),
+            "#[macro_export] macro_rules! origin_candidate { () => { mod selected {} }; }\n",
+        )
+        .expect("alias definition");
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(&directory)
+                .status()
+                .expect("alias git")
+                .success()
+        );
+        assert!(
+            std::process::Command::new("git")
+                .args(["add", "src/lib.rs", "src/protected.rs"])
+                .current_dir(&directory)
+                .status()
+                .expect("track alias")
+                .success()
+        );
+        let rejection = std::panic::catch_unwind(|| SourceSet::tracked(&directory))
+            .err()
+            .expect("tracked aliases require source-set review");
+        let message = rejection
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| rejection.downcast_ref::<&str>().copied())
+            .expect("source-set diagnostic");
+        assert!(message.contains("tracked source symlink or external file requires review"));
+        tracked_aliases += 1;
+
+        // Untracked inputs can use a file alias. Rust resolves child inputs
+        // relative to the spelling used to load that file, not its target.
+        assert!(
+            std::process::Command::new("git")
+                .args(["rm", "--cached", "--quiet", "src/protected.rs"])
+                .current_dir(&directory)
+                .status()
+                .expect("untrack file alias")
+                .success()
+        );
+        fs::remove_file(directory.join("src/protected.rs")).expect("remove tracked alias");
+        std::os::unix::fs::symlink(
+            "real/implementation.inc",
+            directory.join("src/selected.inc"),
+        )
+        .expect("untracked source alias");
+        fs::write(
+            directory.join("src/protected.rs"),
+            "#[path=\"selected.inc\"] mod selected;\n",
+        )
+        .expect("alias loading module");
+        assert!(
+            std::process::Command::new("git")
+                .args(["add", "src/protected.rs"])
+                .current_dir(&directory)
+                .status()
+                .expect("track loading module")
+                .success()
+        );
+        let set = SourceSet::tracked(&directory);
+        let review = review_workspace_macro_definitions(&set);
+        assert!(
+            review
+                .errors
+                .iter()
+                .any(|e| e.contains("macro origin_candidate requires review")),
+            "omitted untracked alias input {name}: {:?}",
+            review.errors
+        );
+        rejected += 1;
+    }
+    println!(
+        "DEFINITION-ORIGINS rejected={rejected} controls={controls} tracked_aliases={tracked_aliases} wrong=0"
     );
 }

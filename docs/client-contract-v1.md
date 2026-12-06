@@ -4036,9 +4036,18 @@ rejects that allowance with E0453.
 Every `macro_rules!` definition in the workspace source set is classified by
 capability, wherever it is defined. The pass starts from all tracked Rust files
 and every Cargo target root, including roots with other extensions. A configured
-root owns its directory for ordinary child modules. Included item and expression
-source both receive definition and child-module checks, with BOMs and shebangs
-handled as Rust source. A capable definition requires an exact review
+root owns its directory for ordinary child modules. File-relative `#[path]`
+inputs use the source file directory; inline modules extend or select their
+child directory. Literal module items in opaque macro arguments are visited,
+including blocks with trailing expressions. All tracked definitions are
+classified even when unused; child-module traversal uses Cargo or reached-input
+origins. Tracked file aliases are rejected by the source-set rule. An untracked
+input alias retains its declared source directory for relative inputs, while its
+canonical file path identifies the reviewed definition. The
+[Rust module path rules](https://doc.rust-lang.org/reference/items/modules.html#the-path-attribute)
+define those directory choices. Included item and expression source both receive
+definition and child-module checks, with BOMs and shebangs handled as Rust source.
+A capable definition requires an exact review
 entry if any arm can emit a module, path, nested macro definition, attribute other
 than doc/cfg/derive, dynamic macro name/path, include, or whole item/tt fragment,
 including nested groups. The definition pass visits protected crates and modules,
