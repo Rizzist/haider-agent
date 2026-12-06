@@ -1,0 +1,3 @@
+# Compiler captures and paired inputs are byte-preserved regression evidence.
+*.raw -text -eol -whitespace
+*.input -text -eol -whitespace

@@ -3,8 +3,9 @@ use haider_tools::{
     OutputAdapter, provider_request_text_projection_bytes, reduce_command_output,
     task_completion_digest_for_command,
 };
-#[path = "wave_output_route.rs"]
-mod wave_output_route;
+#[path = "subset_wave.rs"]
+mod subset_wave;
+use subset_wave::wave_output_route;
 
 #[derive(Default)]
 struct References {
@@ -66,10 +67,8 @@ pub fn capture(command: &str, raw: &str, failed: bool) -> usize {
                     provider_request_text_projection_bytes(text) <= cap,
                     "output cap: {command}"
                 );
-                assert!(
-                    !text.lines().any(|line| line.starts_with("rust:")),
-                    "invented compiler summary: {command}: {text}"
-                );
+                let summary = subset_wave::assert_wave(&raw);
+                subset_wave::assert_shell_grouping(&raw, text, &summary, command);
                 if view.adapter != OutputAdapter::Test {
                     assert!(
                         !text.starts_with("cargo test:"),

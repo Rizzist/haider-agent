@@ -1,0 +1,22 @@
+warning: unused variable: `thing`
+ --> main.rs:1:14
+  |
+1 | fn a() { let thing = 1; }
+  |              ^^^^^ help: if this is intentional, prefix it with an underscore: `_thing`
+  |
+  = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `thing`
+ --> main.rs:2:14
+  |
+2 | fn b() { let thing = 2; }
+  |              ^^^^^ help: if this is intentional, prefix it with an underscore: `_thing`
+
+warning: unused variable: `thing`
+ --> main.rs:3:14
+  |
+3 | fn c() { let thing = 3; }
+  |              ^^^^^ help: if this is intentional, prefix it with an underscore: `_thing`
+
+warning: 3 warnings emitted
+

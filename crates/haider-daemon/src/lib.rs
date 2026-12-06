@@ -344,4 +344,7 @@ pub use identity::CRATE_NAME;
 
 #[cfg(test)]
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod anthropic_cache_runtime_tests;
+#[cfg(test)]
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod prompt_cache_tests;
