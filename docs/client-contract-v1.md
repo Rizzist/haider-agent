@@ -4057,8 +4057,10 @@ exempt invocation. Nonliteral code includes and include aliases require review
 also in protected trees, because they can select an unseen macro definition.
 Macro transcribers that emit an include alias, a fragment-selected import or an
 identifier argument as an item keyword also require review. Ordinary identifier
-expressions, calls, casts and block forwarding remain accepted. Data includes do not define macros and retain their existing
-scoped input rules.
+expressions, calls, casts and block forwarding remain accepted. Include aliases
+are recognized in use items, including grouped imports; a value cast with the
+same name does not select source input. Data includes do not define macros and
+retain their existing scoped input rules.
 Fixed doc/cfg/derive values, matcher-only fragments and expression forwarding
 remain accepted. All seven existing macro definition reviews stay pinned even
 when the surrounding crate inherits a forbid; changing a review revokes it.

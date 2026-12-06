@@ -1319,6 +1319,54 @@ fn has_fragment(tokens: TokenStream) -> bool {
     })
 }
 
+// Renaming an include in a use item can select another source input. A value
+// cast with the same spelling is an expression, and selects no input.
+fn include_import_aliases(stream: TokenStream, data: bool) -> Vec<proc_macro2::Span> {
+    fn scan(
+        stream: TokenStream,
+        data: bool,
+        inherited_import: bool,
+        aliases: &mut Vec<proc_macro2::Span>,
+    ) {
+        let tokens: Vec<_> = stream.into_iter().collect();
+        let mut importing = inherited_import;
+        let mut index = 0;
+        while index < tokens.len() {
+            // A definition's transcriber is covered by its capability review.
+            if token_name(&tokens[index]).as_deref() == Some("macro_rules")
+                && punct(tokens.get(index + 1), '!')
+                && matches!(tokens.get(index + 3), Some(TokenTree::Group(_)))
+            {
+                index += 4;
+                continue;
+            }
+            if punct(tokens.get(index), ';') {
+                importing = false;
+            }
+            let starts_import = matches!(&tokens[index], TokenTree::Ident(name) if *name == "use")
+                    // Precise opaque-type captures use `use<...>`, not a use item.
+                    && !punct(tokens.get(index + 1), '<');
+            importing |= starts_import;
+            if importing
+                && token_name(&tokens[index]).is_some_and(|name| {
+                    name == "include"
+                        || (data && ["include_str", "include_bytes"].contains(&name.as_str()))
+                })
+                && tokens.get(index + 1).and_then(token_name).as_deref() == Some("as")
+            {
+                aliases.push(tokens[index].span());
+            }
+            if let TokenTree::Group(group) = &tokens[index] {
+                scan(group.stream(), data, importing, aliases);
+            }
+            index += 1;
+        }
+    }
+    let mut aliases = Vec::new();
+    scan(stream, data, false, &mut aliases);
+    aliases
+}
+
 // Inspect transcribers, never expand them. An item/tt fragment is conservatively
 // reviewed even inside another group: macro arguments and blocks can contain
 // items too. Matcher-only attributes and fragments do not emit anything.
@@ -1483,8 +1531,7 @@ fn macro_needs_review(definition: TokenStream) -> bool {
             }
             if token_name(token).is_some_and(|name| {
                 matches!(name.as_str(), "include" | "include_str" | "include_bytes")
-            }) && (punct(tokens.get(i + 1), '!')
-                || tokens.get(i + 1).and_then(token_name).as_deref() == Some("as"))
+            }) && punct(tokens.get(i + 1), '!')
             {
                 return true;
             }
@@ -1513,7 +1560,10 @@ fn macro_needs_review(definition: TokenStream) -> bool {
         }
         let mut kinds = BTreeMap::new();
         fragments(matcher.stream(), &mut kinds);
-        if indirect_module_input(body.stream()) || emits(body.stream(), &kinds) {
+        if indirect_module_input(body.stream())
+            || !include_import_aliases(body.stream(), true).is_empty()
+            || emits(body.stream(), &kinds)
+        {
             return true;
         }
         i += 4;
@@ -1592,6 +1642,23 @@ impl MacroDefinitions {
         inputs: &mut Vec<PathBuf>,
         input_directory: &Path,
     ) {
+        if !include_import_aliases(stream.clone(), false).is_empty() {
+            self.errors.push(format!(
+                "{}: macro definition input include alias requires review",
+                file.display()
+            ));
+        }
+        self.tokens_inner(set, file, stream, inputs, input_directory);
+    }
+
+    fn tokens_inner(
+        &mut self,
+        set: &SourceSet,
+        file: &Path,
+        stream: TokenStream,
+        inputs: &mut Vec<PathBuf>,
+        input_directory: &Path,
+    ) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
         while i < tokens.len() {
@@ -1607,27 +1674,21 @@ impl MacroDefinitions {
                 i += 4;
                 continue;
             }
-            if token_name(&tokens[i]).as_deref() == Some("include") {
-                if punct(tokens.get(i + 1), '!') {
-                    if let Some(TokenTree::Group(args)) = tokens.get(i + 2)
-                        && let Ok(literal) = syn::parse2::<syn::LitStr>(args.stream())
-                    {
-                        inputs.push(input_directory.join(literal.value()));
-                    } else {
-                        self.errors.push(format!(
-                            "{}: macro definition input requires a literal code include",
-                            file.display()
-                        ));
-                    }
-                } else if tokens.get(i + 1).and_then(token_name).as_deref() == Some("as") {
+            if token_name(&tokens[i]).as_deref() == Some("include") && punct(tokens.get(i + 1), '!')
+            {
+                if let Some(TokenTree::Group(args)) = tokens.get(i + 2)
+                    && let Ok(literal) = syn::parse2::<syn::LitStr>(args.stream())
+                {
+                    inputs.push(input_directory.join(literal.value()));
+                } else {
                     self.errors.push(format!(
-                        "{}: macro definition input include alias requires review",
+                        "{}: macro definition input requires a literal code include",
                         file.display()
                     ));
                 }
             }
             if let TokenTree::Group(group) = &tokens[i] {
-                self.tokens(set, file, group.stream(), inputs, input_directory);
+                self.tokens_inner(set, file, group.stream(), inputs, input_directory);
             }
             i += 1;
         }
@@ -2002,6 +2063,21 @@ impl SourceInputs<'_> {
         }
     }
     fn includes(&mut self, stream: TokenStream) {
+        for alias in include_import_aliases(stream.clone(), false) {
+            let position = alias.start();
+            if !self.protected.iter().any(|span| {
+                let start = span.start();
+                let end = span.end();
+                (position.line, position.column) >= (start.line, start.column)
+                    && (position.line, position.column) < (end.line, end.column)
+            }) {
+                self.errors.push("include alias requires review".into());
+            }
+        }
+        self.includes_tokens(stream);
+    }
+
+    fn includes_tokens(&mut self, stream: TokenStream) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
         while i < tokens.len() {
@@ -2054,11 +2130,6 @@ impl SourceInputs<'_> {
                     Err(_) => self.errors.push("module attribute requires review".into()),
                 }
             }
-            if token_name(token).as_deref() == Some("include")
-                && tokens.get(i + 1).and_then(token_name).as_deref() == Some("as")
-            {
-                self.errors.push("include alias requires review".into());
-            }
             if token_name(token).as_deref() == Some("mod")
                 && tokens.get(i + 1).and_then(token_name).is_some()
                 && !self
@@ -2093,7 +2164,7 @@ impl SourceInputs<'_> {
                 }
             }
             if let TokenTree::Group(group) = token {
-                self.includes(group.stream());
+                self.includes_tokens(group.stream());
             }
             i += 1;
         }
@@ -4119,4 +4190,123 @@ make_const!({ mod inline { #[path="definitions.inc"] mod definitions; } });
     println!(
         "DEFINITION-ORIGINS rejected={rejected} controls={controls} tracked_aliases={tracked_aliases} wrong=0"
     );
+}
+
+#[test]
+fn cast_value_macro_names_are_not_include_imports() {
+    let mut controls = 0;
+    for name in [
+        "include",
+        "include_str",
+        "include_bytes",
+        "r#include",
+        "r#include_str",
+        "r#include_bytes",
+    ] {
+        for body in [
+            format!("() => {{ {name} as fn() }};"),
+            format!("($value:expr) => {{ {{ let {name} = $value; {name} as usize }} }};"),
+            format!("() => {{ crate::{name} as fn() }};"),
+            format!("() => {{ r#use({name} as fn()) }};"),
+        ] {
+            assert!(
+                !macro_needs_review(body.parse().expect("cast definition")),
+                "benign value cast requires review: {body}"
+            );
+            controls += 1;
+        }
+    }
+    let precise_capture = "() => { fn value<'a>() -> impl Sized + use<'a> { include as fn() } };";
+    assert!(!macro_needs_review(
+        precise_capture.parse().expect("precise capture")
+    ));
+    let mut rejected = 0;
+    for name in [
+        "include",
+        "include_str",
+        "include_bytes",
+        "r#include",
+        "r#include_str",
+        "r#include_bytes",
+    ] {
+        for import in [
+            format!("use std::{name} as selected;"),
+            format!("pub use std::{{{name} as selected}};"),
+            format!("use std::{{nested::{{{name} as selected}}}};"),
+        ] {
+            let body = format!("() => {{ {import} }};");
+            assert!(
+                macro_needs_review(body.parse().expect("include import")),
+                "include import lost review: {body}"
+            );
+            rejected += 1;
+        }
+    }
+    println!(
+        "CAST-MACROS controls={} imports={} wrong=0",
+        controls + 1,
+        rejected
+    );
+}
+
+#[test]
+fn cast_value_source_names_are_not_include_imports() {
+    let fixture = TestSources::new("cast-value-source");
+    let dir = fixture.0.canonicalize().expect("cast source root");
+    fs::create_dir_all(dir.join("src")).expect("cast source directory");
+    let file = dir.join("src/lib.rs");
+    let source = "fn include() {} fn include_str() {} fn include_bytes() {} fn r#use<T>(value: T) -> T { value } fn value<'a>() -> impl Sized + use<'a> { let _pointers = (include as fn(), include_str as fn(), include_bytes as fn(), r#use(r#include as fn())); let include = 1u8; let _number = include as usize; include as usize }\n";
+    fs::write(&file, source).expect("cast source");
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&dir)
+            .status()
+            .expect("cast git")
+            .success()
+    );
+    assert!(
+        std::process::Command::new("git")
+            .args(["add", "src/lib.rs"])
+            .current_dir(&dir)
+            .status()
+            .expect("track casts")
+            .success()
+    );
+    let set = SourceSet::tracked(&dir);
+    let review = review_workspace_macro_definitions(&set);
+    assert!(
+        review.errors.is_empty(),
+        "benign source casts require review: {:?}",
+        review.errors
+    );
+    let scoped = inspect_source_inputs(&set, &file, source);
+    assert!(
+        scoped.errors.is_empty(),
+        "scoped casts require review: {:?}",
+        scoped.errors
+    );
+    for import in [
+        "use std::include as selected;",
+        "use std::{r#include as selected};",
+        "pub use std::{nested::{include as selected}};",
+    ] {
+        fs::write(&file, import).expect("include import source");
+        let review = review_workspace_macro_definitions(&set);
+        assert!(
+            !review.errors.is_empty(),
+            "definition input import lost review: {import}"
+        );
+        assert!(
+            !inspect_source_inputs(&set, &file, import).errors.is_empty(),
+            "scoped input import lost review: {import}"
+        );
+    }
+    let protected = "#[cfg_attr(not(test), forbid(clippy::disallowed_methods))] mod protected { use std::{include as selected}; }";
+    assert!(
+        inspect_source_inputs(&set, &file, protected)
+            .errors
+            .is_empty()
+    );
+    println!("CAST-SOURCE controls=2 imports=3 protected=1 wrong=0");
 }
