@@ -15403,74 +15403,91 @@ pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
 
 #[cfg(feature = "rss-census")]
 fn tool_pack_rss_census_stats_for(cache: &TurnToolPackCache) -> serde_json::Value {
-    let mut seen_catalogs = HashSet::new();
-    let mut seen_packs = HashSet::new();
-    let mut seen_definition_slices = HashSet::new();
+    // One census-wide set distinguishes allocation identity from equal values,
+    // including slices reached through different fields or variant maps.
+    fn first_allocation<T: ?Sized + 'static>(
+        seen: &mut HashSet<(std::any::TypeId, usize)>,
+        allocation: &Arc<T>,
+    ) -> bool {
+        seen.insert((
+            std::any::TypeId::of::<T>(),
+            Arc::as_ptr(allocation) as *const () as usize,
+        ))
+    }
+
+    fn definition_bytes(
+        seen: &mut HashSet<(std::any::TypeId, usize)>,
+        definitions: &Arc<[ToolDefinition]>,
+    ) -> usize {
+        if first_allocation(seen, definitions) {
+            definitions
+                .len()
+                .saturating_mul(std::mem::size_of::<ToolDefinition>())
+                .saturating_add(2 * std::mem::size_of::<usize>())
+        } else {
+            0
+        }
+    }
+
+    let mut seen = HashSet::new();
     let mut definition_slice_bytes = 0_usize;
     let mut pack_payload_bytes = 0_usize;
     let mut catalog_entry_bytes = 0_usize;
-    let mut account_definitions = |definitions: &Arc<[ToolDefinition]>| {
-        if seen_definition_slices.insert(Arc::as_ptr(definitions) as *const () as usize) {
-            definition_slice_bytes = definition_slice_bytes.saturating_add(
-                definitions
-                    .len()
-                    .saturating_mul(std::mem::size_of::<ToolDefinition>())
-                    .saturating_add(2 * std::mem::size_of::<usize>()),
-            );
-        }
-    };
     for catalog in cache.packs.values() {
-        if seen_catalogs.insert(Arc::as_ptr(catalog) as usize) {
+        if first_allocation(&mut seen, catalog) {
             catalog_entry_bytes = catalog_entry_bytes
                 .saturating_add(std::mem::size_of::<CachedTurnToolCatalog>())
                 .saturating_add(2 * std::mem::size_of::<usize>());
         }
         let packs = &catalog.packs;
-        if !seen_packs.insert(Arc::as_ptr(packs) as usize) {
+        if !first_allocation(&mut seen, packs) {
             continue;
         }
         pack_payload_bytes = pack_payload_bytes
             .saturating_add(std::mem::size_of::<SharedToolPacks>())
             .saturating_add(2 * std::mem::size_of::<usize>())
-            .saturating_add(
-                packs
-                    .local_web_tool_names
-                    .len()
-                    .saturating_mul(std::mem::size_of::<String>()),
-            )
-            .saturating_add(
-                packs
-                    .local_web_tool_names
-                    .iter()
-                    .map(String::capacity)
-                    .sum::<usize>(),
-            )
-            .saturating_add(packs.current_digest.capacity())
-            .saturating_add(
-                packs
-                    .variants
-                    .capacity()
-                    .saturating_mul(std::mem::size_of::<(
-                        Vec<String>,
-                        (Arc<[ToolDefinition]>, String),
-                    )>()),
-            );
-        account_definitions(&packs.base);
-        account_definitions(&packs.current);
-        if let Some((fallback, digest)) = &packs.fallback {
-            account_definitions(fallback);
-            pack_payload_bytes = pack_payload_bytes.saturating_add(digest.capacity());
-        }
-        for (names, (definitions, digest)) in packs.variants.iter() {
-            account_definitions(definitions);
+            .saturating_add(packs.current_digest.capacity());
+        if first_allocation(&mut seen, &packs.local_web_tool_names) {
             pack_payload_bytes = pack_payload_bytes
                 .saturating_add(
-                    names
-                        .capacity()
+                    packs
+                        .local_web_tool_names
+                        .len()
                         .saturating_mul(std::mem::size_of::<String>()),
                 )
-                .saturating_add(names.iter().map(String::capacity).sum::<usize>())
-                .saturating_add(digest.capacity());
+                .saturating_add(
+                    packs
+                        .local_web_tool_names
+                        .iter()
+                        .map(String::capacity)
+                        .sum::<usize>(),
+                );
+        }
+        definition_slice_bytes = definition_slice_bytes
+            .saturating_add(definition_bytes(&mut seen, &packs.base))
+            .saturating_add(definition_bytes(&mut seen, &packs.current));
+        if let Some((fallback, digest)) = &packs.fallback {
+            definition_slice_bytes =
+                definition_slice_bytes.saturating_add(definition_bytes(&mut seen, fallback));
+            pack_payload_bytes = pack_payload_bytes.saturating_add(digest.capacity());
+        }
+        if first_allocation(&mut seen, &packs.variants) {
+            pack_payload_bytes =
+                pack_payload_bytes.saturating_add(packs.variants.capacity().saturating_mul(
+                    std::mem::size_of::<(Vec<String>, (Arc<[ToolDefinition]>, String))>(),
+                ));
+            for (names, (definitions, digest)) in packs.variants.iter() {
+                definition_slice_bytes =
+                    definition_slice_bytes.saturating_add(definition_bytes(&mut seen, definitions));
+                pack_payload_bytes = pack_payload_bytes
+                    .saturating_add(
+                        names
+                            .capacity()
+                            .saturating_mul(std::mem::size_of::<String>()),
+                    )
+                    .saturating_add(names.iter().map(String::capacity).sum::<usize>())
+                    .saturating_add(digest.capacity());
+            }
         }
     }
     let key_and_pointer_slots = cache.packs.capacity().saturating_mul(
