@@ -4043,16 +4043,20 @@ The pass starts from tracked Rust source and Cargo target roots of any extension
 then follows literal code include and module paths. Included item and expression
 source both receive definition checks, including BOMs and shebangs.
 
-Test-only code means a file or item explicitly gated by `#[cfg(test)]` (including
-a compound cfg that requires `test`), a module or include reached exclusively
-from that code, a Cargo test target, or a file in a `tests/` directory. A `*_tests.rs` filename alone
-is insufficient: its declaration or include must establish the test-only
-boundary. Only parsed test gates establish this boundary; opaque macro input
-requires review. A production module or include always causes its input to be scanned,
-even if that file is also used by tests or lives in `tests/`. A test-only macro
-exported or otherwise available by name to non-test source still needs review
-when that source invokes it. The guard checks those uses as well. Other cfg
-conditions, including `#[cfg(any())]`, do not grant a test-only exemption.
+Test-only code is an item or module whose own parsed attributes include exactly
+`#[cfg(test)]`, or a file compiled only as a Cargo test, bench or example target
+(under `tests/` or `benches/`, or declared as such in Cargo.toml). Compound cfg
+forms such as `cfg(any(test, feature = "fixture"))` and `cfg(all(test, unix))`
+do not grant this exemption. A `*_tests.rs` filename alone grants no exemption;
+a non-test module or include of that file needs review. Production inputs are
+scanned even when a test declaration also uses the file. Only parsed syntax
+establishes a test boundary; opaque macro input needs review. Definitions inside
+an exact test boundary are exempt without analyzing calls, imports or aliases.
+
+Test regions use syntax-tree spans converted from character columns to checked
+UTF-8 byte offsets. Unicode anywhere in source preserves definition hashes and
+review-table matching. A parse, span or removal error makes the guard fail closed
+with a source diagnostic.
 
 Cargo roots own their directory for ordinary child modules. File-relative
 `#[path]` inputs use the source file directory; inline modules extend or select

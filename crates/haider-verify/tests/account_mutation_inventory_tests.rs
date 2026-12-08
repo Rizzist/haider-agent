@@ -227,24 +227,11 @@ fn test_only(attrs: &[Attribute]) -> bool {
 }
 
 fn macro_test_only(attrs: &[Attribute]) -> bool {
-    fn mentions_test(meta: &Meta) -> bool {
-        match meta {
-            Meta::Path(path) => path_name(path).as_deref() == Some("test"),
-            Meta::List(list) => list
-                .parse_args_with(
-                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
-                )
-                .is_ok_and(|nested| nested.iter().any(mentions_test)),
-            _ => false,
-        }
-    }
-    attrs
-        .iter()
-        .filter(|attr| path_name(attr.path()).as_deref() == Some("cfg"))
-        .any(|attr| {
-            attr.parse_args::<Meta>()
-                .is_ok_and(|meta| mentions_test(&meta) && implies_test(&meta))
-        })
+    attrs.iter().any(|attr| {
+        path_name(attr.path()).as_deref() == Some("cfg")
+            && matches!(attr.parse_args::<Meta>(), Ok(Meta::Path(path))
+                if path_name(&path).as_deref() == Some("test"))
+    })
 }
 
 fn item_attributes(item: &syn::Item) -> &[Attribute] {
@@ -503,7 +490,15 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         {
             continue;
         }
-        let remaining = production_text(&source, true);
+        let remaining = match production_text(&source, true) {
+            Ok(remaining) => remaining,
+            Err(error) if path.extension().is_some_and(|ext| ext == "rs") => {
+                panic!("{}: guard fails closed: {error}", path.display());
+            }
+            // Non-Rust tracked data gets the complete raw scan, with no syntax
+            // exemptions. Code loaded from it is parsed by the input guard.
+            Err(_) => source.to_string(),
+        };
         let remaining = if reviewed_data {
             remaining.replace("warnings", "")
         } else {
@@ -723,7 +718,73 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
 
 // Parsing here only identifies text that is safe to omit. Detection itself is
 // raw and independent of whether the file or its macro tokens parse as Rust.
-fn production_text(source: &str, reviewed_allowances: bool) -> String {
+// Keep byte lengths and line numbers when accepting Rust's BOM/shebang prefix.
+fn source_without_prefix(source: &str) -> String {
+    let mut source = source.to_owned();
+    let start = if source.starts_with('\u{feff}') {
+        source.replace_range(..3, "   ");
+        3
+    } else {
+        0
+    };
+    let rest = &source[start..];
+    if let Some(after) = rest.strip_prefix("#!")
+        && !after.trim_start().starts_with('[')
+    {
+        let end = rest.find('\n').unwrap_or(rest.len()) + start;
+        source.replace_range(start..end, &" ".repeat(end - start));
+    }
+    source
+}
+
+// proc_macro2 columns count characters; source slices use UTF-8 byte offsets.
+fn source_byte_offset(source: &str, position: proc_macro2::LineColumn) -> Result<usize, String> {
+    let line = position
+        .line
+        .checked_sub(1)
+        .ok_or("span has no source line")?;
+    let start = if line == 0 {
+        0
+    } else {
+        source
+            .match_indices('\n')
+            .nth(line - 1)
+            .map(|(index, _)| index + 1)
+            .ok_or("span line is outside source")?
+    };
+    let text = source[start..]
+        .split('\n')
+        .next()
+        .ok_or("missing source line")?;
+    let column = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain(std::iter::once(text.len()))
+        .nth(position.column)
+        .ok_or("span column is outside source line")?;
+    Ok(start + column)
+}
+
+fn remove_source_spans(source: &str, spans: Vec<proc_macro2::Span>) -> Result<String, String> {
+    let mut bytes = source.as_bytes().to_vec();
+    for span in spans {
+        let start = source_byte_offset(source, span.start())?;
+        let end = source_byte_offset(source, span.end())?;
+        let region = bytes
+            .get_mut(start..end)
+            .ok_or("invalid source span range")?;
+        for byte in region {
+            if *byte != b'\n' {
+                *byte = b' ';
+            }
+        }
+    }
+    String::from_utf8(bytes).map_err(|error| format!("source removal is not UTF-8: {error}"))
+}
+
+fn production_text(source: &str, reviewed_allowances: bool) -> Result<String, String> {
+    let source = source_without_prefix(source);
+    let source = source.as_str();
     struct Exemptions {
         spans: Vec<proc_macro2::Span>,
         reviewed_allowances: bool,
@@ -833,33 +894,18 @@ fn production_text(source: &str, reviewed_allowances: bool) -> String {
             }
         }
     }
-    let Ok(ast) = syn::parse_file(source) else {
-        return source.to_owned();
-    };
+    let ast = syn::parse_file(source)
+        .map_err(|error| format!("production source parse failed: {error}"))?;
     // A crate explicitly disabled outside test has no production expansion.
     if test_only(&ast.attrs) {
-        return String::new();
+        return Ok(String::new());
     }
     let mut exemptions = Exemptions {
         spans: Vec::new(),
         reviewed_allowances,
     };
     exemptions.visit_file(&ast);
-    let mut bytes = source.as_bytes().to_vec();
-    let mut lines = vec![0];
-    for (i, b) in source.bytes().enumerate() {
-        if b == b'\n' {
-            lines.push(i + 1);
-        }
-    }
-    for span in exemptions.spans {
-        let start = span.start();
-        let end = span.end();
-        let a = lines[start.line - 1] + start.column;
-        let b = lines[end.line - 1] + end.column;
-        bytes[a..b].fill(b' ');
-    }
-    String::from_utf8(bytes).expect("ASCII replacement preserves UTF-8")
+    remove_source_spans(source, exemptions.spans)
 }
 
 fn raw_policy_tokens(source: &str) -> bool {
@@ -986,7 +1032,9 @@ fn raw_scan_covers_generated_and_included_allowances() {
                 format!("#[{level}({lint})] fn included() {{}}"),
             ] {
                 assert!(
-                    raw_policy_tokens(&production_text(&source, false)),
+                    raw_policy_tokens(
+                        &production_text(&source, false).expect("valid policy fixture")
+                    ),
                     "raw source escaped: {source}"
                 );
                 rows += 1;
@@ -1010,7 +1058,9 @@ fn raw_scan_covers_generated_and_included_allowances() {
                 ),
             ] {
                 assert!(
-                    raw_policy_tokens(&production_text(&source, false)),
+                    raw_policy_tokens(
+                        &production_text(&source, false).expect("valid policy fixture")
+                    ),
                     "constructed lint group escaped: {source}"
                 );
                 rows += 1;
@@ -1032,7 +1082,7 @@ fn raw_scan_covers_generated_and_included_allowances() {
         "#[cfg_attr(all(unix, not(test)), allow(clippy::needless_return))] fn f() {}",
     ] {
         assert!(
-            !raw_policy_tokens(&production_text(source, false)),
+            !raw_policy_tokens(&production_text(source, false).expect("valid policy fixture")),
             "negative control rejected: {source}"
         );
     }
@@ -1731,219 +1781,75 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
 #[derive(Default)]
 struct MacroTestCode {
     spans: Vec<proc_macro2::Span>,
-    definitions: Vec<syn::ItemMacro>,
-    testing: bool,
 }
 
 impl<'ast> Visit<'ast> for MacroTestCode {
     fn visit_file(&mut self, file: &'ast syn::File) {
-        self.testing |= macro_test_only(&file.attrs);
-        if self.testing {
+        if macro_test_only(&file.attrs) {
             self.spans.push(file.span());
+        } else {
+            visit::visit_file(self, file);
         }
-        visit::visit_file(self, file);
     }
     fn visit_item(&mut self, item: &'ast syn::Item) {
-        let prior = self.testing;
-        self.testing |= macro_test_only(item_attributes(item));
-        if self.testing {
+        if macro_test_only(item_attributes(item)) {
             self.spans.push(item.span());
-        }
-        visit::visit_item(self, item);
-        self.testing = prior;
-    }
-    fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
-        let prior = self.testing;
-        self.testing |= macro_test_only(&item.attrs);
-        if self.testing {
-            self.spans.push(item.span());
-        }
-        visit::visit_impl_item_fn(self, item);
-        self.testing = prior;
-    }
-    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
-        if self.testing && macro_definition_position(item).is_some() {
-            self.definitions.push(item.clone());
-        }
-    }
-}
-
-fn without_test_code(source: &str) -> String {
-    let mut test = MacroTestCode::default();
-    if let Ok(ast) = syn::parse_file(source) {
-        test.visit_file(&ast);
-    } else if let Ok(expression) = syn::parse_str::<syn::Expr>(source) {
-        test.visit_expr(&expression);
-    } else {
-        return source.into();
-    }
-    let mut bytes = source.as_bytes().to_vec();
-    let mut lines = vec![0];
-    for (i, byte) in source.bytes().enumerate() {
-        if byte == b'\n' {
-            lines.push(i + 1);
-        }
-    }
-    for span in test.spans {
-        let start = span.start();
-        let end = span.end();
-        if start.line == 0 {
-            continue;
-        }
-        for byte in
-            &mut bytes[lines[start.line - 1] + start.column..lines[end.line - 1] + end.column]
-        {
-            if *byte != b'\n' {
-                *byte = b' ';
-            }
-        }
-    }
-    String::from_utf8(bytes).expect("test code replacement")
-}
-
-// A name alone never makes a source file test-only. Discover cfg(test) inputs
-// and their descendants, then let every production edge override that boundary.
-fn test_definition_files(
-    set: &SourceSet,
-    roots: &BTreeSet<PathBuf>,
-    test_roots: &BTreeSet<PathBuf>,
-) -> BTreeSet<PathBuf> {
-    let mut pending: Vec<_> = set
-        .files
-        .iter()
-        .filter(|file| file.extension().is_some_and(|ext| ext == "rs"))
-        .map(|file| set.root.join(file))
-        .chain(roots.iter().cloned())
-        .map(|file| {
-            let directory = if roots.contains(&file)
-                || (!set.root.join("Cargo.toml").is_file()
-                    && matches!(
-                        file.file_name().and_then(|name| name.to_str()),
-                        Some("lib.rs" | "main.rs")
-                    )) {
-                file.parent().expect("root parent").into()
-            } else {
-                ordinary_module_directory(&file)
-            };
-            (file, directory)
-        })
-        .collect();
-    let mut graph = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
-    let mut tests = test_roots.clone();
-    let mut seen = BTreeSet::new();
-    while let Some((file, directory)) = pending.pop() {
-        let Ok(file) = file.canonicalize() else {
-            continue;
-        };
-        if !seen.insert((file.clone(), directory.clone())) {
-            continue;
-        }
-        let Ok(source) = fs::read_to_string(&file) else {
-            continue;
-        };
-        let ast = syn::parse_file(&source);
-        let expression = if ast.is_err() {
-            syn::parse_str::<syn::Expr>(&source).ok()
         } else {
-            None
-        };
-        let mut visitor = DefinitionInputs {
-            file_directory: file.parent().expect("source parent").into(),
-            directory,
-            inline: false,
-            inputs: Vec::new(),
-            test_inputs: Vec::new(),
-            errors: Vec::new(),
-        };
-        if let Ok(ast) = &ast {
-            visitor.visit_file(ast);
-        } else if let Some(expression) = &expression {
-            visitor.visit_expr(expression);
-        }
-        if file
-            .strip_prefix(&set.root)
-            .unwrap_or(&file)
-            .components()
-            .any(|part| part.as_os_str() == "tests")
-            || ast.as_ref().is_ok_and(|ast| macro_test_only(&ast.attrs))
-        {
-            tests.insert(file.clone());
-        }
-        for (input, _) in &visitor.test_inputs {
-            if let Ok(input) = input.canonicalize() {
-                tests.insert(input);
-            }
-        }
-        let inputs: Vec<_> = visitor
-            .inputs
-            .into_iter()
-            .chain(visitor.test_inputs)
-            .filter_map(|(file, directory)| file.canonicalize().ok().map(|file| (file, directory)))
-            .collect();
-        pending.extend(inputs.iter().cloned());
-        graph
-            .entry(file)
-            .or_default()
-            .extend(inputs.into_iter().map(|(file, _)| file));
-    }
-    let mut pending: Vec<_> = tests.iter().cloned().collect();
-    while let Some(file) = pending.pop() {
-        if let Some(inputs) = graph.get(&file) {
-            for input in inputs {
-                if tests.insert(input.clone()) {
-                    pending.push(input.clone());
-                }
-            }
+            visit::visit_item(self, item);
         }
     }
-    tests
-}
-
-#[derive(Default)]
-struct MacroImports(BTreeMap<String, BTreeSet<String>>);
-impl<'ast> Visit<'ast> for MacroImports {
-    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
-        fn names(tree: &syn::UseTree, aliases: &mut BTreeMap<String, BTreeSet<String>>) {
-            match tree {
-                syn::UseTree::Path(path) => names(&path.tree, aliases),
-                syn::UseTree::Rename(rename) => {
-                    aliases
-                        .entry(
-                            rename
-                                .rename
-                                .to_string()
-                                .trim_start_matches("r#")
-                                .to_owned(),
-                        )
-                        .or_default()
-                        .insert(rename.ident.to_string().trim_start_matches("r#").to_owned());
-                }
-                syn::UseTree::Group(group) => {
-                    for tree in &group.items {
-                        names(tree, aliases);
-                    }
-                }
-                _ => {}
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let attrs = match item {
+            syn::ImplItem::Const(i) => &i.attrs,
+            syn::ImplItem::Fn(i) => &i.attrs,
+            syn::ImplItem::Type(i) => &i.attrs,
+            syn::ImplItem::Macro(i) => &i.attrs,
+            _ => {
+                visit::visit_impl_item(self, item);
+                return;
             }
+        };
+        if macro_test_only(attrs) {
+            self.spans.push(item.span());
+        } else {
+            visit::visit_impl_item(self, item);
         }
-        names(&item.tree, &mut self.0);
+    }
+    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
+        let attrs = match item {
+            syn::TraitItem::Const(i) => &i.attrs,
+            syn::TraitItem::Fn(i) => &i.attrs,
+            syn::TraitItem::Type(i) => &i.attrs,
+            syn::TraitItem::Macro(i) => &i.attrs,
+            _ => {
+                visit::visit_trait_item(self, item);
+                return;
+            }
+        };
+        if macro_test_only(attrs) {
+            self.spans.push(item.span());
+        } else {
+            visit::visit_trait_item(self, item);
+        }
     }
 }
 
-fn macro_call_names(stream: TokenStream, calls: &mut BTreeSet<String>) {
-    let tokens: Vec<_> = stream.into_iter().collect();
-    let mut i = 0;
-    while i < tokens.len() {
-        if punct(tokens.get(i + 1), '!')
-            && let Some(name) = token_name(&tokens[i])
-        {
-            calls.insert(name);
-        }
-        if let TokenTree::Group(group) = &tokens[i] {
-            macro_call_names(group.stream(), calls);
-        }
-        i += 1;
+fn without_test_code(source: &str) -> Result<String, String> {
+    let source = source_without_prefix(source);
+    let source = source.as_str();
+    let mut test = MacroTestCode::default();
+    match syn::parse_file(source) {
+        Ok(ast) => test.visit_file(&ast),
+        Err(file_error) => match syn::parse_str::<syn::Expr>(source) {
+            Ok(expression) => test.visit_expr(&expression),
+            Err(expression_error) => {
+                return Err(format!(
+                    "source parse failed (items: {file_error}; expression: {expression_error})"
+                ));
+            }
+        },
     }
+    remove_source_spans(source, test.spans)
 }
 
 fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
@@ -1969,7 +1875,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
                         .as_array()
                         .expect("target kind")
                         .iter()
-                        .any(|kind| kind == "test")
+                        .any(|kind| matches!(kind.as_str(), Some("test" | "bench" | "example")))
                     {
                         test_roots.insert(file);
                     } else {
@@ -1992,52 +1898,74 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
                 .map(|file| set.root.join(file)),
         );
     }
-    let test_files = test_definition_files(set, &configured_roots, &test_roots);
-    let mut test_definitions = BTreeMap::new();
-    let candidates: BTreeSet<_> = set
-        .files
-        .iter()
-        .filter(|file| file.extension().is_some_and(|ext| ext == "rs"))
-        .map(|file| set.root.join(file))
-        .chain(test_files.iter().cloned())
-        .chain(configured_roots.iter().cloned())
-        .collect();
-    for file in candidates {
-        let Ok(source) = fs::read_to_string(&file) else {
-            continue;
-        };
-        let mut test = MacroTestCode {
-            testing: test_files.contains(&file),
-            ..Default::default()
-        };
-        if let Ok(ast) = syn::parse_file(&source) {
-            test.visit_file(&ast);
-        } else if let Ok(expression) = syn::parse_str::<syn::Expr>(&source) {
-            test.visit_expr(&expression);
-        }
-        let integration = file
-            .strip_prefix(&set.root)
-            .unwrap_or(&file)
+    // Parsed cfg(test) module/include declarations establish a file boundary.
+    // There is no macro invocation or alias analysis: production inputs below
+    // always scan their definitions, irrespective of test declarations.
+    let mut test_files = test_roots;
+    for file in &set.files {
+        if file
             .components()
-            .any(|part| part.as_os_str() == "tests");
-        test_definitions.extend(
-            test.definitions
+            .any(|part| matches!(part.as_os_str().to_str(), Some("tests" | "benches")))
+        {
+            test_files.insert(set.root.join(file));
+        }
+        if file.extension().is_none_or(|ext| ext != "rs") {
+            continue;
+        }
+        let file = set.root.join(file);
+        let source = match fs::read_to_string(&file) {
+            Ok(source) => source,
+            Err(error) => {
+                review
+                    .errors
+                    .push(format!("{}: guard fails closed: {error}", file.display()));
+                continue;
+            }
+        };
+        let source = source_without_prefix(&source);
+        let ast = syn::parse_file(&source);
+        let expression = if ast.is_err() {
+            syn::parse_str::<syn::Expr>(&source).ok()
+        } else {
+            None
+        };
+        if ast.is_err() && expression.is_none() {
+            review.errors.push(format!(
+                "{}: guard fails closed: source parse failed: {}",
+                file.display(),
+                ast.err().expect("parse error")
+            ));
+            continue;
+        }
+        let mut inputs = DefinitionInputs {
+            file_directory: file.parent().expect("source parent").into(),
+            directory: if configured_roots.contains(&file)
+                || (!has_manifest
+                    && matches!(
+                        file.file_name().and_then(|n| n.to_str()),
+                        Some("lib.rs" | "main.rs")
+                    )) {
+                file.parent().expect("root parent").into()
+            } else {
+                ordinary_module_directory(&file)
+            },
+            inline: false,
+            inputs: Vec::new(),
+            test_inputs: Vec::new(),
+            errors: Vec::new(),
+        };
+        if let Ok(ast) = &ast {
+            inputs.visit_file(ast);
+        } else if let Some(expression) = &expression {
+            inputs.visit_expr(expression);
+        }
+        test_files.extend(
+            inputs
+                .test_inputs
                 .into_iter()
-                .filter(|definition| {
-                    !integration
-                        || definition
-                            .attrs
-                            .iter()
-                            .any(|attr| path_name(attr.path()).as_deref() == Some("macro_export"))
-                })
-                .map(|definition| {
-                    let position = definition.mac.path.span().start();
-                    ((file.clone(), position.line, position.column), definition)
-                }),
+                .filter_map(|(file, _)| file.canonicalize().ok()),
         );
     }
-    let mut calls = BTreeSet::new();
-    let mut imports = MacroImports::default();
     let mut pending: Vec<_> = set
         .files
         .iter()
@@ -2080,36 +2008,25 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
         if !seen.insert((file.clone(), file_directory.clone(), directory.clone())) {
             continue;
         }
-        let source = fs::read_to_string(&file).expect("macro definition source");
-        let source = source.strip_prefix('\u{feff}').unwrap_or(&source);
-        let source = if let Some(after) = source.strip_prefix("#!") {
-            let attribute = after
-                .parse::<TokenStream>()
-                .ok()
-                .and_then(|stream| stream.into_iter().next())
-                .is_some_and(|token| {
-                    matches!(token, TokenTree::Group(group)
-                    if group.delimiter() == proc_macro2::Delimiter::Bracket)
-                });
-            if attribute {
-                source
-            } else {
-                source.split_once('\n').map_or("", |(_, rest)| rest)
+        let source = match fs::read_to_string(&file) {
+            Ok(source) => source,
+            Err(error) => {
+                review.errors.push(format!(
+                    "{}: guard fails closed: source read failed: {error}",
+                    file.display()
+                ));
+                continue;
             }
-        } else {
-            source
         };
-        let mut test = MacroTestCode::default();
-        if let Ok(ast) = syn::parse_file(source) {
-            test.visit_file(&ast);
-        } else if let Ok(expression) = syn::parse_str::<syn::Expr>(source) {
-            test.visit_expr(&expression);
-        }
-        test_definitions.extend(test.definitions.into_iter().map(|definition| {
-            let position = definition.mac.path.span().start();
-            ((file.clone(), position.line, position.column), definition)
-        }));
-        let source = without_test_code(source);
+        let source = match without_test_code(&source) {
+            Ok(source) => source,
+            Err(error) => {
+                review
+                    .errors
+                    .push(format!("{}: guard fails closed: {error}", file.display()));
+                continue;
+            }
+        };
         let source = source.as_str();
         let ast = syn::parse_file(source);
         let expression = if ast.is_err() {
@@ -2128,16 +2045,23 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
             Ok(ast) => ast.to_token_stream(),
             Err(_) => match source.parse::<TokenStream>() {
                 Ok(tokens) => tokens,
-                Err(_) => continue,
+                Err(error) => {
+                    review.errors.push(format!(
+                        "{}: guard fails closed: source tokenization failed: {error}",
+                        file.display()
+                    ));
+                    continue;
+                }
             },
         };
+        if ast.is_err() && expression.is_none() {
+            review.errors.push(format!(
+                "{}: guard fails closed: filtered source parse failed",
+                file.display()
+            ));
+            continue;
+        }
         if scanned.insert((file.clone(), file_directory.clone())) {
-            if let Ok(ast) = &ast {
-                imports.visit_file(ast);
-            } else if let Some(expression) = &expression {
-                imports.visit_expr(expression);
-            }
-            macro_call_names(tokens.clone(), &mut calls);
             let mut inputs = Vec::new();
             review.tokens(
                 set,
@@ -2181,35 +2105,6 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
                 .into_iter()
                 .map(|(file, directory)| (file, Some(directory))),
         );
-    }
-    loop {
-        let before = calls.len();
-        for (alias, originals) in &imports.0 {
-            if calls.contains(alias) {
-                calls.extend(originals.iter().cloned());
-            }
-        }
-        if calls.len() == before {
-            break;
-        }
-    }
-    for ((file, _, _), definition) in test_definitions {
-        let name = definition.ident.as_ref().expect("macro name").to_string();
-        let name = name.trim_start_matches("r#");
-        if calls.contains(name) {
-            let tokens = definition.to_token_stream();
-            let mut inputs = Vec::new();
-            let mut parsed = ParsedMacroDefinitions::default();
-            parsed.visit_item_macro(&definition);
-            review.tokens(
-                set,
-                &file,
-                tokens,
-                &mut inputs,
-                file.parent().expect("macro parent"),
-                &parsed.0,
-            );
-        }
     }
 
     review
@@ -5032,7 +4927,7 @@ fn macro_review_table_rejects_hash_path_duplicates_and_stale_rows() {
 }
 
 #[test]
-fn test_only_macro_boundary_follows_cfg_and_production_uses() {
+fn test_only_macro_boundary_uses_exact_cfg_and_cargo_targets() {
     let fixture = TestSources::new("macro-test-boundary");
     let directory = fixture.0.canonicalize().expect("fixture root");
     fs::create_dir_all(directory.join("src")).expect("source directory");
@@ -5077,7 +4972,7 @@ fn test_only_macro_boundary_follows_cfg_and_production_uses() {
                 "#[cfg(test)] mod checks {{ #[macro_export] {definition} }} fn value() {{ crate::only_test!(); }}"
             ),
             "",
-            true,
+            false,
         ),
         (
             "production alias",
@@ -5085,7 +4980,7 @@ fn test_only_macro_boundary_follows_cfg_and_production_uses() {
                 "#[cfg(test)] mod checks {{ #[macro_export] {definition} }} use crate::only_test as selected; fn value() {{ selected!(); }}"
             ),
             "",
-            true,
+            false,
         ),
         (
             "production raw alias",
@@ -5093,7 +4988,7 @@ fn test_only_macro_boundary_follows_cfg_and_production_uses() {
                 "#[cfg(test)] mod checks {{ #[macro_export] {definition} }} use crate::r#only_test as r#selected; fn value() {{ r#selected!(); }}"
             ),
             "",
-            true,
+            false,
         ),
         (
             "production transcriber",
@@ -5101,7 +4996,7 @@ fn test_only_macro_boundary_follows_cfg_and_production_uses() {
                 "#[cfg(test)] mod checks {{ #[macro_export] {definition} }} macro_rules! relay {{ () => {{ only_test!() }}; }} fn value() {{ relay!(); }}"
             ),
             "",
-            true,
+            false,
         ),
         (
             "test method",
@@ -5255,4 +5150,292 @@ fn test_only_macro_boundary_follows_cfg_and_production_uses() {
             review.errors
         );
     }
+}
+
+#[test]
+fn cargo_test_bench_and_example_files_have_no_macro_call_analysis() {
+    let fixture = TestSources::new("cargo-macro-test-boundary");
+    let directory = fixture.0.canonicalize().expect("fixture root");
+    fs::create_dir_all(directory.join("src")).expect("source directory");
+    let definition = "macro_rules! candidate { () => { 35 }; }";
+    fs::write(directory.join("Cargo.toml"), "[package]\nname='macro-boundary'\nversion='0.1.0'\nedition='2024'\nautotests=false\nautobenches=false\nautoexamples=false\n[workspace]\n[[test]]\nname='check'\npath='check.inc'\n[[bench]]\nname='bench'\npath='bench.inc'\n[[example]]\nname='sample'\npath='sample.inc'\n").expect("manifest");
+    fs::write(
+        directory.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname = \"macro-boundary\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("lockfile");
+    fs::write(directory.join("src/lib.rs"), "").expect("library");
+    for file in ["check.inc", "bench.inc", "sample.inc"] {
+        fs::write(directory.join(file), definition).expect("test target");
+    }
+    for file in ["tests/check.rs", "benches/check.rs"] {
+        fs::create_dir_all(directory.join(file).parent().expect("parent")).expect("test directory");
+        fs::write(directory.join(file), definition).expect("test source");
+    }
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&directory)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let set = SourceSet::tracked(&directory);
+    let review = review_workspace_macro_definitions(&set);
+    assert!(
+        review.errors.is_empty(),
+        "test/bench/example targets: {:?}",
+        review.errors
+    );
+    for file in [
+        "check.inc",
+        "bench.inc",
+        "sample.inc",
+        "tests/check.rs",
+        "benches/check.rs",
+    ] {
+        fs::write(
+            directory.join("src/lib.rs"),
+            format!("include!(\"../{file}\");"),
+        )
+        .expect("production include");
+        assert!(
+            review_workspace_macro_definitions(&set)
+                .errors
+                .iter()
+                .any(|e| e.contains("macro candidate requires review")),
+            "production include must be reviewed: {file}"
+        );
+    }
+    for source in [
+        "#[cfg(test)] fn check() { macro_rules! format { () => { 35 }; } let _ = format!(); } pub fn value() -> String { format!(\"ok\") }",
+        "#[cfg(test)] mod checks { #[macro_export] macro_rules! candidate { () => { 35 }; } } #[cfg(test)] use candidate as selected; #[cfg(not(test))] use std::line as selected; pub fn value() -> u32 { selected!() }",
+    ] {
+        fs::write(directory.join("src/lib.rs"), source).expect("test code");
+        assert!(
+            review_workspace_macro_definitions(&set).errors.is_empty(),
+            "calls and aliases cannot revoke an exact test boundary"
+        );
+        fs::write(
+            directory.join("src/lib.rs"),
+            source.replace("#[cfg(test)]", "#[cfg(any(test, feature=\"fixture\"))]"),
+        )
+        .expect("compound gate");
+        assert!(
+            !review_workspace_macro_definitions(&set).errors.is_empty(),
+            "compound test cfg does not grant exemption"
+        );
+    }
+}
+
+#[test]
+fn unicode_test_regions_preserve_production_definitions_and_review_rows() {
+    let fixture = TestSources::new("unicode-test-regions");
+    let directory = fixture.0.canonicalize().expect("fixture root");
+    fs::create_dir_all(directory.join("src")).expect("source directory");
+    let file = directory.join("src/lib.rs");
+    fs::write(&file, "").expect("source");
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&directory)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let mut set = SourceSet::tracked(&directory);
+    let definition = "macro_rules! candidate { () => { 35 }; }";
+    for text in ["été", "漢字", "فارسی", "😀", "ascii", "e\\u{e9}"] {
+        for (prefix, suffix) in [
+            ("", ""),
+            ("#![forbid(clippy::disallowed_methods)]", ""),
+            ("mod inner {", "}"),
+            ("mod outer { mod inner {", "}}"),
+            ("fn value() {", "}"),
+            ("const _: () = {", "};"),
+            ("struct S; impl S { fn value() {", "}}"),
+            ("#[cfg(feature=\"fixture\")] mod inner {", "}"),
+            ("", "pub(crate) use candidate;"),
+            ("mod inner {", "pub(crate) use candidate; }"),
+        ] {
+            let source =
+                format!("{prefix} #[cfg(test)] const _: &str = \"{text}\"; {definition} {suffix}");
+            fs::write(&file, &source).expect("source");
+            let review = review_workspace_macro_definitions(&set);
+            assert_eq!(
+                review.definitions.len(),
+                1,
+                "definition lost: {source}: {:?}",
+                review.errors
+            );
+            assert_eq!(
+                review.errors.len(),
+                1,
+                "unreviewed definition must fail: {source}"
+            );
+            set.macro_reviews = review
+                .definitions
+                .values()
+                .map(|key| format!("{key}|Synthetic exact review.\n"))
+                .collect();
+            let reviewed = review_workspace_macro_definitions(&set);
+            assert!(
+                reviewed.errors.is_empty(),
+                "Unicode must preserve review: {:?}",
+                reviewed.errors
+            );
+            validate_macro_review_table(&reviewed, &set.macro_reviews);
+            set.macro_reviews.clear();
+        }
+        for prefix in [
+            format!("const _: &str = \"{text}\"; "),
+            format!("/* {text} */ "),
+            format!("\u{feff}#!/usr/bin/env rust-script {text}\n"),
+        ] {
+            let source = format!(
+                "{prefix} #[cfg(test)] fn check() {{ let _ = \"{text}\"; }} #[cfg(test)] mod nested {{ #[cfg(test)] fn check() {{}} }} {definition}"
+            );
+            fs::write(&file, &source).expect("source");
+            assert_eq!(
+                review_workspace_macro_definitions(&set).definitions.len(),
+                1,
+                "prefix and multiple test spans: {source}"
+            );
+        }
+        // Sibling policy filtering shares the same checked byte conversion.
+        for source in [
+            format!(
+                "#[cfg(test)] const _: &str = \"{text}\"; #[allow(clippy::all)] fn value() {{}}"
+            ),
+            format!(
+                "// {text}\n#[cfg(test)] fn check() {{ let _ = \"{text}\"; }} #[allow(clippy::all)] fn value() {{}}"
+            ),
+        ] {
+            assert!(raw_policy_tokens(
+                &production_text(&source, false).expect("valid Unicode source")
+            ));
+        }
+    }
+}
+
+#[test]
+fn macro_test_boundary_requires_exact_cfg_test() {
+    let definition = "macro_rules! candidate { () => { 35 }; }";
+    for gate in [
+        "any(test, feature=\"fixture\")",
+        "all(test, feature=\"fixture\")",
+        "all(test)",
+        "any(test)",
+        "feature=\"fixture\"",
+        "any()",
+        "not(not(test))",
+    ] {
+        let source = format!("#[cfg({gate})] {definition}");
+        assert!(
+            without_test_code(&source)
+                .expect("valid cfg source")
+                .contains("macro_rules"),
+            "only exact cfg(test) is test-only: {gate}"
+        );
+    }
+    for source in [
+        format!("#[cfg(test)] {definition}"),
+        format!("#[cfg(test)] mod checks {{ {definition} }}"),
+        format!("struct S; impl S {{ #[cfg(test)] fn check() {{ {definition} }} }}"),
+        format!("trait S {{ #[cfg(test)] fn check() {{ {definition} }} }}"),
+    ] {
+        assert!(
+            !without_test_code(&source)
+                .expect("valid test source")
+                .contains("macro_rules")
+        );
+    }
+    let fixture = TestSources::new("production-tests-filename");
+    let directory = fixture.0.canonicalize().expect("fixture root");
+    fs::write(directory.join("lib.rs"), "mod helper_tests;").expect("production module");
+    fs::write(directory.join("helper_tests.rs"), definition).expect("ordinary source");
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&directory)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let set = SourceSet::tracked(&directory);
+    for source in ["mod helper_tests;", "include!(\"helper_tests.rs\");"] {
+        fs::write(directory.join("lib.rs"), source).expect("production input");
+        assert!(
+            review_workspace_macro_definitions(&set)
+                .errors
+                .iter()
+                .any(|e| e.contains("macro candidate requires review")),
+            "non-test input needs review regardless of its filename: {source}"
+        );
+    }
+}
+
+#[test]
+fn invalid_macro_source_and_spans_fail_closed() {
+    for source in [
+        "fn incomplete(",
+        "fn incomplete() { let = 35; }",
+        "macro_rules! candidate {",
+        "#[cfg(test)] fn incomplete(",
+    ] {
+        assert!(
+            without_test_code(source).is_err(),
+            "guard must reject parse failure: {source}"
+        );
+        assert!(
+            production_text(source, false).is_err(),
+            "policy guard must reject parse failure: {source}"
+        );
+    }
+    for position in [
+        proc_macro2::LineColumn { line: 0, column: 0 },
+        proc_macro2::LineColumn { line: 2, column: 0 },
+        proc_macro2::LineColumn { line: 1, column: 2 },
+    ] {
+        assert!(source_byte_offset("😀", position).is_err());
+    }
+    assert_eq!(
+        source_byte_offset("😀", proc_macro2::LineColumn { line: 1, column: 1 }),
+        Ok(4)
+    );
+    assert_eq!(
+        source_byte_offset("漢\nفارسی", proc_macro2::LineColumn { line: 2, column: 5 }),
+        Ok("漢\nفارسی".len())
+    );
+    let span = syn::parse_file("fn longer() {} ").expect("source").span();
+    assert!(remove_source_spans("", vec![span]).is_err());
+
+    let fixture = TestSources::new("invalid-macro-source");
+    fs::write(fixture.0.join("lib.rs"), "fn incomplete(").expect("invalid source");
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&fixture.0)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let review = review_workspace_macro_definitions(&SourceSet::tracked(&fixture.0));
+    assert!(
+        review
+            .errors
+            .iter()
+            .any(|error| error.contains("guard fails closed")
+                && error.contains("source parse failed")),
+        "parse failure was swallowed: {:?}",
+        review.errors
+    );
 }
