@@ -1600,6 +1600,7 @@ struct DefinitionInputs {
     file_directory: PathBuf,
     directory: PathBuf,
     inline: bool,
+    opaque: bool,
     inputs: Vec<(PathBuf, PathBuf)>,
     test_inputs: Vec<(PathBuf, PathBuf)>,
     errors: Vec<String>,
@@ -1621,7 +1622,7 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
     fn visit_item(&mut self, item: &'ast syn::Item) {
         let start = self.inputs.len();
         visit::visit_item(self, item);
-        if macro_test_only(item_attributes(item)) {
+        if !self.opaque && macro_test_only(item_attributes(item)) {
             self.test_inputs.extend(self.inputs.drain(start..));
         }
     }
@@ -1629,7 +1630,7 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
         let start = self.inputs.len();
         visit::visit_impl_item_fn(self, item);
-        if macro_test_only(&item.attrs) {
+        if !self.opaque && macro_test_only(&item.attrs) {
             self.test_inputs.extend(self.inputs.drain(start..));
         }
     }
@@ -1695,7 +1696,11 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
             };
             parser.parse2(stream).expect("token groups");
         }
+        // Attributes inside macro arguments are tokens, not an item boundary.
+        let opaque = self.opaque;
+        self.opaque = true;
         groups(self, mac.tokens.clone());
+        self.opaque = opaque;
     }
 
     fn visit_item_mod(&mut self, module: &'ast ItemMod) {
@@ -1950,6 +1955,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
                 ordinary_module_directory(&file)
             },
             inline: false,
+            opaque: false,
             inputs: Vec::new(),
             test_inputs: Vec::new(),
             errors: Vec::new(),
@@ -2084,6 +2090,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
             file_directory: file_directory.clone(),
             directory,
             inline: false,
+            opaque: false,
             inputs: Vec::new(),
             test_inputs: Vec::new(),
             errors: Vec::new(),
@@ -5369,7 +5376,11 @@ fn macro_test_boundary_requires_exact_cfg_test() {
         );
     }
     let set = SourceSet::tracked(&directory);
-    for source in ["mod helper_tests;", "include!(\"helper_tests.rs\");"] {
+    for source in [
+        "mod helper_tests;",
+        "include!(\"helper_tests.rs\");",
+        "external_macro! { #[cfg(test)] mod helper_tests; }",
+    ] {
         fs::write(directory.join("lib.rs"), source).expect("production input");
         assert!(
             review_workspace_macro_definitions(&set)
