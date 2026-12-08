@@ -4040,7 +4040,7 @@ expression and block macros, unused definitions, cfg-gated definitions, private,
 exported and re-exported definitions, and definitions in functions, blocks,
 constants and nested modules. Lint inheritance does not grant a macro review.
 The pass starts from tracked Rust source and Cargo target roots of any extension,
-then follows literal `include!` and module paths. Included item and expression
+then follows literal code include and module paths. Included item and expression
 source both receive definition checks, including BOMs and shebangs.
 
 Test-only code means a file or item explicitly gated by `#[cfg(test)]` (including

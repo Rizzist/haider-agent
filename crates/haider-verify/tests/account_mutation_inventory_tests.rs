@@ -1595,7 +1595,11 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
         if path_name(&mac.path).as_deref() == Some("macro_rules") {
             return;
         }
-        if path_name(&mac.path).as_deref() == Some("include")
+        if mac
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident.to_string().trim_start_matches("r#") == "include")
             && let Ok(literal) = syn::parse2::<syn::LitStr>(mac.tokens.clone())
         {
             let file = self.file_directory.join(literal.value());
@@ -5228,4 +5232,27 @@ fn test_only_macro_boundary_follows_cfg_and_production_uses() {
             .any(|e| e.contains("macro only_test requires review")),
         "production include must revoke the test-only exemption in the scoped walk"
     );
+
+    for callee in [
+        "include",
+        "std::include",
+        "::std::include",
+        "core::include",
+        "::core::include",
+        "r#include",
+        "std::r#include",
+    ] {
+        fs::write(
+            &file,
+            format!("#[cfg(test)] {callee}!(\"helper_tests.rs\");"),
+        )
+        .expect("test-only include");
+        fs::write(directory.join("src/helper_tests.rs"), definition).expect("test-only helper");
+        let review = review_workspace_macro_definitions(&set);
+        assert!(
+            review.errors.is_empty(),
+            "test-only include spelling {callee}: {:?}",
+            review.errors
+        );
+    }
 }
