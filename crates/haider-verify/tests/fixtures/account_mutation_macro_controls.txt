@@ -1,0 +1,6 @@
+# Exact reviews used only by synthetic regression controls.
+crates/haider-daemon/src/accounts.rs|review_module|b099e30c176b23deedfce7618cebfcca2f037d1c1c00ec8852f37f1b747638fc|Regression-only forwarded-doc control emits a fixed inline module with one no-op function and no external source.
+crates/haider-daemon/src/accounts.rs|r27_doc|10b4f6648e1a672fa24ef3003faa7ad8b0dab63537c667131c5b0b434926c31c|Regression-only metadata forwarding emits one fixed no-op documentation function.
+crates/haider-daemon/src/accounts.rs|r27_cfg|2b9be0910297dcd2117187ce83836e4686c0ff4119b15706f0e068b7420429f4|Regression-only metadata forwarding emits one fixed no-op cfg function.
+crates/haider-daemon/src/accounts.rs|r27_unrelated|7f73c8652916f82050942a06d5dea5ad39c18276c4052c3c1dd60d13827d82c5|Regression-only metadata forwarding emits one fixed no-op function for an unrelated lint.
+crates/haider-daemon/src/accounts.rs|r27_derive|d4fb502d1b9f3be53e98f44c6d716bf65d1d6c10778818c27466e320b2748f69|Regression-only metadata forwarding emits one fixed unit struct for a derive control.

@@ -4033,67 +4033,54 @@ the macro, and still receive the same tracked-path and source checks. Untracked 
 forbid-protected tree cannot grant a working allowance because the compiler
 rejects that allowance with E0453.
 
-Every `macro_rules!` definition in the workspace source set is classified by
-capability, wherever it is defined. The pass starts from all tracked Rust files
-and every Cargo target root, including roots with other extensions. A configured
-root owns its directory for ordinary child modules. File-relative `#[path]`
-inputs use the source file directory; inline modules extend or select their
-child directory. Literal module items in opaque macro arguments are visited,
-including blocks with trailing expressions. All tracked definitions are
-classified even when unused; child-module traversal uses Cargo or reached-input
-origins. Tracked file aliases are rejected by the source-set rule. An untracked
-input alias retains its declared source directory for relative inputs, while its
-canonical file path identifies the reviewed definition. The
-[Rust module path rules](https://doc.rust-lang.org/reference/items/modules.html#the-path-attribute)
-define those directory choices. Included item and expression source both receive
-definition and child-module checks, with BOMs and shebangs handled as Rust source.
-A capable definition requires an exact review
-entry if any arm can emit a module, path, nested macro definition, attribute other
-than doc/cfg/derive, dynamic macro name/path, include, or whole item/tt fragment,
-including nested groups. The definition pass visits protected crates and modules,
-private and re-exported macros, cfg and forwarded definitions, and code loaded by
-include or module paths. Lint inheritance at the definition does not protect an
-exempt invocation. Nonliteral code includes and include aliases require review
-also in protected trees, because they can select an unseen macro definition.
-Macro transcribers that emit an include alias, a fragment-selected import or an
-identifier argument as an item keyword also require review. Ordinary identifier
-expressions, calls, casts and block forwarding remain accepted. Include aliases
-are recognized in use items, including grouped imports; a value cast with the
-same name does not select source input. Only parsed macro definitions can omit
-matcher tokens from input inspection. Definition-like text inside an opaque
-invocation argument retains include, import and module checks; it does not gain
-a definition's matcher exemption. Data includes do not define macros and
-retain their existing scoped input rules.
-Fixed doc/cfg/derive values, matcher-only fragments and expression forwarding
-remain accepted. All seven existing macro definition reviews stay pinned even
-when the surrounding crate inherits a forbid; changing a review revokes it.
+Every `macro_rules!` definition in workspace non-test source needs an exact
+review, regardless of what it emits or where it is defined. The scanner finds
+definitions; it does not classify their bodies. This includes matcher-only,
+expression and block macros, unused definitions, cfg-gated definitions, private,
+exported and re-exported definitions, and definitions in functions, blocks,
+constants and nested modules. Lint inheritance does not grant a macro review.
+The pass starts from tracked Rust source and Cargo target roots of any extension,
+then follows literal `include!` and module paths. Included item and expression
+source both receive definition checks, including BOMs and shebangs.
 
-The exact macro reviewed list is
+Test-only code means a file or item explicitly gated by `#[cfg(test)]` (including
+a compound cfg that requires `test`), a module or include reached exclusively
+from that code, a Cargo test target, or a file in a `tests/` directory. A `*_tests.rs` filename alone
+is insufficient: its declaration or include must establish the test-only
+boundary. Only parsed test gates establish this boundary; opaque macro input
+requires review. A production module or include always causes its input to be scanned,
+even if that file is also used by tests or lives in `tests/`. A test-only macro
+exported or otherwise available by name to non-test source still needs review
+when that source invokes it. The guard checks those uses as well. Other cfg
+conditions, including `#[cfg(any())]`, do not grant a test-only exemption.
+
+Cargo roots own their directory for ordinary child modules. File-relative
+`#[path]` inputs use the source file directory; inline modules extend or select
+their child directory. Literal module items in opaque macro arguments are
+visited, including blocks with trailing expressions. Tracked file aliases are
+rejected by the source-set rule. An untracked input alias retains its declared
+source directory for relative inputs, while its canonical file path identifies
+the definition. These choices follow the
+[Rust module path rules](https://doc.rust-lang.org/reference/items/modules.html#the-path-attribute).
+Nonliteral code includes and include aliases require review even in protected
+trees, since they can select an unseen definition. Include aliases are recognized
+in use items, including grouped imports; a value cast with the same spelling
+selects no input. Only parsed macro definitions can omit matcher tokens from
+input inspection. Definition-like text in opaque invocation arguments retains
+include, import and module checks. Data includes retain their existing scoped
+input rules.
+
+The review table is
 [`account_mutation_macro_reviews.txt`](../crates/haider-verify/tests/fixtures/account_mutation_macro_reviews.txt).
-Every row pins the file, macro name, SHA-256 of the definition's
-`proc_macro2::TokenStream::to_string()` text (including its name and attached
-outer attributes), and a review reason. The guard checks
-that every entry is exercised and that any definition change requires review.
-The original six matching macros are the two private `string_id` helpers in
-haider-protocol and haider-rpc (fixed string newtypes), crossterm's `Attribute`
-(enum metadata) and `calculated_docs` (documented style methods), and the daemon
-test `print`/`println` helpers (`format_args!` and best-effort stdout writes). Additional exact reviews cover the fixed
-vendor Stylize implementation, output formatting, output fixture test helpers,
-synthetic owner/model test generators, schema inventory generators, and captured
-diagnostic fixture generators. Their fixed inline/test/dead-code attributes and
-data includes make them capable under the rule; each review row records the
-restricted current purpose.
-The compatibility entrypoint's parameterless `embedded_members` macro is also
-reviewed: its two fixed build-selected executable inputs are embedded data.
-Five exact regression controls in the accounts module are also pinned as test
-fixtures, not deployed code: `review_module` emits a fixed inline module with a
-no-op function; `r27_doc`, `r27_cfg` and `r27_unrelated` emit fixed no-op
-functions; `r27_derive` emits a fixed unit struct. They preserve the earlier
-forwarded doc/cfg/derive/unrelated-lint controls. Changing their file, name or
-body fails; the external-helper variant is rejected.
-These exceptions do not exempt their callers or emitted text from the other
-lint and source checks, and no macro that emits an external module path is
-reviewed.
+Each row records the file, macro name, definition hash and review reason. The
+hash is SHA-256 of `proc_macro2::TokenStream::to_string()` for the definition,
+including its name and attached outer attributes. Whitespace and comments do
+not change token text; documentation attributes do. An unreviewed definition,
+changed definition hash, duplicate definition or review row, or stale review row
+fails the guard. Identical names in different files need separate reviews.
+Synthetic regression controls have a separate fixture table and are never
+counted as deployed definitions. A review does not exempt callers or emitted
+text from the lint and source-input checks.
 
 Local procedural macros are rejected. Cargo metadata with all features must show every local
 path dependency as a workspace member, using package IDs even for renamed

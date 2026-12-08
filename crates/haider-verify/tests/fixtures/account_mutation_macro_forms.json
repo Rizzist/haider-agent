@@ -1,0 +1,152 @@
+[
+  {
+    "label": "qualified-plus",
+    "body": "($($name:ident)::+; $source:literal) => { $($name)::+!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "qualified-star",
+    "body": "($($name:ident)::*; $source:literal) => { $($name)::*!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "callee-plus",
+    "body": "($($name:ident)+; $source:literal) => { $($name)+!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "callee-star",
+    "body": "($($name:ident)*; $source:literal) => { $($name)*!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "callee-optional",
+    "body": "($($name:ident)?; $source:literal) => { $($name)?!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "qualified-suffix",
+    "body": "($($name:ident)?; $source:literal) => { std::$($name)?!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "raw-callee",
+    "body": "($($r#name:ident)?; $source:literal) => { $($r#name)?!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "nested-callee",
+    "body": "($( [$($name:ident)?] )*; $source:literal) => { $($($name)?)*!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "path-callee",
+    "body": "($($name:path)?; $source:literal) => { $($name)?!($source); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "module-keyword-plus",
+    "body": "($($keyword:ident)+) => { $($keyword)+ child { pub fn value() -> usize { 1 } } };",
+    "previously": "requires review"
+  },
+  {
+    "label": "module-keyword-star",
+    "body": "($($keyword:ident)*) => { $($keyword)* child { pub fn value() -> usize { 1 } } };",
+    "previously": "requires review"
+  },
+  {
+    "label": "module-keyword-optional",
+    "body": "($($keyword:ident)?) => { $($keyword)? child { pub fn value() -> usize { 1 } } };",
+    "previously": "requires review"
+  },
+  {
+    "label": "module-name-optional",
+    "body": "($($name:ident)?) => { mod $($name)? {} };",
+    "previously": "requires review"
+  },
+  {
+    "label": "import-keyword-optional",
+    "body": "($($keyword:ident)?) => { $($keyword)? std::include as selected; selected!(\"helper.inc\"); };",
+    "previously": "requires review"
+  },
+  {
+    "label": "direct-callee",
+    "body": "($name:ident; $source:literal) => { $name!($source); };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "direct-path",
+    "body": "($name:path; $source:literal) => { $name!($source); };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "direct-module",
+    "body": "($keyword:ident) => { $keyword child {} };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "direct-item",
+    "body": "($item:item) => { $item };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "repeated-tt",
+    "body": "($($item:tt)*) => { $($item)* };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "attribute-repetition",
+    "body": "($($attr:meta)*) => { $(#[$attr])* pub fn value() {} };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "matcher-only",
+    "body": "($($name:ident)::+; $source:literal) => { pub fn value() -> usize { 1 } };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "ordinary-functions",
+    "body": "($($name:ident),*) => { $(pub fn $name() -> usize {1})* };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "expression-repetition",
+    "body": "($($value:expr),*) => { [$($value),*] };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "ordinary-path-expression",
+    "body": "($($name:ident)::+) => { $($name)::+ };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "doc-forwarding",
+    "body": "($($text:literal),*) => { $(#[doc=$text])* pub fn value() {} };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "cfg-forwarding",
+    "body": "($($condition:meta),*) => { #[cfg(all($($condition),*))] pub fn value() {} };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "block-forwarding",
+    "body": "($body:block) => { $body };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "include-path-argument",
+    "body": "($source:literal) => { include!($source); };",
+    "previously": "now requires review"
+  },
+  {
+    "label": "data-string-callee",
+    "body": "($($name:ident)?; $source:literal) => { pub fn value() -> &'static str { $($name)?!($source) } };",
+    "previously": "requires review"
+  },
+  {
+    "label": "data-bytes-callee",
+    "body": "($($name:ident)?; $source:literal) => { pub fn value() -> &'static [u8] { $($name)?!($source) } };",
+    "previously": "requires review"
+  }
+]
