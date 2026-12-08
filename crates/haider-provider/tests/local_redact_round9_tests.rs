@@ -33,8 +33,8 @@ fn spellings(value: &str) -> [String; 3] {
 #[test]
 fn astra_round9_source_and_number_controls() {
     for corpus in [
-        include_str!("fixtures/astra_round9/fresh-corpus.jsonl"),
-        include_str!("fixtures/astra_round9/source-siblings.jsonl"),
+        include_str!("corpus/astra_round9/fresh-corpus.jsonl"),
+        include_str!("corpus/astra_round9/source-siblings.jsonl"),
     ] {
         for line in corpus.lines() {
             let row: serde_json::Value = serde_json::from_str(line).expect("fixture");
@@ -215,8 +215,8 @@ fn number_lists_preserve_short_atoms_and_mask_personal_groupings() {
 #[test]
 fn astra_round9_sensitive_shapes_remain_masked() {
     for corpus in [
-        include_str!("fixtures/astra_round9/fresh-corpus.jsonl"),
-        include_str!("fixtures/astra_round9/source-siblings.jsonl"),
+        include_str!("corpus/astra_round9/fresh-corpus.jsonl"),
+        include_str!("corpus/astra_round9/source-siblings.jsonl"),
     ] {
         for line in corpus.lines() {
             let row: serde_json::Value = serde_json::from_str(line).expect("fixture");
