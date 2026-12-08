@@ -1883,6 +1883,23 @@ impl<'ast> Visit<'ast> for MacroTestCode {
             visit::visit_trait_item(self, item);
         }
     }
+    fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
+        let attrs = match item {
+            syn::ForeignItem::Fn(i) => &i.attrs,
+            syn::ForeignItem::Static(i) => &i.attrs,
+            syn::ForeignItem::Type(i) => &i.attrs,
+            syn::ForeignItem::Macro(i) => &i.attrs,
+            _ => {
+                visit::visit_foreign_item(self, item);
+                return;
+            }
+        };
+        if macro_test_only(attrs) {
+            self.spans.push(item.span());
+        } else {
+            visit::visit_foreign_item(self, item);
+        }
+    }
 }
 
 fn without_test_code(source: &str) -> Result<String, String> {
@@ -5400,6 +5417,8 @@ fn macro_test_boundary_requires_exact_cfg_test() {
         format!("#[cfg(test)] mod checks {{ {definition} }}"),
         format!("struct S; impl S {{ #[cfg(test)] fn check() {{ {definition} }} }}"),
         format!("trait S {{ #[cfg(test)] fn check() {{ {definition} }} }}"),
+        "unsafe extern \"C\" { #[cfg(test)] fn check(value: [u8; { @ 1 }]); }"
+            .replace('@', definition),
     ] {
         assert!(
             !without_test_code(&source)
