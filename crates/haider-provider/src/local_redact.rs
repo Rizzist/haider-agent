@@ -717,7 +717,7 @@ pub(crate) fn redact_prose_digits(text: &str) -> String {
             if value.chars().filter(|ch| ch.is_numeric()).count() >= 9
                 && !prose_numeric_metadata(text, start, end)
             {
-                mask_numeric_atoms(value)
+                mask_numeric_atoms(value, number_list_context(&text[..start]))
             } else {
                 value.to_owned()
             }
@@ -740,7 +740,29 @@ fn prose_numeric_metadata(text: &str, start: usize, end: usize) -> bool {
     duration || timestamp
 }
 
-fn mask_numeric_atoms(value: &str) -> String {
+/// A plural list label disambiguates short four-part phone groupings without
+/// a registry of operational product words. Explicit phone fields retain the
+/// phone judgment; cards and three-part personal IDs always retain theirs.
+fn number_list_context(before: &str) -> bool {
+    #[allow(clippy::expect_used)]
+    static PHONE_FIELD: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)(?:^|[^\p{L}\p{N}_])(?:phone|telephone|mobile|contact)(?:[\s_-]*numbers?)?\s*[:=]?\s*$",
+        )
+        .expect("phone field context")
+    });
+    let label = before.trim_end().trim_end_matches([':', '=']).trim_end();
+    label.split_whitespace().next_back().is_some_and(|word| {
+        word.len() > 2
+            && word
+                .chars()
+                .all(|ch| ch.is_alphabetic() || matches!(ch, '_' | '-'))
+            && word.to_lowercase().ends_with('s')
+            && !PHONE_FIELD.is_match(before)
+    })
+}
+
+fn mask_numeric_atoms(value: &str, list_context: bool) -> String {
     let mut output = String::with_capacity(value.len());
     for part in value.split_inclusive([',', ';']) {
         let group = part.strip_suffix([',', ';']).unwrap_or(part);
@@ -748,14 +770,14 @@ fn mask_numeric_atoms(value: &str) -> String {
         let start = group.len() - group.trim_start().len();
         let end = start + number.len();
         output.push_str(&group[..start]);
-        output.push_str(&mask_numeric_group(number));
+        output.push_str(&mask_numeric_group(number, list_context));
         output.push_str(&group[end..]);
         output.push_str(&part[group.len()..]);
     }
     output
 }
 
-fn mask_numeric_group(value: &str) -> String {
+fn mask_numeric_group(value: &str, list_context: bool) -> String {
     #[allow(clippy::expect_used)]
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\p{Nd}+(?:\s*[.:_+~\p{Pd}]+\s*\p{Nd}+)*").expect("numeric atom")
@@ -776,10 +798,11 @@ fn mask_numeric_group(value: &str) -> String {
     // whitespace/slash-separated numbers remain separate atoms below.
     // Normalize only the grouping judgment; projection still owns the original span.
     let normalized = DASH_PUNCTUATION.replace_all(number, "-");
-    // Short atoms separated only by whitespace/slashes form a number list.
-    // Explicit `+` phones were consumed above; three-part phone/ID shapes
-    // and cards remain indivisible. Dashes/dots still signal grouping.
-    let short_list = groups.iter().all(|width| *width <= 6)
+    // List context disambiguates a short four-part phone shape. Explicit `+`
+    // phones were consumed above; three-part phone/ID shapes and cards remain
+    // indivisible. Other short atoms are separate numbers below.
+    let short_list = list_context
+        && groups.iter().all(|width| *width <= 6)
         && number
             .chars()
             .all(|ch| ch.is_numeric() || ch.is_whitespace() || ch == '/');

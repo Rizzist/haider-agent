@@ -118,13 +118,27 @@ fn opaque_tails_and_credential_context_override_source_symbols() {
 
 #[test]
 fn number_lists_preserve_short_atoms_and_mask_personal_groupings() {
+    for text in [
+        "Identifier 1 234 567 8901; retry.",
+        "Identifier 999 123 456 7890; retry.",
+        "Phone numbers: 1 234 567 8901; retry.",
+        "phoneNumbers=1 234 567 8901; retry.",
+    ] {
+        for input in spellings(text) {
+            for classify in CLASSIFIERS {
+                assert!(
+                    local(classify, &input).contains("[REDACTED:high_entropy]"),
+                    "{input}"
+                );
+            }
+        }
+    }
     for separator in [" ", "\t", " / ", ", ", "; "] {
         for label in [
             "Batch sizes: ",
             "Counts: ",
             "Retry steps: ",
             "Window widths ",
-            "",
         ] {
             for values in [
                 ["128", "256", "512", "1024"],
