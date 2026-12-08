@@ -1129,3 +1129,39 @@ fn complete_source_symbols_accept_language_punctuation_and_marks() {
         );
     }
 }
+
+#[test]
+fn emitted_markers_survive_entropy_scanning_without_protecting_opaque_text() {
+    let opaque = "Q7r9V2n8X4m6P3t5Z9k2W8h4R6c8L2b5";
+    for kind in [
+        "private_key",
+        "private_key_material",
+        "aws_access_key",
+        "api_key",
+        "github_token",
+        "slack_token",
+        "gitlab_token",
+        "npm_token",
+        "stripe_api_key",
+        "google_api_key",
+        "jwt",
+        "bearer_token",
+        "basic_auth",
+        "password",
+        "secret_value",
+        "high_entropy",
+        "sensitive_path",
+        "sensitive_file",
+    ] {
+        let marker = format!("[REDACTED:{kind}]");
+        let input = format!("Diagnostic {marker}; retry.");
+        assert_eq!(super::redact_output_text(&input), input);
+        for value in [format!("{marker}{opaque}"), format!("{opaque}{marker}")] {
+            let actual = super::redact_output_text(&value);
+            assert!(actual.contains(&marker), "{value}: {actual}");
+            assert!(!actual.contains(opaque), "{value}: {actual}");
+        }
+        let unknown = format!("[REDACTED:{kind}{opaque}]");
+        assert!(!super::redact_output_text(&unknown).contains(opaque));
+    }
+}

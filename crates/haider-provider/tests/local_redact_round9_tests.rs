@@ -238,3 +238,51 @@ fn astra_round9_sensitive_shapes_remain_masked() {
         }
     }
 }
+
+#[test]
+fn emitted_markers_preserve_their_original_spelling_and_mask_opaque_neighbours() {
+    let opaque = "Q7r9V2n8X4m6P3t5Z9k2W8h4R6c8L2b5";
+    let hidden = spellings(opaque);
+    for kind in [
+        "private_key",
+        "private_key_material",
+        "aws_access_key",
+        "api_key",
+        "github_token",
+        "slack_token",
+        "gitlab_token",
+        "npm_token",
+        "stripe_api_key",
+        "google_api_key",
+        "jwt",
+        "bearer_token",
+        "basic_auth",
+        "password",
+        "secret_value",
+        "high_entropy",
+        "sensitive_path",
+        "sensitive_file",
+    ] {
+        let marker = format!("[REDACTED:{kind}]");
+        for input in spellings(&format!("Diagnostic {marker}; retry.")) {
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input);
+            }
+        }
+        for value in [
+            format!("{marker}{opaque}"),
+            format!("{opaque}{marker}"),
+            format!("[REDACTED:{kind}{opaque}]"),
+        ] {
+            for (encoding, input) in spellings(&format!("Diagnostic {value}; retry."))
+                .into_iter()
+                .enumerate()
+            {
+                for classify in CLASSIFIERS {
+                    let actual = local(classify, &input);
+                    assert!(!actual.contains(&hidden[encoding]), "{input}: {actual}");
+                }
+            }
+        }
+    }
+}

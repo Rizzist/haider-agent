@@ -738,6 +738,11 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
         for found in regex.find_iter(input) {
             let (atom_start, atom_end) = whole_identifier_atom(input, found.start(), found.end());
             let atom = &input[atom_start..atom_end];
+            // Preserve a complete emitted marker through another entropy scan.
+            // Unknown kinds and opaque continuations fail this exact check.
+            let existing_marker = input
+                .get(atom_start.saturating_sub(1)..atom_end.saturating_add(1))
+                .is_some_and(is_redaction_marker);
             // Protected spans do not establish exception boundaries. Keep
             // their markers intact when masking the adjacent opaque text.
             let protected = |ch| matches!(ch, '\u{e000}'..='\u{e003}');
@@ -756,6 +761,7 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
                 .iter()
                 .any(|span| start < span.end && span.start < end)
                 || !looks_high_entropy(found.as_str())
+                || existing_marker
                 || (policy != RedactionPolicy::Lockdown
                     && (is_non_secret_carrier(atom, policy)
                         || is_public_run_id(&input[..atom_start], atom)))
