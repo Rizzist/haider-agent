@@ -1244,6 +1244,8 @@ fn is_code_identifier(value: &str) -> bool {
         return false;
     }
     let value = value.trim_start_matches(['&', '*']);
+    let value = value.strip_prefix(['@', '$']).unwrap_or(value);
+    let value = value.strip_suffix(['!', '?']).unwrap_or(value);
     let Some(shape) = code_identifier_shape(value) else {
         return false;
     };
@@ -1279,40 +1281,55 @@ fn is_code_identifier(value: &str) -> bool {
     words >= 2
 }
 
-/// Judge Unicode letters and decimal digits with the same case/run rules as
-/// ASCII source words. Validate the complete original atom first: remaining
-/// combining marks, format characters and opaque punctuation are not words.
-/// This view is only for judgment; callers retain the original spelling.
+/// Validate a complete source symbol before judging its word shape. Language
+/// separators include Java/Kotlin `$`, Ruby `#`, nested-type `+` and Go `/`;
+/// combining marks belong to the preceding identifier, never a new atom.
+/// This judgment view removes marks and maps letters only after validation.
+/// The caller still masks or preserves the complete original spelling.
 fn code_identifier_shape(value: &str) -> Option<Cow<'_, str>> {
-    if value.is_ascii() {
-        return Some(Cow::Borrowed(value));
-    }
-    static UNICODE_IDENTIFIER: OnceLock<Option<Regex>> = OnceLock::new();
+    static SOURCE_SYMBOL: OnceLock<Option<Regex>> = OnceLock::new();
     let valid = value.len() <= 128
-        && UNICODE_IDENTIFIER
-            .get_or_init(|| Regex::new(r"\A[\p{L}_][\p{L}\p{Nd}_.:-]*\z").ok())
+        && SOURCE_SYMBOL
+            .get_or_init(|| {
+                Regex::new(
+                    r"\A[\p{L}_][\p{L}\p{Nd}\p{M}_]*(?:(?:\.|::|\$|#|/|\+|-)[\p{L}\p{Nd}_][\p{L}\p{Nd}\p{M}_]*)*(?::[0-9]+(?::[0-9]+)?)?\z",
+                )
+                .ok()
+            })
             .as_ref()
             .is_some_and(|regex| regex.is_match(value));
-    valid.then(|| {
-        Cow::Owned(
-            value
-                .chars()
-                .map(|ch| {
-                    if ch.is_ascii() {
-                        ch
-                    } else if ch.is_uppercase() {
-                        // Z/a cannot manufacture any of the familiar
-                        // two-letter ASCII source words below.
-                        'Z'
-                    } else if ch.is_alphabetic() {
-                        'a'
-                    } else {
-                        '0'
-                    }
-                })
-                .collect(),
-        )
-    })
+    if !valid {
+        return None;
+    }
+    if value.is_ascii() && !value.contains(['$', '#', '/', '+']) {
+        return Some(Cow::Borrowed(value));
+    }
+    Some(Cow::Owned(
+        value
+            .chars()
+            .filter(|ch| !is_source_mark(*ch))
+            .map(|ch| {
+                if matches!(ch, '$' | '#' | '/' | '+') {
+                    '.'
+                } else if ch.is_ascii() {
+                    ch
+                } else if ch.is_uppercase() {
+                    'Z'
+                } else if ch.is_alphabetic() {
+                    'a'
+                } else {
+                    '0'
+                }
+            })
+            .collect(),
+    ))
+}
+
+fn is_source_mark(ch: char) -> bool {
+    static MARK: OnceLock<Option<Regex>> = OnceLock::new();
+    MARK.get_or_init(|| Regex::new(r"\A\p{M}\z").ok())
+        .as_ref()
+        .is_some_and(|regex| regex.is_match(ch.encode_utf8(&mut [0; 4])))
 }
 
 /// One separator-free identifier segment. Camel humps need a real lowercase

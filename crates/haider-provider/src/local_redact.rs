@@ -776,10 +776,19 @@ fn mask_numeric_group(value: &str) -> String {
     // whitespace/slash-separated numbers remain separate atoms below.
     // Normalize only the grouping judgment; projection still owns the original span.
     let normalized = DASH_PUNCTUATION.replace_all(number, "-");
+    // Short atoms separated only by whitespace/slashes form a number list.
+    // Explicit `+` phones were consumed above; three-part phone/ID shapes
+    // and cards remain indivisible. Dashes/dots still signal grouping.
+    let short_list = groups.iter().all(|width| *width <= 6)
+        && number
+            .chars()
+            .all(|ch| ch.is_numeric() || ch.is_whitespace() || ch == '/');
+    let phone = matches!(groups.as_slice(), [3, 2, 4] | [3, 3, 4])
+        || (!short_list && matches!(groups.as_slice(), [1..=3, 3, 3, 4]));
     let formatted = normalized
         .chars()
         .all(|ch| ch.is_numeric() || ch.is_whitespace() || matches!(ch, '.' | '-' | '/'))
-        && (matches!(groups.as_slice(), [3, 2, 4] | [3, 3, 4] | [1..=3, 3, 3, 4]) || card);
+        && (phone || card);
     if formatted {
         return format!("{sign}{MASKED_URL_ATOM}");
     }

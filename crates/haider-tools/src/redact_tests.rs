@@ -1092,3 +1092,33 @@ fn public_and_source_exceptions_require_the_whole_atom() {
         assert!(!super::is_file_path(value), "{value}");
     }
 }
+
+#[test]
+fn complete_source_symbols_accept_language_punctuation_and_marks() {
+    for symbol in [
+        "com.synthetic.ProviderDiagnostic$ResponseHandler.handle",
+        "com.synthetic.ProviderDiagnostic.lambda$sendRequest$0",
+        "com.synthetic.ProviderDiagnostic.sendRequest$default",
+        "Synthetic.ProviderDiagnostic+ResponseHandler.Handle",
+        "Synthetic.ProviderDiagnostic#handleResponse",
+        "synthetic/provider/ConvertResponseToDictionary",
+        "$convertProviderResponseToDictionary",
+        "@convertProviderResponseToDictionary",
+        "convert_provider_response_to_dictionary!",
+        "valid_provider_response_dictionary?",
+        "convertProviderResponseToDictionaryq\u{301}",
+        "convertProviderResponseToDictionaryहिन्दी",
+        "convertProviderResponseToDictionaryשָׁלוֹם",
+        "convertProviderResponseToDictionaryعَرَبِيّ",
+    ] {
+        assert!(super::is_code_identifier(symbol), "{symbol}");
+        let input = format!("at {symbol} (provider.rs:42:19)");
+        assert_eq!(super::redact_output_text(&input), input);
+        let opaque = format!("{symbol}!QvBlue7x");
+        assert!(!super::is_code_identifier(&opaque), "{opaque}");
+        assert!(
+            !super::redact_output_text(&opaque).contains(symbol),
+            "{opaque}"
+        );
+    }
+}
