@@ -62,6 +62,13 @@ fn astra_round9_source_and_number_controls() {
 #[test]
 fn source_marks_and_language_separators_are_complete_symbols() {
     for symbol in [
+        "core::ops::function::FnOnce::call_once",
+        "core::ops::function::FnMut::call_mut",
+        "com.synthetic.ProviderDiagnostic$$Lambda$123.handleResponse",
+        "Object.#convertProviderResponseToDictionary",
+        "$$convertProviderResponseToDictionary",
+        "#convertProviderResponseToDictionary",
+        "Object.$convertProviderResponseToDictionary$",
         "com.synthetic.ProviderDiagnostic$1.handleResponse",
         "Synthetic.ProviderDiagnostic#handleResponse",
         "synthetic/provider/ConvertResponseToDictionary",
@@ -81,6 +88,13 @@ fn source_marks_and_language_separators_are_complete_symbols() {
 #[test]
 fn opaque_tails_and_credential_context_override_source_symbols() {
     for symbol in [
+        "core::ops::function::FnOnce::call_once",
+        "core::ops::function::FnMut::call_mut",
+        "com.synthetic.ProviderDiagnostic$$Lambda$123.handleResponse",
+        "Object.#convertProviderResponseToDictionary",
+        "$$convertProviderResponseToDictionary",
+        "#convertProviderResponseToDictionary",
+        "Object.$convertProviderResponseToDictionary$",
         "com.synthetic.ProviderDiagnostic$ResponseHandler.handle",
         "convert_provider_response_to_dictionary!",
         "ConvertProviderResponseToDictionaryq\u{301}",
@@ -118,11 +132,32 @@ fn opaque_tails_and_credential_context_override_source_symbols() {
 
 #[test]
 fn number_lists_preserve_short_atoms_and_mask_personal_groupings() {
+    for value in ["1234567 2345678", "12345678/23456789", "123456789 123456"] {
+        for raw in spellings(value) {
+            let input = format!("Identifier {raw}; retry.");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    "Identifier [REDACTED:high_entropy]; retry."
+                );
+            }
+        }
+    }
     for text in [
         "Identifier 1 234 567 8901; retry.",
         "Identifier 999 123 456 7890; retry.",
         "Phone numbers: 1 234 567 8901; retry.",
         "phoneNumbers=1 234 567 8901; retry.",
+        "customerPhoneNumbers: 1 234 567 8901; retry.",
+        "CUSTOMER_PHONE_NUMBERS=1 234 567 8901; retry.",
+        "customer-phone-numbers: 1 234 567 8901; retry.",
+        "userContactNumbers: 1 234 567 8901; retry.",
+        "Phones: 1 234 567 8901; retry.",
+        "clientmobileNumbers: 1 234 567 8901; retry.",
+        "customerSMSNumbers: 234 567 8901; retry.",
+        "MSISDNs: 234 567 8901; retry.",
+        r#""customerPhoneNumbers": "1 234 567 8901"; retry."#,
+        "Phone numbers are 234 567 8901; retry.",
     ] {
         for input in spellings(text) {
             for classify in CLASSIFIERS {
@@ -134,17 +169,25 @@ fn number_lists_preserve_short_atoms_and_mask_personal_groupings() {
         }
     }
     for separator in [" ", "\t", " / ", ", ", "; "] {
-        for label in [
-            "Batch sizes: ",
-            "Counts: ",
-            "Retry steps: ",
-            "Window widths ",
+        for (label, close) in [
+            ("Batch sizes: ", ""),
+            ("Counts: ", ""),
+            ("Retry steps: ", ""),
+            ("Window widths ", ""),
+            ("Microphone counts: ", ""),
+            ("Telephone queue sizes: ", ""),
+            ("Counts are ", ""),
+            ("Batch sizes = ", ""),
+            (r#""Counts": ""#, r#"""#),
+            ("Counts [", "]"),
+            ("Batch sizes (", ")"),
         ] {
             for values in [
-                ["128", "256", "512", "1024"],
-                ["1", "12", "12345", "123456"],
+                &["128", "256", "512", "1024"][..],
+                &["1", "12", "12345", "123456"][..],
+                &["128", "256", "1024"][..],
             ] {
-                let text = format!("{label}{}; retry.", values.join(separator));
+                let text = format!("{label}{}{close}; retry.", values.join(separator));
                 for input in spellings(&text) {
                     for classify in CLASSIFIERS {
                         assert_eq!(local(classify, &input), input);

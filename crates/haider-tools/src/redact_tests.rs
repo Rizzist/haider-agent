@@ -1096,6 +1096,13 @@ fn public_and_source_exceptions_require_the_whole_atom() {
 #[test]
 fn complete_source_symbols_accept_language_punctuation_and_marks() {
     for symbol in [
+        "core::ops::function::FnOnce::call_once",
+        "core::ops::function::FnMut::call_mut",
+        "com.synthetic.ProviderDiagnostic$$Lambda$123.handleResponse",
+        "Object.#convertProviderResponseToDictionary",
+        "$$convertProviderResponseToDictionary",
+        "#convertProviderResponseToDictionary",
+        "Object.$convertProviderResponseToDictionary$",
         "com.synthetic.ProviderDiagnostic$ResponseHandler.handle",
         "com.synthetic.ProviderDiagnostic.lambda$sendRequest$0",
         "com.synthetic.ProviderDiagnostic.sendRequest$default",

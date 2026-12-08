@@ -1244,7 +1244,8 @@ fn is_code_identifier(value: &str) -> bool {
         return false;
     }
     let value = value.trim_start_matches(['&', '*']);
-    let value = value.strip_prefix(['@', '$']).unwrap_or(value);
+    let value = value.strip_prefix(['@', '#']).unwrap_or(value);
+    let value = value.trim_start_matches('$');
     let value = value.strip_suffix(['!', '?']).unwrap_or(value);
     let Some(shape) = code_identifier_shape(value) else {
         return false;
@@ -1292,7 +1293,7 @@ fn code_identifier_shape(value: &str) -> Option<Cow<'_, str>> {
         && SOURCE_SYMBOL
             .get_or_init(|| {
                 Regex::new(
-                    r"\A[\p{L}_][\p{L}\p{Nd}\p{M}_]*(?:(?:\.|::|\$|#|/|\+|-)[\p{L}\p{Nd}_][\p{L}\p{Nd}\p{M}_]*)*(?::[0-9]+(?::[0-9]+)?)?\z",
+                    r"\A[\p{L}_$][\p{L}\p{Nd}\p{M}_$]*(?:(?:\.#?|::|#|/|\+|-)[\p{L}\p{Nd}_$][\p{L}\p{Nd}\p{M}_$]*)*(?::[0-9]+(?::[0-9]+)?)?\z",
                 )
                 .ok()
             })
@@ -1386,6 +1387,7 @@ fn segment_camel_words(segment: &str) -> Option<usize> {
                         | b"By"
                         | b"Db"
                         | b"Do"
+                        | b"Fn"
                         | b"Go"
                         | b"He"
                         | b"Id"

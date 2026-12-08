@@ -740,25 +740,33 @@ fn prose_numeric_metadata(text: &str, start: usize, end: usize) -> bool {
     duration || timestamp
 }
 
-/// A plural list label disambiguates short four-part phone groupings without
+/// A plural list label disambiguates short phone groupings without
 /// a registry of operational product words. Explicit phone fields retain the
 /// phone judgment; cards and three-part personal IDs always retain theirs.
 fn number_list_context(before: &str) -> bool {
     #[allow(clippy::expect_used)]
     static PHONE_FIELD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)(?:^|[^\p{L}\p{N}_])(?:phone|telephone|mobile|contact)(?:[\s_-]*numbers?)?\s*[:=]?\s*$",
+            r#"(?i)(?:^|[\s:;"'\\])[\p{L}\p{N}\p{M}_.:-]*(?:phones?|telephones?|mobiles?|contacts?|sms|msisdns?)(?:[\s_-]*numbers?)?\s*[:=]?\s*$"#,
         )
         .expect("phone field context")
     });
-    let label = before.trim_end().trim_end_matches([':', '=']).trim_end();
+    let mut label = before.trim_end_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, ':' | '=' | '(' | '[' | '"' | '\'' | '\\')
+    });
+    if let Some((head, verb)) = label.rsplit_once(char::is_whitespace)
+        && (verb.eq_ignore_ascii_case("is") || verb.eq_ignore_ascii_case("are"))
+    {
+        label = head.trim_end();
+    }
     label.split_whitespace().next_back().is_some_and(|word| {
+        let word = word.trim_start_matches(['"', '\'', '\\']);
         word.len() > 2
             && word
                 .chars()
                 .all(|ch| ch.is_alphabetic() || matches!(ch, '_' | '-'))
             && word.to_lowercase().ends_with('s')
-            && !PHONE_FIELD.is_match(before)
+            && !PHONE_FIELD.is_match(label)
     })
 }
 
@@ -798,21 +806,24 @@ fn mask_numeric_group(value: &str, list_context: bool) -> String {
     // whitespace/slash-separated numbers remain separate atoms below.
     // Normalize only the grouping judgment; projection still owns the original span.
     let normalized = DASH_PUNCTUATION.replace_all(number, "-");
-    // List context disambiguates a short four-part phone shape. Explicit `+`
-    // phones were consumed above; three-part phone/ID shapes and cards remain
+    // List context disambiguates a short phone shape. Explicit `+`
+    // phones were consumed above; personal ID shapes and cards remain
     // indivisible. Other short atoms are separate numbers below.
+    let all_short = groups.iter().all(|width| *width <= 6);
     let short_list = list_context
-        && groups.iter().all(|width| *width <= 6)
+        && all_short
         && number
             .chars()
             .all(|ch| ch.is_numeric() || ch.is_whitespace() || ch == '/');
-    let phone = matches!(groups.as_slice(), [3, 2, 4] | [3, 3, 4])
-        || (!short_list && matches!(groups.as_slice(), [1..=3, 3, 3, 4]));
+    let personal_id = matches!(groups.as_slice(), [3, 2, 4]);
+    let phone = !short_list && matches!(groups.as_slice(), [3, 3, 4] | [1..=3, 3, 3, 4]);
     let formatted = normalized
         .chars()
         .all(|ch| ch.is_numeric() || ch.is_whitespace() || matches!(ch, '.' | '-' | '/'))
-        && (phone || card);
-    if formatted {
+        && (personal_id || phone || card);
+    // Whitespace/slashes cannot turn longer identifier chunks into short
+    // atoms. Comma/semicolon boundaries were split before this judgment.
+    if formatted || (!all_short && digits >= 9) {
         return format!("{sign}{MASKED_URL_ATOM}");
     }
     NUMBER
