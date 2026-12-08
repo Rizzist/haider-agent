@@ -716,8 +716,53 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
     }
 }
 
-// Parsing here only identifies text that is safe to omit. Detection itself is
-// raw and independent of whether the file or its macro tokens parse as Rust.
+// Rust skips ordinary whitespace/comments after #! to distinguish an inner
+// attribute from a shebang. Doc comments are tokens and are not skipped.
+// This prefix check does not require the following body to be an item: code
+// includes can also contain expressions. The body is parsed after normalization.
+fn prefix_after_trivia(mut text: &str) -> &str {
+    'trivia: loop {
+        text = text.trim_start_matches(|ch: char| {
+            ch.is_whitespace() || ch == '\u{200e}' || ch == '\u{200f}'
+        });
+        if text.starts_with("//")
+            && (!text.starts_with("///") || text.starts_with("////"))
+            && !text.starts_with("//!")
+        {
+            text = text.find('\n').map_or("", |index| &text[index + 1..]);
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix("/**/") {
+            text = rest;
+            continue;
+        }
+        if text.starts_with("/*")
+            && (!text.starts_with("/**") || text.starts_with("/***"))
+            && !text.starts_with("/*!")
+        {
+            let bytes = text.as_bytes();
+            let mut depth = 1_usize;
+            let mut index = 2;
+            while index + 1 < bytes.len() {
+                if bytes[index..].starts_with(b"/*") {
+                    depth += 1;
+                    index += 2;
+                } else if bytes[index..].starts_with(b"*/") {
+                    depth -= 1;
+                    index += 2;
+                    if depth == 0 {
+                        text = &text[index..];
+                        continue 'trivia;
+                    }
+                } else {
+                    index += 1;
+                }
+            }
+        }
+        return text;
+    }
+}
+
 // Keep byte lengths and line numbers when accepting Rust's BOM/shebang prefix.
 fn source_without_prefix(source: &str) -> String {
     let mut source = source.to_owned();
@@ -728,7 +773,9 @@ fn source_without_prefix(source: &str) -> String {
         0
     };
     let rest = &source[start..];
-    if rest.starts_with("#!") && syn::parse_file(rest).is_ok_and(|file| file.shebang.is_some()) {
+    if let Some(after) = rest.strip_prefix("#!")
+        && !prefix_after_trivia(after).starts_with('[')
+    {
         let end = rest.find('\n').unwrap_or(rest.len()) + start;
         source.replace_range(start..end, &" ".repeat(end - start));
     }
@@ -780,6 +827,7 @@ fn remove_source_spans(source: &str, spans: Vec<proc_macro2::Span>) -> Result<St
     String::from_utf8(bytes).map_err(|error| format!("source removal is not UTF-8: {error}"))
 }
 
+// Parsing identifies text safe to omit; detection still scans raw tokens.
 fn production_text(source: &str, reviewed_allowances: bool) -> Result<String, String> {
     let source = source_without_prefix(source);
     let source = source.as_str();
@@ -5374,6 +5422,34 @@ fn macro_test_boundary_requires_exact_cfg_test() {
                 .contains("macro_rules"),
             "a parsed exact test attribute still establishes a boundary: {source}"
         );
+    }
+    for trivia in [
+        " ",
+        "\u{200e}\u{200f}",
+        "/**/",
+        "/*** ordinary */",
+        "//// ordinary\n",
+        "/* outer /* nested */ outer */",
+    ] {
+        assert_eq!(prefix_after_trivia(&format!("{trivia}[")), "[");
+    }
+    for token in [
+        "/// doc",
+        "//! doc",
+        "/** doc */",
+        "/*! doc */",
+        "/* unfinished",
+    ] {
+        assert_eq!(prefix_after_trivia(token), token);
+    }
+    for prefix in ["#!/usr/bin/env rust-script\n", "#! arbitrary '(' \" 😀\n"] {
+        for body in [definition.to_owned(), format!("{{ {definition} 1 }}")] {
+            assert!(
+                without_test_code(&format!("{prefix}{body}"))
+                    .expect("shebang code input")
+                    .contains("macro_rules")
+            );
+        }
     }
     let fixture = TestSources::new("production-tests-filename");
     let directory = fixture.0.canonicalize().expect("fixture root");
