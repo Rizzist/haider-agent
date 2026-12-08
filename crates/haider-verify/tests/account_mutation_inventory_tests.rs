@@ -728,9 +728,7 @@ fn source_without_prefix(source: &str) -> String {
         0
     };
     let rest = &source[start..];
-    if let Some(after) = rest.strip_prefix("#!")
-        && !after.trim_start().starts_with('[')
-    {
+    if rest.starts_with("#!") && syn::parse_file(rest).is_ok_and(|file| file.shebang.is_some()) {
         let end = rest.find('\n').unwrap_or(rest.len()) + start;
         source.replace_range(start..end, &" ".repeat(end - start));
     }
@@ -5359,6 +5357,22 @@ fn macro_test_boundary_requires_exact_cfg_test() {
             !without_test_code(&source)
                 .expect("valid test source")
                 .contains("macro_rules")
+        );
+    }
+    for comment in ["/* été */", "/* 漢字 /* nested */ فارسی */", "// 😀\n"] {
+        let source = format!("#! {comment} [cfg(any())] {definition}");
+        assert!(
+            without_test_code(&source)
+                .expect("commented crate attribute")
+                .contains("macro_rules"),
+            "an attribute must not be removed as a shebang: {source}"
+        );
+        let source = format!("#! {comment} [cfg(test)] {definition}");
+        assert!(
+            !without_test_code(&source)
+                .expect("commented test attribute")
+                .contains("macro_rules"),
+            "a parsed exact test attribute still establishes a boundary: {source}"
         );
     }
     let fixture = TestSources::new("production-tests-filename");
