@@ -75,7 +75,9 @@ fn uax31_identifiers_include_python_edges_and_nfkc() {
 
 #[test]
 fn each_joiner_exposes_opaque_segments_to_masking() {
-    for joiner in [".", "::", "$", "#", "/", "+", "-", "@", "_", "~", "\\"] {
+    for joiner in [
+        ".", "::", "$", "#", "/", "+", "-", "@", "_", "~", "\\", "‿", "⁀", "⁔", "·", "·", "፩", "᧚",
+    ] {
         for opaque in [
             "qzxvbnmlkjhgfdsp",
             "qzxvbnmlkjhgfdspoiuy",

@@ -1316,19 +1316,19 @@ fn code_identifier_shape(segment: &str) -> Option<Cow<'_, str>> {
         segment
             .chars()
             .filter(|ch| !is_source_mark(*ch))
-            .filter_map(|ch| {
+            .map(|ch| {
                 if ch.is_ascii() {
-                    Some(ch)
+                    ch
                 } else if ch.is_uppercase() {
-                    Some('Z')
+                    'Z'
                 } else if ch.is_alphabetic() || unicode_ident::is_xid_start(ch) {
-                    Some('a')
+                    'a'
                 } else if is_source_decimal_digit(ch) {
-                    Some('0')
+                    '0'
                 } else {
-                    // Other XID_Continue characters (connectors, marks and
-                    // compatibility numerals) do not supply a CamelCase hump.
-                    None
+                    // Other valid continuations separate identifier words;
+                    // a neighbour cannot hide an opaque word behind one.
+                    '_'
                 }
             })
             .collect(),

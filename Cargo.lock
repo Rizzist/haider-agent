@@ -1990,6 +1990,7 @@ dependencies = [
  "similar",
  "tokio",
  "tracing",
+ "unicode-ident",
  "unicode-normalization",
  "unicode-segmentation",
  "unicode-width",

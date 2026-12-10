@@ -684,17 +684,27 @@ pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
         .into_owned()
 }
 
-fn joined_source_segment(before: &str, after: &str) -> bool {
-    let joiner = |ch| {
-        matches!(
+fn source_word_joiner(ch: char) -> bool {
+    if ch.is_ascii() {
+        return matches!(
             ch,
             '.' | '_' | '$' | '#' | '/' | '+' | '-' | '@' | '~' | '\\'
-        )
-    };
-    let head = before.trim_end_matches(joiner);
-    let tail = after.trim_start_matches(joiner);
-    (head.len() < before.len() && head.ends_with(|ch: char| ch.is_alphanumeric()))
-        || (tail.len() < after.len() && tail.starts_with(|ch: char| ch.is_alphanumeric()))
+        );
+    }
+    #[allow(clippy::expect_used)]
+    static MARK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\A\p{M}\z").expect("Unicode mark"));
+    unicode_ident::is_xid_continue(ch)
+        && !unicode_ident::is_xid_start(ch)
+        && decimal_digit(ch).is_none()
+        && !MARK.is_match(ch.encode_utf8(&mut [0; 4]))
+}
+
+fn joined_source_segment(before: &str, after: &str) -> bool {
+    let head = before.trim_end_matches(source_word_joiner);
+    let tail = after.trim_start_matches(source_word_joiner);
+    (head.len() < before.len() && head.ends_with(unicode_ident::is_xid_continue))
+        || (tail.len() < after.len() && tail.starts_with(unicode_ident::is_xid_continue))
         || before.ends_with("::")
         || after.starts_with("::")
 }
