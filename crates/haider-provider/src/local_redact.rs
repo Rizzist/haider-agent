@@ -919,7 +919,9 @@ fn mask_numeric_atoms(text: &str, start: usize, end: usize, context: NumberConte
                 output.push_str(number);
             }
         } else {
-            output.push_str(&mask_numeric_group(number, context.list));
+            let timestamp_context =
+                text[..offset + start].ends_with(['T', 't']) && number.contains(':');
+            output.push_str(&mask_numeric_group(number, context.list, timestamp_context));
         }
         output.push_str(&group[end..]);
         output.push_str(&part[group.len()..]);
@@ -977,7 +979,7 @@ fn luhn_valid(number: &str) -> bool {
             .is_multiple_of(10)
 }
 
-fn mask_numeric_group(value: &str, list_context: bool) -> String {
+fn mask_numeric_group(value: &str, list_context: bool, timestamp_context: bool) -> String {
     #[allow(clippy::expect_used)]
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\p{Nd}+(?:\s*[.:_+~\p{Pd}]+\s*\p{Nd}+)*").expect("numeric atom")
@@ -1005,7 +1007,9 @@ fn mask_numeric_group(value: &str, list_context: bool) -> String {
     if personal_id || card || (!all_short && digits >= 7) {
         return format!("{sign}{MASKED_URL_ATOM}");
     }
-    if list_context || (13..=19).contains(&digits) {
+    // Parsed timestamps were already preserved. An invalid timestamp must
+    // not borrow the checksum-invalid card exception merely through its length.
+    if list_context || (!timestamp_context && (13..=19).contains(&digits)) {
         return value.to_owned();
     }
     // Keep the inherited unlabelled numeric-atom bound. Explicit lists own

@@ -3398,7 +3398,7 @@
       },
       {
         "kind": "snippet",
-        "line": "18941 |                         [REDACTED:high_entropy](",
+        "line": "18941 |                         .finish_usage_reset_approval(",
         "class": "must"
       },
       {
