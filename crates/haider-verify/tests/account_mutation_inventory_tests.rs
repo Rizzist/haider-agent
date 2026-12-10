@@ -467,7 +467,18 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
             continue;
         }
         let bytes = fs::read(root().join(path)).expect("workspace source");
-        let source = String::from_utf8_lossy(&bytes);
+        let loaded = match load_source(&bytes) {
+            Ok(source) => source,
+            Err(error) if path.extension().is_some_and(|ext| ext == "rs") => {
+                unreviewed.push(format!("{}: guard fails closed: {error}", path.display()));
+                continue;
+            }
+            Err(_) => LoadedSource {
+                text: String::from_utf8_lossy(&bytes).into_owned(),
+                shebang: false,
+            },
+        };
+        let source = loaded.text;
         let key = format!(
             "{}|{}",
             path.to_string_lossy().replace('\\', "/"),
@@ -723,7 +734,19 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
 fn prefix_after_trivia(mut text: &str) -> &str {
     'trivia: loop {
         text = text.trim_start_matches(|ch: char| {
-            ch.is_whitespace() || ch == '\u{200e}' || ch == '\u{200f}'
+            matches!(
+                ch,
+                '\t' | '\n'
+                    | '\u{000b}'
+                    | '\u{000c}'
+                    | '\r'
+                    | ' '
+                    | '\u{0085}'
+                    | '\u{200e}'
+                    | '\u{200f}'
+                    | '\u{2028}'
+                    | '\u{2029}'
+            )
         });
         if text.starts_with("//")
             && (!text.starts_with("///") || text.starts_with("////"))
@@ -763,23 +786,33 @@ fn prefix_after_trivia(mut text: &str) -> &str {
     }
 }
 
-// Keep byte lengths and line numbers when accepting Rust's BOM/shebang prefix.
-fn source_without_prefix(source: &str) -> String {
-    let mut source = source.to_owned();
-    let start = if source.starts_with('\u{feff}') {
-        source.replace_range(..3, "   ");
-        3
-    } else {
-        0
-    };
-    let rest = &source[start..];
-    if let Some(after) = rest.strip_prefix("#!")
-        && !prefix_after_trivia(after).starts_with('[')
-    {
-        let end = rest.find('\n').unwrap_or(rest.len()) + start;
-        source.replace_range(start..end, &" ".repeat(end - start));
+// All parsers and token scanners consume this text. Removing the BOM and
+// blanking the shebang keeps original line numbers; every position within the
+// loaded text is a UTF-8 byte offset. CRLF normalization also preserves lines.
+struct LoadedSource {
+    text: String,
+    shebang: bool,
+}
+
+fn load_source(bytes: &[u8]) -> Result<LoadedSource, String> {
+    let source = std::str::from_utf8(bytes)
+        .map_err(|error| format!("source loader: invalid UTF-8: {error}"))?;
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut text = source.replace("\r\n", "\n");
+    let shebang = text
+        .strip_prefix("#!")
+        .is_some_and(|after| !prefix_after_trivia(after).starts_with('['));
+    if shebang {
+        let end = text.find('\n').unwrap_or(text.len());
+        text.replace_range(..end, &" ".repeat(end));
     }
-    source
+    Ok(LoadedSource { text, shebang })
+}
+
+fn read_source(file: &Path) -> Result<LoadedSource, String> {
+    let bytes = fs::read(file)
+        .map_err(|error| format!("source loader: cannot read {}: {error}", file.display()))?;
+    load_source(&bytes)
 }
 
 // proc_macro2 columns count characters; source slices use UTF-8 byte offsets.
@@ -829,8 +862,8 @@ fn remove_source_spans(source: &str, spans: Vec<proc_macro2::Span>) -> Result<St
 
 // Parsing identifies text safe to omit; detection still scans raw tokens.
 fn production_text(source: &str, reviewed_allowances: bool) -> Result<String, String> {
-    let source = source_without_prefix(source);
-    let source = source.as_str();
+    let loaded = load_source(source.as_bytes())?;
+    let source = loaded.text.as_str();
     struct Exemptions {
         spans: Vec<proc_macro2::Span>,
         reviewed_allowances: bool,
@@ -1294,8 +1327,8 @@ fn compiler_forbids_cover_workspace_roots_and_daemon_modules() {
             "external workspace source needs review: {}",
             path.display()
         );
-        let source = fs::read_to_string(path).expect("crate root");
-        let ast = syn::parse_file(&source).expect("Rust root");
+        let source = read_source(path).expect("source loader for crate root");
+        let ast = syn::parse_file(&source.text).expect("Rust root");
         assert!(
             ast.attrs
                 .iter()
@@ -1307,8 +1340,12 @@ fn compiler_forbids_cover_workspace_roots_and_daemon_modules() {
     let roots = targets.len();
     for crate_name in ["accounts", "core", "store", "daemon"] {
         let path = root().join(format!("crates/haider-{crate_name}/src/lib.rs"));
-        let ast =
-            syn::parse_file(&fs::read_to_string(&path).expect("crate root")).expect("Rust root");
+        let ast = syn::parse_file(
+            &read_source(&path)
+                .expect("source loader for crate root")
+                .text,
+        )
+        .expect("Rust root");
         let errors = root_item_errors(&ast, crate_name == "daemon");
         assert!(errors.is_empty(), "{}: {errors:?}", path.display());
     }
@@ -1344,10 +1381,12 @@ fn source_generators_and_identifier_pasting_require_review() {
                 _ => panic!("unreviewed source generator: {key}"),
             };
             assert_eq!(
-                fs::read_to_string(&path)
-                    .expect("build script")
-                    .replace("\r\n", "\n"),
-                expected.replace("\r\n", "\n"),
+                read_source(&path)
+                    .expect("source loader for build script")
+                    .text,
+                load_source(expected.as_bytes())
+                    .expect("source loader for reviewed build script")
+                    .text,
                 "build script changed; review included-source generation"
             );
             actual.insert(key);
@@ -1424,17 +1463,16 @@ fn punct(token: Option<&TokenTree>, value: char) -> bool {
 
 // Only parsed definitions may omit matcher tokens from input inspection.
 // A macro argument can contain the same token spelling as a definition.
-fn macro_definition_position(item: &syn::ItemMacro) -> Option<(usize, usize)> {
+fn macro_definition_position(item: &syn::ItemMacro) -> Option<usize> {
     if item.ident.is_some() && path_name(&item.mac.path).as_deref() == Some("macro_rules") {
-        let position = item.mac.path.span().start();
-        Some((position.line, position.column))
+        Some(item.mac.path.span().byte_range().start)
     } else {
         None
     }
 }
 
 #[derive(Default)]
-struct ParsedMacroDefinitions(BTreeSet<(usize, usize)>);
+struct ParsedMacroDefinitions(BTreeSet<usize>);
 
 impl<'ast> Visit<'ast> for ParsedMacroDefinitions {
     fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
@@ -1449,13 +1487,13 @@ impl<'ast> Visit<'ast> for ParsedMacroDefinitions {
 fn include_import_aliases(
     stream: TokenStream,
     data: bool,
-    definitions: &BTreeSet<(usize, usize)>,
+    definitions: &BTreeSet<usize>,
 ) -> Vec<proc_macro2::Span> {
     fn scan(
         stream: TokenStream,
         data: bool,
         inherited_import: bool,
-        definitions: &BTreeSet<(usize, usize)>,
+        definitions: &BTreeSet<usize>,
         aliases: &mut Vec<proc_macro2::Span>,
     ) {
         let tokens: Vec<_> = stream.into_iter().collect();
@@ -1463,8 +1501,8 @@ fn include_import_aliases(
         let mut index = 0;
         while index < tokens.len() {
             // A real definition's transcriber has a separate definition review.
-            let position = tokens[index].span().start();
-            if definitions.contains(&(position.line, position.column))
+            let position = tokens[index].span().byte_range().start;
+            if definitions.contains(&position)
                 && token_name(&tokens[index]).as_deref() == Some("macro_rules")
                 && punct(tokens.get(index + 1), '!')
                 && matches!(tokens.get(index + 3), Some(TokenTree::Group(_)))
@@ -1547,15 +1585,16 @@ fn review_macro_definition(
         relative.to_string_lossy().replace('\\', "/")
     );
     println!("MACRO-REVIEW {key}");
-    let position = tokens[index].span().start();
+    let position = tokens[index].span().byte_range();
     review.definitions.insert(
-        (file.to_path_buf(), position.line, position.column),
+        (file.to_path_buf(), position.start, position.end),
         key.clone(),
     );
     if !set.canonical.contains(file) || !reviewed_macro(set, relative, name, &definition) {
         review.errors.push(format!(
-            "{}: macro {name} requires review ({hash})",
-            file.display()
+            "{}:{}: macro {name} requires review ({hash})",
+            file.display(),
+            tokens[index].span().start().line
         ));
     } else {
         review.reviewed.insert(key);
@@ -1571,7 +1610,7 @@ impl MacroDefinitions {
         stream: TokenStream,
         inputs: &mut Vec<PathBuf>,
         input_directory: &Path,
-        definitions: &BTreeSet<(usize, usize)>,
+        definitions: &BTreeSet<usize>,
     ) {
         if !include_import_aliases(stream.clone(), false, definitions).is_empty() {
             self.errors.push(format!(
@@ -1589,7 +1628,7 @@ impl MacroDefinitions {
         stream: TokenStream,
         inputs: &mut Vec<PathBuf>,
         input_directory: &Path,
-        definitions: &BTreeSet<(usize, usize)>,
+        definitions: &BTreeSet<usize>,
     ) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
@@ -1605,8 +1644,8 @@ impl MacroDefinitions {
                 self.definitions.extend(review.definitions);
                 // Only real definitions can omit their matcher tokens. Opaque
                 // arguments may use the same spelling around forwarded code.
-                let position = tokens[i].span().start();
-                if definitions.contains(&(position.line, position.column)) {
+                let position = tokens[i].span().byte_range().start;
+                if definitions.contains(&position) {
                     i += 4;
                     continue;
                 }
@@ -1903,8 +1942,12 @@ impl<'ast> Visit<'ast> for MacroTestCode {
 }
 
 fn without_test_code(source: &str) -> Result<String, String> {
-    let source = source_without_prefix(source);
-    let source = source.as_str();
+    let loaded = load_source(source.as_bytes())?;
+    without_test_code_loaded(&loaded)
+}
+
+fn without_test_code_loaded(loaded: &LoadedSource) -> Result<String, String> {
+    let source = loaded.text.as_str();
     let mut test = MacroTestCode::default();
     match syn::parse_file(source) {
         Ok(ast) => test.visit_file(&ast),
@@ -1981,7 +2024,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
             continue;
         }
         let file = set.root.join(file);
-        let source = match fs::read_to_string(&file) {
+        let source = match read_source(&file) {
             Ok(source) => source,
             Err(error) => {
                 review
@@ -1990,7 +2033,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
                 continue;
             }
         };
-        let source = source_without_prefix(&source);
+        let source = source.text;
         let ast = syn::parse_file(&source);
         let expression = if ast.is_err() {
             syn::parse_str::<syn::Expr>(&source).ok()
@@ -2077,7 +2120,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
         if !seen.insert((file.clone(), file_directory.clone(), directory.clone())) {
             continue;
         }
-        let source = match fs::read_to_string(&file) {
+        let source = match read_source(&file) {
             Ok(source) => source,
             Err(error) => {
                 review.errors.push(format!(
@@ -2087,7 +2130,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
                 continue;
             }
         };
-        let source = match without_test_code(&source) {
+        let source = match without_test_code_loaded(&source) {
             Ok(source) => source,
             Err(error) => {
                 review
@@ -2218,13 +2261,12 @@ fn ordinary_module_directory(file: &Path) -> PathBuf {
     }
 }
 
-fn include_position(mac: &syn::Macro) -> Option<(usize, usize)> {
+fn include_position(mac: &syn::Macro) -> Option<usize> {
     let segment = mac.path.segments.last()?;
     if segment.ident.to_string().trim_start_matches("r#") != "include" {
         return None;
     }
-    let position = segment.ident.span().start();
-    Some((position.line, position.column))
+    Some(segment.ident.span().byte_range().start)
 }
 
 struct SourceInputs<'a> {
@@ -2235,11 +2277,11 @@ struct SourceInputs<'a> {
     test_only_input: bool,
     testing: bool,
     inputs: Vec<SourceInput>,
-    expression_includes: BTreeSet<(usize, usize)>,
-    item_includes: BTreeSet<(usize, usize)>,
-    definitions: BTreeSet<(usize, usize)>,
-    parsed_attributes: BTreeSet<(usize, usize)>,
-    parsed_modules: BTreeSet<(usize, usize)>,
+    expression_includes: BTreeSet<usize>,
+    item_includes: BTreeSet<usize>,
+    definitions: BTreeSet<usize>,
+    parsed_attributes: BTreeSet<usize>,
+    parsed_modules: BTreeSet<usize>,
     protected: Vec<proc_macro2::Span>,
     test_code: Vec<proc_macro2::Span>,
     errors: Vec<String>,
@@ -2267,13 +2309,12 @@ impl SourceInputs<'_> {
     }
     fn includes(&mut self, stream: TokenStream) {
         for alias in include_import_aliases(stream.clone(), false, &self.definitions) {
-            let position = alias.start();
-            if !self.protected.iter().any(|span| {
-                let start = span.start();
-                let end = span.end();
-                (position.line, position.column) >= (start.line, start.column)
-                    && (position.line, position.column) < (end.line, end.column)
-            }) {
+            let position = alias.byte_range().start;
+            if !self
+                .protected
+                .iter()
+                .any(|span| span.byte_range().contains(&position))
+            {
                 self.errors.push("include alias requires review".into());
             }
         }
@@ -2281,18 +2322,17 @@ impl SourceInputs<'_> {
         self.includes_tokens(stream, &definitions);
     }
 
-    fn includes_tokens(&mut self, stream: TokenStream, definitions: &BTreeSet<(usize, usize)>) {
+    fn includes_tokens(&mut self, stream: TokenStream, definitions: &BTreeSet<usize>) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
         while i < tokens.len() {
             let token = &tokens[i];
-            let position = token.span().start();
-            if self.protected.iter().any(|span| {
-                let start = span.start();
-                let end = span.end();
-                (position.line, position.column) >= (start.line, start.column)
-                    && (position.line, position.column) < (end.line, end.column)
-            }) {
+            let position = token.span().byte_range().start;
+            if self
+                .protected
+                .iter()
+                .any(|span| span.byte_range().contains(&position))
+            {
                 i += 1;
                 continue;
             }
@@ -2302,12 +2342,10 @@ impl SourceInputs<'_> {
                     (tokens.get(i + 2).and_then(token_name), tokens.get(i + 3))
             {
                 let test_only = self.test_only_input
-                    || self.test_code.iter().any(|span| {
-                        let start = span.start();
-                        let end = span.end();
-                        (position.line, position.column) >= (start.line, start.column)
-                            && (position.line, position.column) < (end.line, end.column)
-                    });
+                    || self
+                        .test_code
+                        .iter()
+                        .any(|span| span.byte_range().contains(&position));
                 if !test_only {
                     let review = review_macro_definition(self.set, self.file, &tokens, i, &name);
                     self.errors.extend(review.errors);
@@ -2315,7 +2353,7 @@ impl SourceInputs<'_> {
                 }
                 // Parsed definitions have an exact review. The same text
                 // in opaque arguments still needs its literal input checks.
-                if definitions.contains(&(position.line, position.column)) {
+                if definitions.contains(&position) {
                     i += 4;
                     continue;
                 }
@@ -2330,11 +2368,8 @@ impl SourceInputs<'_> {
                 match Attribute::parse_outer.parse2(attribute) {
                     Ok(attrs) => {
                         for attr in attrs {
-                            let position = attr.span().start();
-                            if !self
-                                .parsed_attributes
-                                .contains(&(position.line, position.column))
-                            {
+                            let position = attr.span().byte_range().start;
+                            if !self.parsed_attributes.contains(&position) {
                                 // An opaque argument may place this attribute
                                 // on an inline module with a different directory.
                                 self.errors
@@ -2348,9 +2383,7 @@ impl SourceInputs<'_> {
             }
             if token_name(token).as_deref() == Some("mod")
                 && tokens.get(i + 1).and_then(token_name).is_some()
-                && !self
-                    .parsed_modules
-                    .contains(&(position.line, position.column))
+                && !self.parsed_modules.contains(&position)
             {
                 self.errors
                     .push("module in opaque macro input requires review".into());
@@ -2364,17 +2397,14 @@ impl SourceInputs<'_> {
                     let before = self.inputs.len();
                     let prior = self.testing;
                     self.testing = self.test_only_input
-                        || self.test_code.iter().any(|span| {
-                            let start = span.start();
-                            let end = span.end();
-                            (position.line, position.column) >= (start.line, start.column)
-                                && (position.line, position.column) < (end.line, end.column)
-                        });
+                        || self
+                            .test_code
+                            .iter()
+                            .any(|span| span.byte_range().contains(&position));
                     self.input(args.stream(), name == "include");
                     self.testing = prior;
-                    let position = token.span().start();
+                    let position = token.span().byte_range().start;
                     if name == "include" && self.inputs.len() > before {
-                        let position = (position.line, position.column);
                         self.inputs.last_mut().expect("include input").context =
                             if self.item_includes.contains(&position) {
                                 InputContext::Items
@@ -2417,9 +2447,8 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
     }
 
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
-        let position = attr.span().start();
-        self.parsed_attributes
-            .insert((position.line, position.column));
+        let position = attr.span().byte_range().start;
+        self.parsed_attributes.insert(position);
         match path_name(attr.path()).as_deref() {
             Some("path") => {
                 self.paths += 1;
@@ -2467,8 +2496,8 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
             self.protected.push(module.span());
             return;
         }
-        let position = module.mod_token.span.start();
-        self.parsed_modules.insert((position.line, position.column));
+        let position = module.mod_token.span.byte_range().start;
+        self.parsed_modules.insert(position);
         let name = module.ident.to_string();
         let name = name.trim_start_matches("r#");
         if module.content.is_none()
@@ -2544,19 +2573,11 @@ fn inspect_context_at_with_test<'a>(
     module_directory: PathBuf,
     test_only_input: bool,
 ) -> SourceInputs<'a> {
-    let expression = match context {
-        InputContext::Items => false,
-        InputContext::Expression => true,
-        // Do not guess the grammar of unexpanded macro arguments. The compiler
-        // chooses their context; either valid Rust form still gets all scoped
-        // path/include and macro-definition checks here.
-        InputContext::Opaque => syn::parse_file(source).is_err(),
-    };
-    inspect_input_at_with_test(
+    inspect_loaded_input(
         set,
         file,
-        source,
-        expression,
+        load_source(source.as_bytes()),
+        context,
         module_directory,
         test_only_input,
     )
@@ -2595,8 +2616,28 @@ fn inspect_input_at_with_test<'a>(
     module_directory: PathBuf,
     test_only_input: bool,
 ) -> SourceInputs<'a> {
-    let normalized = source.replace("\r\n", "\n");
-    let source = normalized.as_str();
+    inspect_loaded_input(
+        set,
+        file,
+        load_source(source.as_bytes()),
+        if expression {
+            InputContext::Expression
+        } else {
+            InputContext::Items
+        },
+        module_directory,
+        test_only_input,
+    )
+}
+
+fn inspect_loaded_input<'a>(
+    set: &'a SourceSet,
+    file: &'a Path,
+    loaded: Result<LoadedSource, String>,
+    context: InputContext,
+    module_directory: PathBuf,
+    test_only_input: bool,
+) -> SourceInputs<'a> {
     let mut review = SourceInputs {
         set,
         file,
@@ -2617,6 +2658,34 @@ fn inspect_input_at_with_test<'a>(
         includes: 0,
         reviewed: BTreeSet::new(),
     };
+    let loaded = match loaded {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            review.errors.push(format!("guard fails closed: {error}"));
+            return review;
+        }
+    };
+    let source = loaded.text.as_str();
+    let expression = match context {
+        InputContext::Items => false,
+        InputContext::Expression => true,
+        InputContext::Opaque => syn::parse_file(source).is_err(),
+    };
+    if expression && loaded.shebang {
+        review
+            .errors
+            .push("cannot review Rust expression: shebang requires item source".into());
+        return review;
+    }
+    let tokens = match source.parse::<TokenStream>() {
+        Ok(tokens) => tokens,
+        Err(error) => {
+            review.errors.push(format!(
+                "guard fails closed: source tokenization failed: {error}"
+            ));
+            return review;
+        }
+    };
     if expression {
         match syn::parse_str::<syn::Expr>(source) {
             Ok(expr) => {
@@ -2624,7 +2693,7 @@ fn inspect_input_at_with_test<'a>(
                 let mut tests = MacroTestCode::default();
                 tests.visit_expr(&expr);
                 review.test_code = tests.spans;
-                review.includes(source.parse().expect("expression tokens"));
+                review.includes(tokens);
             }
             Err(error) => review
                 .errors
@@ -2638,7 +2707,7 @@ fn inspect_input_at_with_test<'a>(
             let mut tests = MacroTestCode::default();
             tests.visit_file(&ast);
             review.test_code = tests.spans;
-            review.includes(source.parse().expect("parsed Rust tokens"));
+            review.includes(tokens);
         }
         Err(error) => review
             .errors
@@ -2679,11 +2748,10 @@ fn walk_exempt_sources(set: &SourceSet) -> SourceWalk {
             continue;
         }
         let file = input.file;
-        let source = fs::read_to_string(&file).expect("tracked Rust input");
-        let review = inspect_context_at_with_test(
+        let review = inspect_loaded_input(
             set,
             &file,
-            &source,
+            read_source(&file),
             input.context,
             input.module_directory,
             input.test_only,
@@ -5558,4 +5626,323 @@ fn invalid_macro_source_and_spans_fail_closed() {
         "parse failure was swallowed: {:?}",
         review.errors
     );
+}
+
+#[test]
+fn source_prefix_acceptance_matches_rustc() {
+    let fixture = TestSources::new("source-prefix-acceptance");
+    let dir = fixture.0.canonicalize().expect("root");
+    fs::create_dir_all(dir.join("src")).expect("src");
+    for name in ["src/lib.rs", "src/value.inc"] {
+        fs::write(dir.join(name), "").expect("source");
+    }
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let mut cases = Vec::new();
+    for (name, prefix) in [
+        ("plain", ""),
+        ("bom", "\u{feff}"),
+        ("shebang", "#!/usr/bin/env rust-script\n"),
+        ("bom-shebang", "\u{feff}#!/usr/bin/env rust-script\n"),
+        ("shebang-crlf", "#!/usr/bin/env rust-script\r\n"),
+        (
+            "single-quoted-shebang",
+            "#!/usr/bin/env -S rust-script 'two words'\n",
+        ),
+        (
+            "double-quoted-shebang",
+            "#!/usr/bin/env -S rust-script \"two words\"\n",
+        ),
+    ] {
+        for (form, body, parent, context) in [
+            (
+                "item",
+                "pub const VALUE:u32 = 29;",
+                "include!(\"value.inc\");",
+                InputContext::Items,
+            ),
+            (
+                "expression",
+                "29u32",
+                "pub const VALUE:u32 = include!(\"value.inc\");",
+                InputContext::Expression,
+            ),
+            (
+                "block",
+                "{ 29u32 }",
+                "pub const VALUE:u32 = include!(\"value.inc\");",
+                InputContext::Expression,
+            ),
+            (
+                "opaque",
+                "29u32",
+                "pub fn value() { assert_eq!(include!(\"value.inc\"), 29u32); }",
+                InputContext::Opaque,
+            ),
+        ] {
+            cases.push((
+                format!("{name}/{form}"),
+                format!("{prefix}{body}\n"),
+                parent,
+                context,
+                false,
+            ));
+        }
+    }
+    for (name, prefix) in [
+        ("plain-cfg", "#![cfg(test)]\n"),
+        ("comment-cfg", "#! /* ordinary */ [cfg(test)]\n"),
+        ("newline-cfg", "#!\n[cfg(test)]\n"),
+        ("line-comment-cfg", "#! // ordinary\n[cfg(test)]\n"),
+    ] {
+        cases.push((
+            name.into(),
+            format!("{prefix}macro_rules! candidate {{ () => {{ 29u32 }}; }}\n"),
+            "#[path=\"value.inc\"] mod fixture;",
+            InputContext::Items,
+            false,
+        ));
+    }
+    for (name, prefix) in [
+        ("plain", ""),
+        ("bom", "\u{feff}"),
+        ("shebang", "#!/usr/bin/env rust-script\n"),
+        ("bom-shebang", "\u{feff}#!/usr/bin/env rust-script\n"),
+    ] {
+        for (form, body, review) in [
+            (
+                "matcher",
+                "macro_rules! candidate { (include!(\"unused.inc\")) => {29u32}; () => {29u32}; } const _:u32 = candidate!();",
+                true,
+            ),
+            (
+                "module",
+                "mod child { pub const VALUE:u32 = 29; } pub const VALUE:u32 = child::VALUE;",
+                false,
+            ),
+        ] {
+            cases.push((
+                format!("{name}/{form}"),
+                format!("{prefix}{body}\n"),
+                "include!(\"value.inc\");",
+                InputContext::Items,
+                review,
+            ));
+        }
+    }
+    assert_eq!(cases.len(), 40);
+    let mut valid = 0;
+    for (name, source, parent, context, review) in cases {
+        let file = dir.join("src/value.inc");
+        fs::write(&file, &source).expect("value");
+        fs::write(dir.join("src/lib.rs"), parent).expect("parent");
+        let mut set = SourceSet::tracked(&dir);
+        if review {
+            set.macro_reviews = review_workspace_macro_definitions(&set)
+                .definitions
+                .values()
+                .map(|key| format!("{key}|Synthetic fixed-value control.\n"))
+                .collect();
+        }
+        let global = review_workspace_macro_definitions(&set);
+        let scoped = inspect_context(&set, &file, &source, context);
+        let compiler = std::process::Command::new("rustc")
+            .args([
+                "--edition=2024",
+                "--crate-type=lib",
+                "--emit=metadata",
+                "-o",
+            ])
+            .arg(dir.join("syntax.rmeta"))
+            .arg(dir.join("src/lib.rs"))
+            .output()
+            .expect("compiler");
+        let accepted = compiler.status.success();
+        assert_eq!(
+            scoped.errors.is_empty(),
+            accepted,
+            "prefix acceptance: {name}: {:?}",
+            scoped.errors
+        );
+        if accepted {
+            valid += 1;
+            assert!(
+                global.errors.is_empty(),
+                "valid global source: {name}: {:?}",
+                global.errors
+            );
+        }
+        println!(
+            "SOURCE-PREFIX {name} compiler={} scoped={:?} global={:?}",
+            compiler.status.code().unwrap_or(-1),
+            scoped.errors,
+            global.errors
+        );
+    }
+    assert_eq!(
+        valid, 25,
+        "25 valid prefixes and 15 refused expression prefixes"
+    );
+}
+
+#[test]
+fn source_loader_preserves_lines_and_fails_closed() {
+    for prefix in [
+        "",
+        "\u{feff}",
+        "#!/usr/bin/env -S rust-script 'two words'\n",
+        "\u{feff}#! 😀 ' \" (\r\n",
+    ] {
+        let source =
+            format!("{prefix}/* 漢字 */ mod child {{}}\r\n#[cfg(test)] fn check() {{}}\r\n");
+        let loaded = load_source(source.as_bytes()).expect("valid source loader");
+        assert!(
+            !loaded.text.starts_with('\u{feff}'),
+            "source loader must strip BOM"
+        );
+        assert!(
+            !loaded.text.contains("\r\n"),
+            "source loader must normalize CRLF"
+        );
+        assert_eq!(
+            loaded.text.matches('\n').count(),
+            source.matches('\n').count(),
+            "diagnostic lines must match original source"
+        );
+        assert!(
+            !loaded.text.contains("rust-script"),
+            "interpreter text must not reach token scanner"
+        );
+        let ast = syn::parse_file(&loaded.text).expect("loaded Rust source");
+        let span = ast.items[0].span();
+        assert_eq!(
+            span.byte_range().start,
+            source_byte_offset(&loaded.text, span.start()).expect("UTF-8 byte offset")
+        );
+        assert_eq!(
+            span.start().line,
+            if prefix.contains('\n') { 2 } else { 1 },
+            "original diagnostic line"
+        );
+    }
+    for source in [b"\xff".as_slice(), b"\xef\xbb\xbf\xff".as_slice()] {
+        assert!(
+            load_source(source)
+                .err()
+                .is_some_and(|error| error.contains("source loader: invalid UTF-8")),
+            "loader errors must be returned without panic"
+        );
+    }
+    let fixture = TestSources::new("source-loader-error");
+    let file = fixture.0.join("lib.rs");
+    fs::write(&file, [0xff]).expect("invalid source");
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&fixture.0)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let set = SourceSet::tracked(&fixture.0);
+    let global = review_workspace_macro_definitions(&set);
+    assert!(
+        global
+            .errors
+            .iter()
+            .any(|error| error.contains("guard fails closed")
+                && error.contains("source loader: invalid UTF-8")),
+        "global loader failure: {:?}",
+        global.errors
+    );
+    for file in [file, fixture.0.join("missing.rs")] {
+        let scoped = inspect_loaded_input(
+            &set,
+            &file,
+            read_source(&file),
+            InputContext::Items,
+            fixture.0.clone(),
+            false,
+        );
+        assert!(
+            scoped.errors.iter().any(
+                |error| error.contains("guard fails closed") && error.contains("source loader")
+            ),
+            "scoped loader failure: {:?}",
+            scoped.errors
+        );
+    }
+}
+
+#[test]
+fn every_scanner_uses_the_shared_source_loader() {
+    let ast =
+        syn::parse_file(include_str!("account_mutation_inventory_tests.rs")).expect("guard source");
+    let functions: BTreeMap<_, _> = ast
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Fn(function)
+                if !function
+                    .attrs
+                    .iter()
+                    .any(|attr| attr.path().is_ident("test"))
+                    || matches!(
+                        function.sig.ident.to_string().as_str(),
+                        "mutation_lint_suppressions_are_confined_to_reviewed_scopes"
+                            | "compiler_forbids_cover_workspace_roots_and_daemon_modules"
+                            | "source_generators_and_identifier_pasting_require_review"
+                    ) =>
+            {
+                Some((
+                    function.sig.ident.to_string(),
+                    function.block.to_token_stream().to_string(),
+                ))
+            }
+            _ => None,
+        })
+        .collect();
+    for (name, body) in &functions {
+        if body.contains("strip_prefix ('\\u{feff}')") || body.contains("replace (\"\\r\\n\"") {
+            assert_eq!(name, "load_source", "a second source loader is forbidden");
+        }
+    }
+    for (name, required) in [
+        (
+            "mutation_lint_suppressions_are_confined_to_reviewed_scopes",
+            "load_source",
+        ),
+        (
+            "compiler_forbids_cover_workspace_roots_and_daemon_modules",
+            "read_source",
+        ),
+        (
+            "source_generators_and_identifier_pasting_require_review",
+            "read_source",
+        ),
+        ("read_source", "load_source"),
+        ("production_text", "load_source"),
+        ("without_test_code", "load_source"),
+        ("review_workspace_macro_definitions", "read_source"),
+        ("inspect_context_at_with_test", "load_source"),
+        ("inspect_input_at_with_test", "load_source"),
+        ("walk_exempt_sources", "read_source"),
+    ] {
+        assert!(
+            functions
+                .get(name)
+                .is_some_and(|body| body.contains(required)),
+            "{name} must use the shared source loader"
+        );
+    }
 }

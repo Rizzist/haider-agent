@@ -4041,7 +4041,12 @@ exported and re-exported definitions, and definitions in functions, blocks,
 constants and nested modules. Lint inheritance does not grant a macro review.
 The pass starts from tracked Rust source and Cargo target roots of any extension,
 then follows literal code include and module paths. Included item and expression
-source both receive definition checks, including BOMs and shebangs.
+source both receive definition checks. One shared source loader strips a leading
+UTF-8 BOM, removes a first-line shebang only when rustc treats it as one, and
+normalizes CRLF. Interpreter text never reaches the Rust token scanner. Shebangs
+in expression inputs remain errors, matching rustc. All scanners compare byte
+offsets into the loaded text; preserved newlines map diagnostics to original
+source lines. Loader errors make the guard fail closed with a clear message.
 
 Test-only code is an item or module whose own parsed attributes include exactly
 `#[cfg(test)]`, or a file compiled only as a Cargo test, bench or example target
