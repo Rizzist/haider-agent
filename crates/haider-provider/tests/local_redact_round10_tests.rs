@@ -255,9 +255,9 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
     for text in [
         "Diagnostic 4242 4242 4242 4243; retry.",
         "Diagnostic 4242-4242-4242-4243; retry.",
-        "Diagnostic 202.555.0148; retry.",
-        "Diagnostic 202-555-0148; retry.",
-        "Diagnostic 372.84.9615; retry.",
+        "Diagnostic: 202.555.0148; retry.",
+        "Diagnostic: 202-555-0148; retry.",
+        "Diagnostic: 372.84.9615; retry.",
         "Counts: 12:-34-5678; retry.",
         "Counts: 123-4:-5678; retry.",
         "Counts: 123--45-6789; retry.",
