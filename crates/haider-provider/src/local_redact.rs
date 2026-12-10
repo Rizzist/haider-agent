@@ -195,41 +195,8 @@ pub(crate) fn redact_scheme_tokens(text: &str) -> String {
     redact_labeled_values(text, &AUTH_SCHEME)
 }
 
-// Public-domain Webster's Second word list shipped by BSD/macOS, lowercased
-// and sorted. Used only for labelled-value evidence, never URL exemptions.
-static ENGLISH_WORDS: LazyLock<Vec<&'static str>> =
-    LazyLock::new(|| include_str!("english_words.txt").lines().collect());
-
 fn dictionary_word(word: &str) -> bool {
-    let lower = word.replace('\u{2019}', "'").to_ascii_lowercase();
-    ENGLISH_WORDS.binary_search(&lower.as_str()).is_ok()
-        || ["n't", "'t", "'s", "'re", "'ve", "'d", "'ll", "'m"]
-            .iter()
-            .any(|suffix| lower.strip_suffix(suffix).is_some_and(dictionary_word))
-        || ["ies", "ied"].iter().any(|suffix| {
-            lower.strip_suffix(suffix).is_some_and(|stem| {
-                ENGLISH_WORDS
-                    .binary_search(&format!("{stem}y").as_str())
-                    .is_ok()
-            })
-        })
-        || ["s", "es", "ed", "ing"].iter().any(|suffix| {
-            lower.strip_suffix(suffix).is_some_and(|stem| {
-                ENGLISH_WORDS.binary_search(&stem).is_ok()
-                    || ENGLISH_WORDS
-                        .binary_search(&format!("{stem}e").as_str())
-                        .is_ok()
-                    || matches!(*suffix, "ed" | "ing")
-                        && stem.as_bytes().split_last().is_some_and(|(last, rest)| {
-                            rest.last() == Some(last)
-                                && last.is_ascii_alphabetic()
-                                && !b"aeiou".contains(last)
-                                && stem
-                                    .get(..stem.len() - 1)
-                                    .is_some_and(|base| ENGLISH_WORDS.binary_search(&base).is_ok())
-                        })
-            })
-        })
+    haider_tools::is_english_word(word)
 }
 
 // NFKC preserves several typographic hyphens as non-ASCII dash punctuation.

@@ -200,6 +200,12 @@ fn card_groupings_require_a_luhn_checksum() {
 
 #[test]
 fn explicit_phone_id_and_long_number_formats_remain_masked() {
+    for uri in [
+        "https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#needless_borrow",
+        "https：／／rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#needless_borrow",
+    ] {
+        assert!(haider_tools::redact_output_text(uri).contains("[REDACTED"));
+    }
     for text in [
         "Phone: 202 555 0148",
         "Phone: 202,555,0148",
@@ -262,6 +268,9 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
         "Denied job00000000_token rejected; retry.",
         "Expected a string with maximum length 1048576, but got a string with length 2000000 instead.",
         "Image size 8259148 bytes exceeds the limit.",
+        "Stack trace:\n   at com.example.verylongnamespace.ServiceClient.performOperation(Client.java:88)",
+        "at ProviderResponse.requestauthorization (provider.py:42)",
+        "at ProviderResponse.characterization (provider.py:42)",
         "process_exec_output_redaction_v2",
         "worker::g1_todo_runtime_tests::child_tool_pack_excludes_root_authority_tools",
     ] {

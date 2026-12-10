@@ -56,12 +56,30 @@ fn astra_round8_corpus() {
     for line in include_str!("fixtures/astra_round8/corpus.jsonl").lines() {
         let row: serde_json::Value = serde_json::from_str(line).expect("fixture");
         let id = row["id"].as_str().expect("id");
+        let input = row["input"].as_str().expect("input");
+        // Round 10 requires an explicit phone/ID format or a card checksum.
+        // These unlabelled 3-3-3 groups satisfy none of those definitions.
+        let short_groups = row["group"] == "long-number"
+            && row["secret"].as_str().is_some_and(|value| {
+                value
+                    .split('-')
+                    .map(|part| {
+                        part.bytes()
+                            .all(|byte| byte.is_ascii_digit())
+                            .then_some(part.len())
+                    })
+                    .eq([Some(3), Some(3), Some(3)])
+            });
         for classify in CLASSIFIERS {
-            let actual = local(classify, row["input"].as_str().expect("input"));
+            let actual = local(classify, input);
+            if short_groups {
+                assert_eq!(actual, input, "{id}: round-10 number definition");
+            }
             if let Some(expected) = row["expected"].as_str() {
                 assert_eq!(actual, expected, "{id}");
             }
             if !weak_ids.contains(&id)
+                && !short_groups
                 && let Some(secret) = row["secret"].as_str()
             {
                 assert!(!actual.contains(secret), "{id}: {actual}");

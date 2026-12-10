@@ -9,7 +9,7 @@ use regex::Regex;
 use std::borrow::Cow;
 use std::ops::Range;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1234,13 +1234,72 @@ fn is_identifier(value: &str) -> bool {
             .all(|byte| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&byte.to_ascii_uppercase()))
 }
 
+// Public-domain Webster's Second word list shipped by BSD/macOS, lowercased
+// and sorted. Shared by provider prose and source-word judgment.
+static ENGLISH_WORDS: LazyLock<Vec<&'static str>> =
+    LazyLock::new(|| include_str!("english_words.txt").lines().collect());
+
+/// Whether a word belongs to the bundled English vocabulary, including ordinary inflections.
+pub fn is_english_word(word: &str) -> bool {
+    let lower = word.replace('\u{2019}', "'").to_ascii_lowercase();
+    ENGLISH_WORDS.binary_search(&lower.as_str()).is_ok()
+        || ["n't", "'t", "'s", "'re", "'ve", "'d", "'ll", "'m"]
+            .iter()
+            .any(|suffix| lower.strip_suffix(suffix).is_some_and(is_english_word))
+        || ["ies", "ied"].iter().any(|suffix| {
+            lower.strip_suffix(suffix).is_some_and(|stem| {
+                ENGLISH_WORDS
+                    .binary_search(&format!("{stem}y").as_str())
+                    .is_ok()
+            })
+        })
+        || ["s", "es", "ed", "ing"].iter().any(|suffix| {
+            lower.strip_suffix(suffix).is_some_and(|stem| {
+                ENGLISH_WORDS.binary_search(&stem).is_ok()
+                    || ENGLISH_WORDS
+                        .binary_search(&format!("{stem}e").as_str())
+                        .is_ok()
+                    || matches!(*suffix, "ed" | "ing")
+                        && stem.as_bytes().split_last().is_some_and(|(last, rest)| {
+                            rest.last() == Some(last)
+                                && last.is_ascii_alphabetic()
+                                && !b"aeiou".contains(last)
+                                && stem
+                                    .get(..stem.len() - 1)
+                                    .is_some_and(|base| ENGLISH_WORDS.binary_search(&base).is_ok())
+                        })
+            })
+        })
+}
+
+/// Dictionary words supply independent evidence for readable source
+/// components, including compounds without CamelCase separators.
+fn is_dictionary_source_component(value: &str) -> bool {
+    if !value.bytes().all(|byte| byte.is_ascii_lowercase()) {
+        return false;
+    }
+    let mut reachable = vec![false; value.len() + 1];
+    reachable[0] = true;
+    for start in 0..value.len() {
+        if !reachable[start] {
+            continue;
+        }
+        for end in start + 3..=value.len() {
+            if is_english_word(&value[start..end]) {
+                reachable[end] = true;
+            }
+        }
+    }
+    reachable[value.len()]
+}
+
 /// Ordinary source-code identifiers — snake_case, CamelCase, SCREAMING_CASE,
 /// kebab-case, and dotted/`::`-joined paths of those — are not secrets even at
 /// high entropy (972 precision fix: `unittest -v` names such as
 /// `test_unreadable_file_exit_code (test_wordfreq.OrderingTests)`).
-/// Word shape is the discriminator: identifiers spell words, while random
-/// tokens interleave case and digit runs. Requiring at least two words keeps
-/// every single opaque blob (hex, base58, base64, lowercase noise) redacted,
+/// Word shape and the bundled dictionary distinguish readable components.
+/// Separated words or independent dictionary evidence keep opaque blobs
+/// (hex, base58, base64 and lowercase noise) redacted,
 /// and credential context, known secret patterns, PEM state, and the lockdown
 /// classifier all still win before this exemption is consulted.
 fn is_code_identifier(value: &str) -> bool {
@@ -1255,7 +1314,7 @@ fn is_code_identifier(value: &str) -> bool {
     let value = value.trim_start_matches('$');
     let value = value.strip_suffix(['!', '?']).unwrap_or(value);
     let normalized: String = value.nfkc().collect();
-    if normalized.len() > 128 {
+    if normalized.len() > 128 || normalized.contains("://") {
         return false;
     }
     let mut words = 0usize;
@@ -1282,9 +1341,14 @@ fn is_code_identifier(value: &str) -> bool {
             }
             match segment_camel_words(word) {
                 Some(count) => {
-                    if word.len() >= 16 && count < 2 && looks_high_entropy(word) {
-                        return false;
-                    }
+                    let count = if word.len() >= 16 && count < 2 && looks_high_entropy(word) {
+                        if !is_dictionary_source_component(word) {
+                            return false;
+                        }
+                        2
+                    } else {
+                        count
+                    };
                     segment_words = segment_words.saturating_add(count);
                 }
                 None => return false,
