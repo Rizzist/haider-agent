@@ -798,6 +798,11 @@ fn load_source(bytes: &[u8]) -> Result<LoadedSource, String> {
     let source = std::str::from_utf8(bytes)
         .map_err(|error| format!("source loader: invalid UTF-8: {error}"))?;
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    // syn and proc_macro2 also accept a leading BOM. Do not let them consume
+    // another one after rustc's single permitted prefix has been removed.
+    if source.starts_with('\u{feff}') {
+        return Err("source loader: repeated leading UTF-8 BOM at line 1".into());
+    }
     let mut text = source.replace("\r\n", "\n");
     let shebang = text
         .strip_prefix("#!")
@@ -5945,4 +5950,115 @@ fn every_scanner_uses_the_shared_source_loader() {
             "{name} must use the shared source loader"
         );
     }
+}
+
+#[test]
+fn source_prefix_repetition_matches_rustc() {
+    let fixture = TestSources::new("r36-prefix-edges");
+    let dir = fixture.0.canonicalize().expect("root");
+    for file in ["lib.rs", "value.inc"] {
+        fs::write(dir.join(file), "").expect("source");
+    }
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let set = SourceSet::tracked(&dir);
+    let mut valid = 0;
+    let mut rows = 0;
+    for (name, prefix) in [
+        ("plain", ""),
+        ("one-bom", "\u{feff}"),
+        ("comment-bom", "/* \u{feff} */"),
+        ("bom-comment-bom", "\u{feff}/* \u{feff} */"),
+        ("two-boms", "\u{feff}\u{feff}"),
+        ("three-boms", "\u{feff}\u{feff}\u{feff}"),
+        ("space-bom", " \u{feff}"),
+        ("later-bom", "\n\u{feff}"),
+        (
+            "two-boms-shebang",
+            "\u{feff}\u{feff}#!/usr/bin/env rust-script\n",
+        ),
+        (
+            "two-shebangs",
+            "#!/usr/bin/env rust-script\n#!/usr/bin/env rust-script\n",
+        ),
+    ] {
+        for (form, body, parent, context) in [
+            ("root", "const _: u32 = 36;", "", InputContext::Items),
+            (
+                "item",
+                "const _: u32 = 36;",
+                "include!(\"value.inc\");",
+                InputContext::Items,
+            ),
+            (
+                "module",
+                "mod child { pub const VALUE:u32 = 36; } const _:u32 = child::VALUE;",
+                "include!(\"value.inc\");",
+                InputContext::Items,
+            ),
+            (
+                "expression",
+                "36u32",
+                "const _:u32 = include!(\"value.inc\");",
+                InputContext::Expression,
+            ),
+        ] {
+            let source = format!("{prefix}{body}\n");
+            let file = if form == "root" {
+                dir.join("lib.rs")
+            } else {
+                dir.join("value.inc")
+            };
+            fs::write(dir.join("lib.rs"), parent).expect("parent");
+            fs::write(&file, &source).expect("source");
+            let scoped = inspect_context(&set, &file, &source, context);
+            let global = review_workspace_macro_definitions(&set);
+            let compiler = std::process::Command::new("rustc")
+                .args([
+                    "--edition=2024",
+                    "--crate-type=lib",
+                    "--emit=metadata",
+                    "-o",
+                ])
+                .arg(dir.join("syntax.rmeta"))
+                .arg(dir.join("lib.rs"))
+                .output()
+                .expect("rustc");
+            let accepted = compiler.status.success();
+            assert_eq!(
+                scoped.errors.is_empty(),
+                accepted,
+                "prefix repetition acceptance: {name}/{form}: {:?}",
+                scoped.errors
+            );
+            assert_eq!(
+                global.errors.is_empty(),
+                accepted,
+                "global prefix repetition acceptance: {name}/{form}: {:?}",
+                global.errors
+            );
+            valid += usize::from(accepted);
+            rows += 1;
+            println!(
+                "R36-EDGE|{name}|{form}|scoped={:?}|global={:?}|compiler={}|{}",
+                scoped.errors,
+                global.errors,
+                compiler.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&compiler.stderr).replace('\n', " ")
+            );
+        }
+    }
+    assert_eq!(rows, 40);
+    assert_eq!(
+        valid, 16,
+        "valid ordinary and comment-contained BOM controls"
+    );
 }
