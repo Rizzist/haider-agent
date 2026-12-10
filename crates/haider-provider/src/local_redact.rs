@@ -663,20 +663,40 @@ pub(crate) fn restore_scanner_context(mut text: String, values: &[String]) -> St
 pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
     #[allow(clippy::expect_used)]
     static ATOMS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"[A-Za-z0-9+~]{16,}={0,2}").expect("diagnostic identifier atoms")
+        Regex::new(r"[A-Za-z0-9]{16,}={0,2}").expect("diagnostic identifier atoms")
     });
     ATOMS
         .replace_all(text, |caps: &regex::Captures<'_>| {
             let atom = &caps[0];
-            // The shared prose entropy scan starts at 26 bytes. Shorter
-            // secret-shaped atoms retain its standalone key-material check.
-            if secret_shaped(atom) || atom.len() >= 26 {
+            let start = caps.get(0).map_or(0, |found| found.start());
+            let end = start + atom.len();
+            // Short lowercase prose retains the existing scheme/value rule.
+            // A joined source segment must also pass the standalone scanner.
+            if secret_shaped(atom)
+                || atom.len() >= 26
+                || joined_source_segment(&text[..start], &text[end..])
+            {
                 haider_tools::redact_output_text(atom)
             } else {
                 atom.to_owned()
             }
         })
         .into_owned()
+}
+
+fn joined_source_segment(before: &str, after: &str) -> bool {
+    let joiner = |ch| {
+        matches!(
+            ch,
+            '.' | '_' | '$' | '#' | '/' | '+' | '-' | '@' | '~' | '\\'
+        )
+    };
+    let head = before.trim_end_matches(joiner);
+    let tail = after.trim_start_matches(joiner);
+    (head.len() < before.len() && head.ends_with(|ch: char| ch.is_alphanumeric()))
+        || (tail.len() < after.len() && tail.starts_with(|ch: char| ch.is_alphanumeric()))
+        || before.ends_with("::")
+        || after.starts_with("::")
 }
 
 #[allow(clippy::expect_used)]
@@ -686,24 +706,27 @@ static PROSE_DIGITS: LazyLock<Regex> = LazyLock::new(|| {
 
 #[allow(clippy::expect_used)]
 static FORMATTED_PHONE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?P<prefix>\+\s*)(?P<number>\p{Nd}[\p{Nd}\s.()/:~\p{Pd}]*\p{Nd})")
+    Regex::new(r"(?P<prefix>\+\s*)(?P<number>\p{Nd}[\p{Nd}\s.()/:~\p{Pd}]*\p{Nd})|(?P<parenthesized>\(\s*\p{Nd}[\p{Nd}\s.\p{Pd}]*\)[\s.\p{Pd}]*\p{Nd}[\p{Nd}\s.\p{Pd}]*\p{Nd})")
         .expect("explicitly formatted phone number")
 });
 
-/// URL hosts/ports have already been shielded. Nine or more digits in prose
-/// are personal identifiers; validated dates/times retain their diagnostics.
+/// URL hosts/ports have already been shielded. Long digit atoms in prose
+/// are masked values; validated dates/times retain their diagnostics.
 pub(crate) fn redact_prose_digits(text: &str) -> String {
     let phone = FORMATTED_PHONE.replace_all(text, |caps: &regex::Captures<'_>| {
         let start = caps.get(0).map_or(0, |found| found.start());
         if !numeric_boundary(text[..start].chars().next_back()) {
             return caps[0].to_owned();
         }
-        let Some(number) = caps.name("number") else {
+        let Some(number) = caps.name("number").or_else(|| caps.name("parenthesized")) else {
             return caps[0].to_owned();
         };
         let long_phone = number.as_str().chars().filter(|ch| ch.is_numeric()).count() >= 9;
         if long_phone && !prose_numeric_metadata(text, number.start(), number.end()) {
-            format!("{}{MASKED_URL_ATOM}", &caps["prefix"])
+            format!(
+                "{}{MASKED_URL_ATOM}",
+                caps.name("prefix").map_or("", |prefix| prefix.as_str())
+            )
         } else {
             caps[0].to_owned()
         }
@@ -714,10 +737,10 @@ pub(crate) fn redact_prose_digits(text: &str) -> String {
             let value = &caps[0];
             let start = caps.get(0).map_or(0, |found| found.start());
             let end = start + value.len();
-            if value.chars().filter(|ch| ch.is_numeric()).count() >= 9
+            if value.chars().filter(|ch| ch.is_numeric()).count() >= 7
                 && !prose_numeric_metadata(text, start, end)
             {
-                mask_numeric_atoms(value, number_list_context(&text[..start]))
+                mask_numeric_atoms(value, number_context(&text[..start]))
             } else {
                 value.to_owned()
             }
@@ -740,16 +763,26 @@ fn prose_numeric_metadata(text: &str, start: usize, end: usize) -> bool {
     duration || timestamp
 }
 
-/// A plural list label disambiguates short phone groupings without
-/// a registry of operational product words. Explicit phone fields retain the
-/// phone judgment; cards and three-part personal IDs always retain theirs.
-fn number_list_context(before: &str) -> bool {
+/// Field names identify explicit phone/ID context. All other labels ending
+/// in `:` or `=` introduce a number list, regardless of singular/plural form.
+struct NumberContext {
+    list: bool,
+    phone: bool,
+    personal_id: bool,
+}
+
+fn number_context(before: &str) -> NumberContext {
     #[allow(clippy::expect_used)]
     static PHONE_FIELD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"(?i)(?:^|[\s:;"'\\])[\p{L}\p{N}\p{M}_.:-]*(?:phones?|telephones?|mobiles?|contacts?|sms|msisdns?)(?:[\s_-]*numbers?)?\s*[:=]?\s*$"#,
+            r#"(?i)(?:^|[\s:;"'\\])[\p{L}\p{N}\p{M}_.:-]*(?:phones?|telephones?|mobiles?|contacts?|sms|msisdns?)(?:[\s_-]*numbers?)?\s*$"#,
         )
         .expect("phone field context")
+    });
+    #[allow(clippy::expect_used)]
+    static ID_FIELD: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)(?:^|[\s:;"'\\])(?:[\p{L}\p{N}_.-]*[_-])?(?:ids?|identifiers?|ssns?|personal[\s_-]+ids?|social[\s_-]+security(?:[\s_-]+numbers?)?)\s*$"#)
+            .expect("personal ID field context")
     });
     let mut label = before.trim_end_matches(|ch: char| {
         ch.is_whitespace() || matches!(ch, ':' | '=' | '(' | '[' | '"' | '\'' | '\\')
@@ -759,18 +792,22 @@ fn number_list_context(before: &str) -> bool {
     {
         label = head.trim_end();
     }
-    label.split_whitespace().next_back().is_some_and(|word| {
-        let word = word.trim_start_matches(['"', '\'', '\\']);
-        word.len() > 2
-            && word
-                .chars()
-                .all(|ch| ch.is_alphabetic() || matches!(ch, '_' | '-'))
-            && word.to_lowercase().ends_with('s')
-            && !PHONE_FIELD.is_match(label)
-    })
+    let delimiter = before.trim_end_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, '(' | '[' | '"' | '\'' | '\\')
+    });
+    NumberContext {
+        list: delimiter.ends_with([':', '=']),
+        phone: PHONE_FIELD.is_match(label),
+        personal_id: ID_FIELD.is_match(label),
+    }
 }
 
-fn mask_numeric_atoms(value: &str, list_context: bool) -> String {
+fn mask_numeric_atoms(value: &str, context: NumberContext) -> String {
+    if (context.phone || context.personal_id)
+        && value.chars().filter(|ch| ch.is_numeric()).count() >= 9
+    {
+        return MASKED_URL_ATOM.to_owned();
+    }
     let mut output = String::with_capacity(value.len());
     for part in value.split_inclusive([',', ';']) {
         let group = part.strip_suffix([',', ';']).unwrap_or(part);
@@ -778,11 +815,60 @@ fn mask_numeric_atoms(value: &str, list_context: bool) -> String {
         let start = group.len() - group.trim_start().len();
         let end = start + number.len();
         output.push_str(&group[..start]);
-        output.push_str(&mask_numeric_group(number, list_context));
+        output.push_str(&mask_numeric_group(number, context.list));
         output.push_str(&group[end..]);
         output.push_str(&part[group.len()..]);
     }
     output
+}
+
+/// Nd alphabets are ordered decimal sets. A merged Unicode range can contain
+/// adjacent alphabets, so its offset modulo ten is the digit's value.
+fn decimal_digit(ch: char) -> Option<u32> {
+    if ch.is_ascii() {
+        return ch.to_digit(10);
+    }
+    #[allow(clippy::expect_used)]
+    static DIGITS: LazyLock<Vec<(u32, u32)>> = LazyLock::new(|| {
+        let hir = regex_syntax::Parser::new()
+            .parse(r"\p{Nd}")
+            .expect("Unicode decimal digits");
+        let regex_syntax::hir::HirKind::Class(regex_syntax::hir::Class::Unicode(class)) =
+            hir.kind()
+        else {
+            return Vec::new();
+        };
+        class
+            .ranges()
+            .iter()
+            .map(|range| (u32::from(range.start()), u32::from(range.end())))
+            .collect()
+    });
+    let scalar = u32::from(ch);
+    DIGITS
+        .iter()
+        .find(|&&(start, end)| (start..=end).contains(&scalar))
+        .map(|&(start, _)| (scalar - start) % 10)
+}
+
+fn luhn_valid(number: &str) -> bool {
+    let digits: Vec<_> = number.chars().filter_map(decimal_digit).collect();
+    (13..=19).contains(&digits.len())
+        && digits
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(index, digit)| {
+                let digit = *digit;
+                if index % 2 == 1 {
+                    let doubled = digit * 2;
+                    doubled - if doubled > 9 { 9 } else { 0 }
+                } else {
+                    digit
+                }
+            })
+            .sum::<u32>()
+            .is_multiple_of(10)
 }
 
 fn mask_numeric_group(value: &str, list_context: bool) -> String {
@@ -798,38 +884,23 @@ fn mask_numeric_group(value: &str, list_context: bool) -> String {
         .map(|part| part.chars().count())
         .collect();
     let digits = groups.iter().sum::<usize>();
-    let card = groups.len() >= 3
-        && groups.first() == Some(&4)
-        && (13..=19).contains(&digits)
-        && groups.iter().all(|width| (3..=6).contains(width));
-    // Recognized identifier group shapes share separator spellings. Other
-    // whitespace/slash-separated numbers remain separate atoms below.
-    // Normalize only the grouping judgment; projection still owns the original span.
-    let normalized = DASH_PUNCTUATION.replace_all(number, "-");
-    // List context disambiguates a short phone shape. Explicit `+`
-    // phones were consumed above; personal ID shapes and cards remain
-    // indivisible. Other short atoms are separate numbers below.
     let all_short = groups.iter().all(|width| *width <= 6);
-    let short_list = list_context
-        && all_short
-        && number
-            .chars()
-            .all(|ch| ch.is_numeric() || ch.is_whitespace() || ch == '/');
-    let personal_id = matches!(groups.as_slice(), [3, 2, 4]);
-    let phone = !short_list && matches!(groups.as_slice(), [3, 3, 4] | [1..=3, 3, 3, 4]);
-    let formatted = normalized
-        .chars()
-        .all(|ch| ch.is_numeric() || ch.is_whitespace() || matches!(ch, '.' | '-' | '/'))
-        && (personal_id || phone || card);
-    // Whitespace/slashes cannot turn longer identifier chunks into short
-    // atoms. Comma/semicolon boundaries were split before this judgment.
-    if formatted || (!all_short && digits >= 9) {
+    let normalized = DASH_PUNCTUATION.replace_all(number, "-");
+    let personal_id = normalized
+        .split('-')
+        .map(|part| part.trim().chars().count())
+        .eq([3, 2, 4]);
+    let card = luhn_valid(number);
+    if list_context && all_short && !personal_id && !card {
+        return value.to_owned();
+    }
+    if personal_id || card || (!all_short && digits >= 7) {
         return format!("{sign}{MASKED_URL_ATOM}");
     }
     NUMBER
         .replace_all(value, |caps: &regex::Captures<'_>| {
             let atom = &caps[0];
-            if atom.chars().filter(|ch| ch.is_numeric()).count() >= 9 {
+            if atom.chars().filter(|ch| ch.is_numeric()).count() >= 7 {
                 MASKED_URL_ATOM.to_owned()
             } else {
                 atom.to_owned()

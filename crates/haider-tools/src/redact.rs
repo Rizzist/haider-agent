@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::OnceLock;
+use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RedactedText {
@@ -1253,83 +1254,88 @@ fn is_code_identifier(value: &str) -> bool {
     let value = value.strip_prefix(['@', '#']).unwrap_or(value);
     let value = value.trim_start_matches('$');
     let value = value.strip_suffix(['!', '?']).unwrap_or(value);
-    let Some(shape) = code_identifier_shape(value) else {
-        return false;
-    };
-    let value = shape.as_ref();
-    if value.len() > 128
-        || !value
-            .as_bytes()
-            .first()
-            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b':'))
-    {
+    let normalized: String = value.nfkc().collect();
+    if normalized.len() > 128 {
         return false;
     }
     let mut words = 0usize;
-    for segment in value.split(['_', '.', '-', ':']) {
-        let bytes = segment.as_bytes();
-        // Skip trivial components: `__`/`::` separators, single letters, and
-        // short version/index atoms ("v2", "972"). They count as no words.
-        if bytes.len() <= 1
-            || (bytes.len() <= 5
-                && bytes[0].is_ascii_alphanumeric()
-                && bytes[1..].iter().all(u8::is_ascii_digit))
+    for segment in normalized.split(['.', ':', '$', '#', '/', '+', '-', '@']) {
+        // Repeated language joiners and generated lambda/line indices are
+        // syntax outside identifiers. They never contribute word evidence.
+        if segment.is_empty()
+            || (segment.len() <= 5 && segment.bytes().all(|byte| byte.is_ascii_digit()))
         {
             continue;
         }
-        match segment_camel_words(segment) {
-            Some(count) => words = words.saturating_add(count),
-            None => return false,
+        let Some(shape) = code_identifier_shape(segment) else {
+            return false;
+        };
+        let mut segment_words = 0usize;
+        for word in shape.split('_').filter(|word| !word.is_empty()) {
+            if word.len() <= 1 {
+                continue;
+            }
+            match segment_camel_words(word) {
+                Some(count) => {
+                    if word.len() >= 16 && count < 2 && looks_high_entropy(word) {
+                        return false;
+                    }
+                    segment_words = segment_words.saturating_add(count);
+                }
+                None => return false,
+            }
         }
+        // A word-shaped neighbour cannot vouch for a long opaque segment.
+        if segment.len() >= 16 && segment_words < 2 && looks_high_entropy(segment) {
+            return false;
+        }
+        words = words.saturating_add(segment_words);
     }
     words >= 2
 }
 
-/// Validate a complete source symbol before judging its word shape. Language
-/// separators include Java/Kotlin `$`, Ruby `#`, nested-type `+` and Go `/`;
-/// combining marks belong to the preceding identifier, never a new atom.
-/// This judgment view removes marks and maps letters only after validation.
-/// The caller still masks or preserves the complete original spelling.
-fn code_identifier_shape(value: &str) -> Option<Cow<'_, str>> {
-    static SOURCE_SYMBOL: OnceLock<Option<Regex>> = OnceLock::new();
-    let valid = value.len() <= 128
-        && SOURCE_SYMBOL
-            .get_or_init(|| {
-                Regex::new(
-                    r"\A[\p{L}_$][\p{L}\p{Nd}\p{M}_$]*(?:(?:\.#?|::|#|/|\+|-)[\p{L}\p{Nd}_$][\p{L}\p{Nd}\p{M}_$]*)*(?::[0-9]+(?::[0-9]+)?)?\z",
-                )
-                .ok()
-            })
-            .as_ref()
-            .is_some_and(|regex| regex.is_match(value));
-    if !valid {
+/// UAX #31 after NFKC defines identifier membership. The ASCII shape is used
+/// only for the existing word/entropy judgment, never for character validity.
+fn code_identifier_shape(segment: &str) -> Option<Cow<'_, str>> {
+    let mut chars = segment.chars();
+    let first = chars.next()?;
+    if !(first == '_' || unicode_ident::is_xid_start(first))
+        || !chars.all(unicode_ident::is_xid_continue)
+    {
         return None;
     }
-    if value.is_ascii() && !value.contains(['$', '#', '/', '+']) {
-        return Some(Cow::Borrowed(value));
+    if segment.is_ascii() {
+        return Some(Cow::Borrowed(segment));
     }
     Some(Cow::Owned(
-        value
+        segment
             .chars()
             .filter(|ch| !is_source_mark(*ch))
-            .map(|ch| {
-                if matches!(ch, '$' | '#' | '/' | '+') {
-                    '.'
-                } else if ch.is_ascii() {
-                    ch
+            .filter_map(|ch| {
+                if ch.is_ascii() {
+                    Some(ch)
                 } else if ch.is_uppercase() {
-                    'Z'
-                } else if ch.is_alphabetic() {
-                    'a'
+                    Some('Z')
+                } else if ch.is_alphabetic() || unicode_ident::is_xid_start(ch) {
+                    Some('a')
+                } else if is_source_decimal_digit(ch) {
+                    Some('0')
                 } else {
-                    '0'
+                    // Other XID_Continue characters (connectors, marks and
+                    // compatibility numerals) do not supply a CamelCase hump.
+                    None
                 }
             })
             .collect(),
     ))
+}
+
+fn is_source_decimal_digit(ch: char) -> bool {
+    static DIGIT: OnceLock<Option<Regex>> = OnceLock::new();
+    DIGIT
+        .get_or_init(|| Regex::new(r"\A\p{Nd}\z").ok())
+        .as_ref()
+        .is_some_and(|regex| regex.is_match(ch.encode_utf8(&mut [0; 4])))
 }
 
 fn is_source_mark(ch: char) -> bool {

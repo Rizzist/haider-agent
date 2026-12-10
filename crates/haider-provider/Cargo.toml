@@ -23,6 +23,7 @@ haider-webextract = { path = "../haider-webextract" }
 html-escape = "0.2"
 httpdate.workspace = true
 regex.workspace = true
+regex-syntax.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true

@@ -195,7 +195,7 @@ fn number_lists_preserve_short_atoms_and_mask_personal_groupings() {
                 }
             }
         }
-        // Explicit sensitive shapes still win even after a list label.
+        // Unformatted short groups and checksum-invalid card shapes are lists.
         if matches!(separator, " " | "\t" | " / ") {
             for value in [
                 ["372", "84", "9615"].join(separator),
@@ -204,7 +204,7 @@ fn number_lists_preserve_short_atoms_and_mask_personal_groupings() {
                 for raw in spellings(&value) {
                     let input = format!("Counts: {raw}; retry.");
                     for classify in CLASSIFIERS {
-                        assert!(!local(classify, &input).contains(&raw), "{input}");
+                        assert_eq!(local(classify, &input), input);
                     }
                 }
             }
