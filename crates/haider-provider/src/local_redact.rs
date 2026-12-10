@@ -808,7 +808,6 @@ fn prose_numeric_metadata(text: &str, start: usize, end: usize) -> bool {
 /// Field names identify explicit phone/ID context. All other labels ending
 /// in `:` or `=` introduce a number list, regardless of singular/plural form.
 struct NumberContext {
-    list: bool,
     phone: bool,
     personal_id: bool,
 }
@@ -914,11 +913,7 @@ fn number_context(before: &str) -> NumberContext {
         })
         .collect();
     let label = label.trim_end_matches('_');
-    let delimiter = before.trim_end_matches(|ch: char| {
-        ch.is_whitespace() || matches!(ch, '(' | '[' | '"' | '\'' | '\\')
-    });
     NumberContext {
-        list: delimiter.ends_with([':', '=']),
         phone: numbered_field(label, PHONE_FIELDS, true),
         personal_id: numbered_field(label, ID_FIELDS, false),
     }
@@ -952,7 +947,7 @@ fn mask_numeric_atoms(text: &str, start: usize, end: usize, context: NumberConte
                 output.push_str(number);
             }
         } else {
-            output.push_str(&mask_numeric_group(number, context.list));
+            output.push_str(&mask_numeric_group(number));
         }
         output.push_str(&group[end..]);
         output.push_str(&part[group.len()..]);
@@ -1010,11 +1005,7 @@ fn luhn_valid(number: &str) -> bool {
             .is_multiple_of(10)
 }
 
-fn mask_numeric_group(value: &str, list_context: bool) -> String {
-    #[allow(clippy::expect_used)]
-    static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\p{Nd}+(?:\s*[.:_+~\p{Pd}]+\s*\p{Nd}+)*").expect("numeric atom")
-    });
+fn mask_numeric_group(value: &str) -> String {
     let number = value.trim_start_matches(['+', '-']);
     let sign = &value[..value.len() - number.len()];
     let groups: Vec<_> = number
@@ -1030,22 +1021,10 @@ fn mask_numeric_group(value: &str, list_context: bool) -> String {
         .map(|part| part.trim().chars().count())
         .eq([3, 2, 4]);
     let card = luhn_valid(number);
-    if list_context && all_short && !personal_id && !card {
-        return value.to_owned();
-    }
     if personal_id || card || (!all_short && digits >= 7) {
         return format!("{sign}{MASKED_URL_ATOM}");
     }
-    NUMBER
-        .replace_all(value, |caps: &regex::Captures<'_>| {
-            let atom = &caps[0];
-            if atom.chars().filter(|ch| ch.is_numeric()).count() >= 9 {
-                MASKED_URL_ATOM.to_owned()
-            } else {
-                atom.to_owned()
-            }
-        })
-        .into_owned()
+    value.to_owned()
 }
 
 fn timestamp_terminator(after: &str) -> bool {

@@ -247,6 +247,11 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
         }
     }
     for text in [
+        "Diagnostic 4242 4242 4242 4243; retry.",
+        "Diagnostic 4242-4242-4242-4243; retry.",
+        "Diagnostic 202.555.0148; retry.",
+        "Diagnostic 202-555-0148; retry.",
+        "Diagnostic 372.84.9615; retry.",
         "2026-11-01T12:34:56Z request failed",
         "Model publishers/anthropic/models/claude-opus-4@20250514 failed.",
         "Model publishers/anthropic/models/claude-opus-4@20250514, 200 failed.",
