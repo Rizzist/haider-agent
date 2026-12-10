@@ -737,15 +737,57 @@ pub(crate) fn redact_prose_digits(text: &str) -> String {
             let value = &caps[0];
             let start = caps.get(0).map_or(0, |found| found.start());
             let end = start + value.len();
-            if value.chars().filter(|ch| ch.is_numeric()).count() >= 7
-                && !prose_numeric_metadata(text, start, end)
-            {
+            let digits = value.chars().filter(|ch| ch.is_numeric()).count();
+            if digits >= 9 && !prose_numeric_metadata(text, start, end) {
                 mask_numeric_atoms(value, number_context(&text[..start]))
+            } else if (7..9).contains(&digits)
+                && value.chars().all(char::is_numeric)
+                && context_atom_starts(
+                    text[..start]
+                        .strip_suffix(['+', '-'])
+                        .unwrap_or(&text[..start]),
+                )
+                && !context_atom_continues(&text[end..])
+                && !short_count_metadata(&text[..start], &text[end..])
+            {
+                MASKED_URL_ATOM.to_owned()
             } else {
                 value.to_owned()
             }
         })
         .into_owned()
+}
+
+/// Size/count diagnostics carry typed integers, rather than personal numbers.
+/// Keep the inherited handling of short counts when applying the new atom limit.
+fn short_count_metadata(before: &str, after: &str) -> bool {
+    let context = number_context(before);
+    if context.phone || context.personal_id {
+        return false;
+    }
+    let before = before.trim_end_matches(|ch: char| !ch.is_alphabetic());
+    let field = before
+        .rsplit(|ch: char| !ch.is_alphabetic())
+        .next()
+        .unwrap_or_default();
+    let after = after.trim_start_matches(|ch: char| !ch.is_alphabetic());
+    let unit = after
+        .split(|ch: char| !ch.is_alphabetic())
+        .next()
+        .unwrap_or_default();
+    field.eq_ignore_ascii_case("length")
+        || [
+            "byte",
+            "bytes",
+            "token",
+            "tokens",
+            "character",
+            "characters",
+            "char",
+            "chars",
+        ]
+        .iter()
+        .any(|known| unit.eq_ignore_ascii_case(known))
 }
 
 fn prose_numeric_metadata(text: &str, start: usize, end: usize) -> bool {
@@ -894,13 +936,13 @@ fn mask_numeric_group(value: &str, list_context: bool) -> String {
     if list_context && all_short && !personal_id && !card {
         return value.to_owned();
     }
-    if personal_id || card || (!all_short && digits >= 7) {
+    if personal_id || card || (!all_short && digits >= 9) {
         return format!("{sign}{MASKED_URL_ATOM}");
     }
     NUMBER
         .replace_all(value, |caps: &regex::Captures<'_>| {
             let atom = &caps[0];
-            if atom.chars().filter(|ch| ch.is_numeric()).count() >= 7 {
+            if atom.chars().filter(|ch| ch.is_numeric()).count() >= 9 {
                 MASKED_URL_ATOM.to_owned()
             } else {
                 atom.to_owned()

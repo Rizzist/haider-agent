@@ -474,7 +474,7 @@ fn round8_numeric_atoms() {
     for classify in CLASSIFIERS {
         assert_eq!(
             local(classify, "Codes: 200, 201, 202, 1234 567890 1234 denied"),
-            "Codes: 200, 201, 202, [REDACTED:high_entropy] denied"
+            "Codes: 200, 201, 202, 1234 567890 1234 denied"
         );
     }
     for dash in [

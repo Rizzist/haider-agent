@@ -1272,7 +1272,12 @@ fn is_code_identifier(value: &str) -> bool {
         };
         let mut segment_words = 0usize;
         for word in shape.split('_').filter(|word| !word.is_empty()) {
-            if word.len() <= 1 {
+            let bytes = word.as_bytes();
+            if bytes.len() <= 1
+                || (bytes.len() <= 5
+                    && bytes[0].is_ascii_alphanumeric()
+                    && bytes[1..].iter().all(u8::is_ascii_digit))
+            {
                 continue;
             }
             match segment_camel_words(word) {

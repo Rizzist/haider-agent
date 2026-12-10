@@ -214,6 +214,21 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
             }
         }
     }
+    for text in [
+        "2026-11-01T12:34:56Z request failed",
+        "Model publishers/anthropic/models/claude-opus-4@20250514 failed.",
+        "Denied job00000000_token rejected; retry.",
+        "Expected a string with maximum length 1048576, but got a string with length 2000000 instead.",
+        "Image size 8259148 bytes exceeds the limit.",
+        "process_exec_output_redaction_v2",
+        "worker::g1_todo_runtime_tests::child_tool_pack_excludes_root_authority_tools",
+    ] {
+        for input in spellings(text) {
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input);
+            }
+        }
+    }
 }
 
 #[test]
