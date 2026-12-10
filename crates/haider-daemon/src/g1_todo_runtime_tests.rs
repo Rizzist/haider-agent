@@ -829,14 +829,9 @@ fn todo_write_is_registered_advertised_and_routable() {
         .iter()
         .find(|definition| definition.name == "todo_write")
         .expect("todo_write is advertised to providers");
-    // Instruct pipe: the wire definition is description-free; the whole-list-
-    // replace teaching lives in the authored manifest (and, at turn time, the
-    // system-prompt tool manual), not on the advertised ToolDefinition.
-    assert!(
-        definition
-            .description
-            .contains("REPLACE the whole todo list")
-    );
+    // Compact native prose still teaches whole-plan replacement; the authored
+    // manifest retains the full runtime contract.
+    assert!(definition.description.contains("Replace the whole plan"));
     assert!(
         entry
             .manifest

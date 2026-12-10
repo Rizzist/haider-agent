@@ -2867,6 +2867,9 @@ pub struct HarnessConfig {
     /// Daemon-owned immutable pack; standalone embedders keep using `tools`.
     shared_tools: Option<Arc<[ToolDefinition]>>,
     tool_exposure: Option<tool_exposure::ToolExposure>,
+    /// Rich call documentation, used only by list_tools and intersected with
+    /// the current authorized provider catalog. Never sent as wire schemas.
+    tool_discovery_details: Option<Arc<[ToolDefinition]>>,
     /// Projects nested catalogs from the active authorized surface and publishes
     /// the same surface to the dispatcher's admission snapshot.
     pub tool_catalog_projection: Option<Arc<dyn ToolCatalogProjection>>,
@@ -3093,6 +3096,7 @@ impl HarnessConfig {
             tools: Vec::new(),
             shared_tools: None,
             tool_exposure: None,
+            tool_discovery_details: None,
             tool_catalog_projection: None,
             tool_pack_digest: None,
             enforce_advertised_tool_ceiling: false,

@@ -4,6 +4,535 @@ use super::*;
 use crate::model_select::SelectionRefusal;
 
 #[test]
+fn wire_schema_trim_discovery_is_factory_owned() {
+    struct CustomFactory;
+    #[async_trait]
+    impl TurnToolFactory for CustomFactory {
+        fn definitions(&self) -> Vec<ToolDefinition> {
+            vec![ToolDefinition {
+                name: "process_exec".into(),
+                description: "Custom process contract".into(),
+                input_schema: serde_json::json!({"type":"object"}),
+            }]
+        }
+        async fn create(
+            &self,
+            _context: WorkerToolContext,
+        ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
+            Ok(None)
+        }
+    }
+    let configured = |inner| ConfiguredToolExposureFactory {
+        inner,
+        names: Some(Vec::new()),
+        profile: None,
+    };
+    assert!(CustomFactory.discovery_details().is_none());
+    assert!(
+        configured(Arc::new(CustomFactory))
+            .discovery_details()
+            .is_none()
+    );
+    let details = &registered_tool_catalog().discovery_definitions;
+    for factory in [
+        Arc::new(BrokerToolFactory) as Arc<dyn TurnToolFactory>,
+        Arc::new(AndroidToolFactory),
+        Arc::new(configured(Arc::new(BrokerToolFactory))),
+    ] {
+        assert!(Arc::ptr_eq(
+            &factory.discovery_details().expect("production discovery"),
+            details
+        ));
+    }
+}
+
+#[test]
+fn wire_schema_trim_preserves_spawn_wait_controls_and_rich_guidance() {
+    let full = haider_tools::spawn_subagent_manifest();
+    let compact = provider_definition(&full);
+    for field in ["background", "wait_ms"] {
+        let mut expected = stub_schema(&full.input_schema["properties"][field]);
+        let mut actual = compact.input_schema["properties"][field].clone();
+        expected
+            .as_object_mut()
+            .expect("full control")
+            .remove("description");
+        actual
+            .as_object_mut()
+            .expect("compact control")
+            .remove("description");
+        assert_eq!(actual, expected, "control bounds and type: {field}");
+    }
+    assert_eq!(
+        compact.input_schema["properties"]["background"]["description"],
+        "Return a durable child handle immediately."
+    );
+    assert_eq!(
+        compact.input_schema["properties"]["wait_ms"]["description"],
+        "Wait up to this many ms; expiry leaves the child running."
+    );
+    let details = discovery_description(&full);
+    assert!(
+        details.contains(full.description.as_str()),
+        "rich discovery retains every landed lifecycle detail"
+    );
+    for guidance in [
+        "waits for child report by default",
+        "background=true",
+        "wait_ms bounds only the observation",
+        "haider agent wait/list/message/cancel",
+        "cancel stops only that child",
+        "stopping this turn leaves children running",
+    ] {
+        assert!(details.contains(guidance), "rich wait guidance: {guidance}");
+    }
+    assert_eq!(
+        registered_tool_by_name("spawn_subagent")
+            .expect("registered spawn on desktop and Android")
+            .manifest,
+        full
+    );
+    let mut with_default = full.input_schema.clone();
+    with_default["properties"]["background"]["default"] = false.into();
+    let projected = advertised_input_schema("spawn_subagent", &with_default);
+    assert!(
+        projected["properties"]["background"]
+            .get("default")
+            .is_none()
+    );
+    assert_eq!(with_default["properties"]["background"]["default"], false);
+}
+
+#[test]
+fn wire_schema_trim_preserves_the_foreground_only_android_process_shape() {
+    let schema = serde_json::json!({
+        "type":"object", "properties":{"command":{"type":"string"}, "cwd":{"type":"string"}},
+        "required":["command"], "additionalProperties":false
+    });
+    assert_eq!(
+        advertised_input_schema("process_exec", &schema),
+        schema,
+        "removing redundant prose must not add missing background/name fields"
+    );
+}
+
+/// MUTATION: restore a stripped keyword, forget a nested schema, or remove a
+/// property named `default`. Data values and property names are not keywords.
+#[test]
+fn wire_schema_trim_recurses_without_rewriting_argument_names_or_values() {
+    let leaf = serde_json::json!({"type":"string", "minLength":1, "maxLength":8,
+        "default":"x", "description":"meaning", "enum":["default", "maxLength"]});
+    let compact = serde_json::json!({"type":"string", "description":"meaning",
+        "enum":["default", "maxLength"]});
+    let mut full = serde_json::json!({
+        "type":"object", "properties":{"default":leaf.clone(), "maxLength":leaf.clone()},
+        "required":["default"], "additionalProperties":leaf.clone(),
+        "items":{"type":"array", "minItems":1, "maxItems":5, "items":leaf.clone()},
+        "anyOf":[leaf.clone()], "oneOf":[leaf.clone()], "allOf":[leaf.clone()],
+        "if":leaf.clone(), "then":leaf.clone(), "else":leaf.clone(), "not":leaf.clone()
+    });
+    let mut expected = full.clone();
+    for field in ["default", "maxLength"] {
+        expected["properties"][field] = compact.clone();
+    }
+    expected["items"]["items"] = compact.clone();
+    for key in ["anyOf", "oneOf", "allOf"] {
+        expected[key] = serde_json::json!([compact.clone()]);
+    }
+    for key in ["additionalProperties", "if", "then", "else", "not"] {
+        expected[key] = compact.clone();
+    }
+    assert_eq!(stub_schema(&full), expected);
+    assert_eq!(stub_schema(&expected), expected, "projection is idempotent");
+    full["additionalProperties"] = serde_json::json!(false);
+    assert_eq!(stub_schema(&full)["additionalProperties"], false);
+    assert_eq!(stub_schema(&serde_json::json!(true)), true);
+    assert_eq!(
+        stub_schema(&serde_json::json!({"items":[leaf],"const":{"default":"literal"}})),
+        serde_json::json!({"items":[compact],"const":{"default":"literal"}})
+    );
+}
+
+#[test]
+fn wire_schema_trim_search_advertises_canonical_fields_and_keeps_runtime_aliases() {
+    let entry = registered_tool_by_name("fs_search").expect("search");
+    let advertised = provider_definition(&entry.manifest);
+    assert_eq!(
+        advertised.input_schema["required"],
+        serde_json::json!(["pattern"])
+    );
+    assert!(advertised.input_schema.get("anyOf").is_none());
+    for alias in ["query", "root", "file_glob"] {
+        assert!(advertised.input_schema["properties"].get(alias).is_none());
+        assert!(
+            entry.manifest.input_schema["properties"]
+                .get(alias)
+                .is_some()
+        );
+    }
+    assert_eq!(entry.manifest, haider_tools::fs_search_manifest());
+    for args in [
+        serde_json::json!({"query":"needle", "root":"src", "file_glob":{"include":["*.rs"], "exclude":["generated.rs"]}}),
+        serde_json::json!({"pattern":"needle", "path":"src", "glob":"*.rs"}),
+        serde_json::json!({"pattern":"needle", "root":"src"}),
+        serde_json::json!({"query":"needle", "path":"src"}),
+        serde_json::json!({"pattern":"needle", "query":"ignored", "path":"src", "root":"ignored"}),
+    ] {
+        let operation = BrokerToolDispatcher::parse_tool_operation(
+            "fs_search",
+            RegisteredToolRoute::FsSearch,
+            "legacy",
+            &args,
+        )
+        .expect("runtime still accepts");
+        let ParsedToolOperation::FsSearch(search) = operation else {
+            panic!("search operation")
+        };
+        assert_eq!(search.root, PathBuf::from("src"));
+        assert_eq!(search.query, "needle");
+    }
+    for args in [
+        serde_json::json!({"pattern":"€ \t", "path":"src"}),
+        serde_json::json!({"query":"€ \t", "root":"src"}),
+    ] {
+        let ParsedToolOperation::FsSearch(search) = BrokerToolDispatcher::parse_tool_operation(
+            "fs_search",
+            RegisteredToolRoute::FsSearch,
+            "unicode-whitespace",
+            &args,
+        )
+        .expect("preserve nonempty Unicode and whitespace") else {
+            panic!("search operation")
+        };
+        assert_eq!(search.query, "€ \t");
+        assert_eq!(search.root, PathBuf::from("src"));
+    }
+    for args in [
+        serde_json::json!({"query":""}),
+        serde_json::json!({"query":7}),
+        serde_json::json!({"Pattern":"needle"}),
+        serde_json::json!({"pattern":"needle", "root":false}),
+        serde_json::json!({"pattern":"needle", "query":7, "path":"src"}),
+        serde_json::json!({"pattern":"needle", "path":"src", "root":false}),
+        serde_json::json!({"pattern":"", "query":"needle"}),
+        serde_json::json!({"query":"needle", "path":"", "root":"src"}),
+        serde_json::json!({"pattern":"needle", "file_glob":{"include":7}}),
+        serde_json::json!({"pattern":"needle", "file_glob":{"include":vec!["*.rs";33]}}),
+    ] {
+        let Err(error) = BrokerToolDispatcher::parse_tool_operation(
+            "fs_search",
+            RegisteredToolRoute::FsSearch,
+            "invalid",
+            &args,
+        ) else {
+            panic!("typed argument rejection")
+        };
+        assert!(matches!(error, ToolError::InvalidArgument { .. }));
+    }
+}
+
+#[test]
+fn wire_schema_trim_keeps_full_process_contract_and_long_runtime_arguments() {
+    let entry = registered_tool_by_name("process_exec").expect("process");
+    let advertised = provider_definition(&entry.manifest);
+    assert!(advertised.description.len() <= 155);
+    if crate::android_policy::enabled() {
+        let mut expected = entry.manifest.input_schema.clone();
+        expected["properties"]["timeout_ms"]
+            .as_object_mut()
+            .expect("Android timeout")
+            .remove("description");
+        assert_eq!(advertised.input_schema, expected);
+        assert!(advertised.description.contains("Foreground only"));
+        assert!(advertised.description.contains("600 s / 1 MiB"));
+        assert!(
+            tool_manual_line("process_exec")
+                .expect("Android discovery details")
+                .contains("app-UID authority")
+        );
+        return;
+    }
+    #[cfg(unix)]
+    let expected_shell_hint = "POSIX shell program";
+    #[cfg(windows)]
+    let expected_shell_hint = "Windows PowerShell program";
+    assert_eq!(
+        advertised.input_schema["properties"]["command"]["description"],
+        expected_shell_hint
+    );
+    assert!(
+        tool_manual_line("process_exec")
+            .expect("discovery details")
+            .contains("TERM")
+    );
+    assert!(entry.manifest.description.contains("descendants"));
+    let mut timeout = entry.manifest.input_schema["properties"]["timeout_ms"].clone();
+    assert!(
+        timeout
+            .as_object_mut()
+            .expect("full timeout")
+            .remove("description")
+            .is_some()
+    );
+    assert_eq!(advertised.input_schema["properties"]["timeout_ms"], timeout);
+    assert!(
+        tool_manual_line("process_exec")
+            .expect("full discovery")
+            .contains("timeout_ms sets a hard wall")
+    );
+
+    assert_eq!(
+        entry.manifest.input_schema["properties"]["command"]["maxLength"],
+        8192
+    );
+    assert!(
+        advertised.input_schema["properties"]["command"]
+            .get("maxLength")
+            .is_none()
+    );
+    // Ordinary calls use the existing typed parser; its historical acceptance
+    // of a nonempty long string must not silently become a wire-schema bound.
+    for command in ["x".repeat(8192), "€".repeat(8193), " \t".into()] {
+        assert!(
+            BrokerToolDispatcher::parse_tool_operation(
+                "process_exec",
+                RegisteredToolRoute::ProcessExec,
+                "long",
+                &serde_json::json!({"command":command})
+            )
+            .is_ok()
+        );
+    }
+    for command in [serde_json::json!(""), serde_json::json!(4)] {
+        assert!(matches!(
+            BrokerToolDispatcher::parse_tool_operation(
+                "process_exec",
+                RegisteredToolRoute::ProcessExec,
+                "bad",
+                &serde_json::json!({"command":command})
+            ),
+            Err(ToolError::InvalidArgument { .. })
+        ));
+    }
+}
+
+#[test]
+fn wire_schema_trim_full_manifest_validation_keeps_string_boundaries() {
+    let snapshot = orchestration_wrapper_snapshot(&["process_exec".into(), "fs_search".into()]);
+    let mut boundaries = vec![("fs_search", "query", 65536)];
+    if !crate::android_policy::enabled() {
+        boundaries.push(("process_exec", "command", 8192));
+    }
+    for (name, field, limit) in boundaries {
+        let wrapper = snapshot.wrappers.get(name).expect("full wrapper");
+        let manifest = registered_tool_by_name(name).expect("manifest");
+        assert_eq!(wrapper.input_schema, manifest.manifest.input_schema);
+        for character in ["a", "€"] {
+            let valid = serde_json::json!({field:character.repeat(limit)});
+            assert!(crate::orchestration::validate_wrapper_argument(wrapper, &valid).is_ok());
+            let invalid = serde_json::json!({field:character.repeat(limit+1)});
+            assert_eq!(
+                crate::orchestration::validate_wrapper_argument(wrapper, &invalid),
+                Err(format!("$.{field}: string is longer than {limit}"))
+            );
+        }
+        let invalid = serde_json::json!({field:""});
+        // Search rejects through the existing anyOf before reporting its bound.
+        assert!(crate::orchestration::validate_wrapper_argument(wrapper, &invalid).is_err());
+    }
+    let search = snapshot.wrappers.get("fs_search").expect("search");
+    assert!(
+        crate::orchestration::validate_wrapper_argument(
+            search,
+            &serde_json::json!({"query":"needle","root":".","file_glob":{"include":["*.rs"]}})
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn wire_schema_trim_covers_the_whole_registered_and_scoped_catalog() {
+    fn check(schema: &serde_json::Value) {
+        if let Some(schemas) = schema.as_array() {
+            for schema in schemas {
+                check(schema);
+            }
+        }
+        let Some(object) = schema.as_object() else {
+            return;
+        };
+        for keyword in ["minLength", "maxLength", "default"] {
+            assert!(
+                !object.contains_key(keyword),
+                "advertised keyword {keyword}: {schema}"
+            );
+        }
+        if let Some(properties) = object
+            .get("properties")
+            .and_then(serde_json::Value::as_object)
+        {
+            for property in properties.values() {
+                check(property);
+            }
+        }
+        for keyword in [
+            "items",
+            "additionalProperties",
+            "anyOf",
+            "oneOf",
+            "allOf",
+            "if",
+            "then",
+            "else",
+            "not",
+        ] {
+            if let Some(schema) = object.get(keyword) {
+                check(schema);
+            }
+        }
+        if let Some(wrappers) = object
+            .get("x-haider-orchestration")
+            .and_then(|metadata| metadata["wrappers"].as_array())
+        {
+            for wrapper in wrappers {
+                check(&wrapper["input_schema"]);
+            }
+        }
+    }
+    for definition in registered_provider_definitions().iter() {
+        check(&definition.input_schema);
+    }
+    for promoted in [Vec::new(), vec!["spawn_subagent".into()]] {
+        let mut config = HarnessConfig::for_session(
+            SessionId::new("compact-spawn"),
+            DeviceId::new("compact-spawn"),
+            0,
+            1,
+        );
+        config.tools = registered_provider_definitions().to_vec();
+        let is_promoted = !promoted.is_empty();
+        config.enable_tool_discovery(promoted);
+        let spawn = config
+            .tool_definitions()
+            .iter()
+            .find(|tool| tool.name == "spawn_subagent")
+            .expect("initial and promoted spawn");
+        assert_eq!(spawn.description, HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION);
+        assert!(spawn.description.len() <= 125);
+        for field in ["background", "wait_ms"] {
+            assert!(spawn.input_schema["properties"].get(field).is_some());
+        }
+        for field in ["model", "provider"] {
+            assert_eq!(
+                spawn.input_schema["properties"].get(field).is_some(),
+                is_promoted,
+                "only promotion exposes selector {field}"
+            );
+        }
+        check(&spawn.input_schema);
+    }
+    let definitions = registered_provider_definitions();
+    let digest = canonical_tool_definitions_digest(&definitions);
+    let packs = SharedToolPacks {
+        base: Arc::clone(&definitions),
+        local_web_tool_names: Arc::default(),
+        current: Arc::clone(&definitions),
+        current_digest: digest.clone(),
+        fallback: Some((definitions, digest)),
+        variants: Arc::default(),
+    };
+    let scoped =
+        scoped_orchestration_tool_packs(&packs, &["fs_search".into(), "process_exec".into()]);
+    for definitions in [
+        &scoped.base,
+        &scoped.current,
+        &scoped.fallback.as_ref().expect("fallback").0,
+    ] {
+        for definition in definitions.iter() {
+            check(&definition.input_schema);
+        }
+    }
+    let advertised = scoped
+        .current
+        .iter()
+        .find(|definition| definition.name == "tool_script");
+    if crate::android_policy::enabled() {
+        assert!(
+            advertised.is_none(),
+            "standalone keeps orchestration unavailable"
+        );
+    } else {
+        let advertised = advertised.expect("scoped orchestration definition");
+        check(&advertised.input_schema);
+        assert_eq!(advertised.input_schema["properties"]["version"]["const"], 1);
+        assert_eq!(
+            advertised.input_schema["x-haider-orchestration"]["wrappers"]
+                .as_array()
+                .expect("scoped wrappers")
+                .len(),
+            2
+        );
+        let projection = OrchestrationToolCatalog::empty();
+        let exposed = packs
+            .base
+            .iter()
+            .filter(|tool| matches!(tool.name.as_str(), "fs_search" | "process_exec"))
+            .cloned()
+            .collect::<Vec<_>>();
+        let direct =
+            haider_core::ToolCatalogProjection::project(&projection, packs.base.as_ref(), &exposed);
+        for definition in direct.iter() {
+            check(&definition.input_schema);
+        }
+        assert_eq!(
+            direct.iter().find(|tool| tool.name == "tool_script"),
+            Some(advertised),
+            "direct and cached advertisements use the same compact wrappers"
+        );
+        haider_core::ToolCatalogProjection::activate(&projection, &exposed);
+        let snapshot = projection.snapshot();
+        assert_eq!(snapshot.wrappers.len(), 2);
+        for (name, wrapper) in &snapshot.wrappers {
+            assert_eq!(
+                wrapper.input_schema,
+                registered_tool_by_name(name)
+                    .expect("full manifest")
+                    .manifest
+                    .input_schema,
+                "runtime validation stays full after advertisement projection: {name}"
+            );
+        }
+    }
+    let details = &registered_tool_catalog().discovery_definitions;
+    assert!(!details.iter().any(|tool| tool.name == "tool_script"));
+    let glob = details
+        .iter()
+        .find(|tool| tool.name == "fs_glob")
+        .expect("glob details");
+    assert_eq!(
+        glob.description,
+        haider_tools::fs_glob_manifest().description,
+        "discovery keeps the native choice/keyword guidance"
+    );
+    let process = details
+        .iter()
+        .find(|tool| tool.name == "process_exec")
+        .expect("rich details");
+    if crate::android_policy::enabled() {
+        assert!(process.description.contains("app-UID authority"));
+    } else {
+        assert!(process.description.contains("TERM, 2 s, KILL"));
+    }
+    assert_eq!(
+        process.input_schema,
+        registered_tool_by_name("process_exec")
+            .expect("full process manifest")
+            .manifest
+            .input_schema
+    );
+}
+
+#[test]
 fn task_outcome_catalog_is_actor_owned_and_respects_the_grant_ceiling() {
     let tool = registered_tool_by_name("task_outcome").expect("registered outcome tool");
     assert_eq!(tool.route, RegisteredToolRoute::TaskOutcome);

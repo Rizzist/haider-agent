@@ -235,7 +235,7 @@ fn default_delegation_definition(tool: &ToolDefinition) -> Option<ToolDefinition
         return None;
     }
     let mut definition = tool.clone();
-    definition.description = "Delegate a child under AgentSpawn policy; waits for its report by default. Set background=true for an immediate handle or wait_ms for a bounded observation that leaves the child running. Use haider agent wait/list/message/cancel on the handle. Call list_tools(filter=\"spawn_subagent\") to expose optional model/provider and workflow controls.".into();
+    definition.description = HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION.into();
     let mut initial_properties = serde_json::json!({
         "task": task,
         "prompt": prompt,
@@ -303,6 +303,15 @@ impl ToolExposure {
 }
 
 impl HarnessConfig {
+    /// Native delegation guidance shared by initial and promoted registry tools.
+    pub const SPAWN_SUBAGENT_DESCRIPTION: &str = "Delegate task; inherits model/provider. Waits by default; background/wait_ms override. list_tools(filter=\"spawn_subagent\").";
+
+    /// Attach rich discovery documentation without changing advertisement,
+    /// authorization, promotion, or the provider-cache identity.
+    pub fn install_tool_discovery_details(&mut self, details: Arc<[ToolDefinition]>) {
+        self.tool_discovery_details = Some(details);
+    }
+
     /// Enables the coding surface plus durable/configured discoveries. The
     /// already-installed pack remains the complete authorization ceiling.
     pub fn enable_tool_discovery(&mut self, promoted: Vec<String>) {
@@ -507,6 +516,12 @@ impl HarnessConfig {
             .collect::<Vec<_>>();
         let matches = catalog
             .iter()
+            .map(|tool| {
+                self.tool_discovery_details
+                    .as_deref()
+                    .and_then(|details| details.iter().find(|detail| detail.name == tool.name))
+                    .unwrap_or(tool)
+            })
             .filter(|tool| {
                 filters.iter().any(|(term, exact)| {
                     if *exact {
@@ -539,12 +554,23 @@ impl HarnessConfig {
         let matches = matches
             .into_iter()
             .map(|tool| {
-                prospective
-                    .as_ref()
-                    .and_then(|catalog| {
-                        catalog.iter().find(|candidate| candidate.name == tool.name)
-                    })
-                    .unwrap_or(tool)
+                let rich_detail = tool.name != "tool_script"
+                    && self
+                        .tool_discovery_details
+                        .as_deref()
+                        .is_some_and(|details| {
+                            details.iter().any(|detail| detail.name == tool.name)
+                        });
+                if rich_detail {
+                    tool
+                } else {
+                    prospective
+                        .as_ref()
+                        .and_then(|catalog| {
+                            catalog.iter().find(|candidate| candidate.name == tool.name)
+                        })
+                        .unwrap_or(tool)
+                }
             })
             .collect::<Vec<_>>();
         let selected = matches

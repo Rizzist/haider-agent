@@ -49,6 +49,96 @@ fn names(config: &HarnessConfig) -> Vec<&str> {
         .collect()
 }
 
+#[test]
+fn rich_discovery_details_preserve_authorization_and_compact_promotion() {
+    let mut config = config();
+    let mut details = definition("process_exec");
+    details.description = "Detailed teardown: TERM, grace, then KILL".into();
+    details.input_schema = serde_json::json!({"type":"object", "properties":{"command":{"type":"string", "maxLength":8192}}});
+    let mut forbidden = definition("not_authorized");
+    forbidden.description = "Detailed teardown".into();
+    let before = config.tool_definitions().to_vec();
+    let digest = config.canonical_tool_pack_digest();
+    config.install_tool_discovery_details(vec![details.clone(), forbidden].into());
+    assert_eq!(config.tool_definitions(), before);
+    assert_eq!(config.canonical_tool_pack_digest(), digest);
+    for filter in ["process_exec", "teardown"] {
+        let result = config.discovered_tool_result(serde_json::json!({"filter":filter}));
+        let payload: serde_json::Value = serde_json::from_str(&result.preview).expect("discovery");
+        assert_eq!(payload["tools"], serde_json::json!([details]));
+        config.promote_committed_tools(&result);
+        assert_eq!(
+            config.tool_definitions(),
+            before,
+            "promotion keeps compact schemas"
+        );
+        assert_eq!(config.canonical_tool_pack_digest(), digest);
+    }
+    let result = config.discovered_tool_result(serde_json::json!({"filter":"not_authorized"}));
+    let payload: serde_json::Value = serde_json::from_str(&result.preview).expect("discovery");
+    assert_eq!(payload["tools"], serde_json::json!([]));
+}
+
+#[test]
+fn rich_discovery_survives_catalog_projection_with_scoped_wrappers() {
+    #[derive(Debug)]
+    struct Projection;
+    impl ToolCatalogProjection for Projection {
+        fn project(
+            &self,
+            authorized: &[ToolDefinition],
+            _: &[ToolDefinition],
+        ) -> Arc<[ToolDefinition]> {
+            let mut projected = authorized.to_vec();
+            for tool in &mut projected {
+                if tool.name == "custom_tool" {
+                    tool.description = "Projected custom contract".into();
+                } else if tool.name == "tool_script" {
+                    tool.input_schema =
+                        serde_json::json!({"type":"object", "properties":{"version":{"const":1}}});
+                }
+            }
+            projected.into()
+        }
+        fn activate(&self, _: &[ToolDefinition]) {}
+        fn install(&self, _: &Arc<dyn ToolCatalogSnapshot>, _: Arc<[ToolDefinition]>) {}
+    }
+    let mut config = HarnessConfig::for_session(
+        SessionId::new("rich-projection"),
+        DeviceId::new("test-device"),
+        1,
+        1,
+    );
+    let compact = definition("tool_script");
+    config.tools = vec![
+        definition("list_tools"),
+        definition("process_exec"),
+        compact.clone(),
+        definition("custom_tool"),
+    ];
+    config.enable_tool_discovery(Vec::new());
+    config.tool_catalog_projection = Some(Arc::new(Projection));
+    let mut process = definition("process_exec");
+    process.description = "Full process lifecycle".into();
+    process.input_schema = serde_json::json!({"type":"object", "properties":{"command":{"type":"string", "maxLength":8192}}});
+    let mut wrapper = compact.clone();
+    wrapper.description = "Unscoped wrapper documentation".into();
+    config.install_tool_discovery_details(vec![process.clone(), wrapper].into());
+    let result = config.discovered_tool_result(
+        serde_json::json!({"filter":"process_exec,tool_script,custom_tool"}),
+    );
+    let payload: serde_json::Value = serde_json::from_str(&result.preview).expect("discovery");
+    let mut scoped = compact;
+    scoped.input_schema =
+        serde_json::json!({"type":"object", "properties":{"version":{"const":1}}});
+    let mut custom = definition("custom_tool");
+    custom.description = "Projected custom contract".into();
+    assert_eq!(
+        payload["tools"],
+        serde_json::json!([process, scoped, custom])
+    );
+}
+
 fn full_spawn_definition() -> ToolDefinition {
     let manifest = haider_tools::spawn_subagent_manifest();
     ToolDefinition {
@@ -104,14 +194,14 @@ fn default_spawn_preserves_required_contract_and_full_discovery() {
         assert_eq!(default.input_schema[key], full.input_schema[key]);
     }
     for guidance in [
-        "AgentSpawn policy",
-        "waits for its report by default",
-        "background=true",
+        "inherits model/provider",
+        "Waits by default",
+        "background/wait_ms",
         "list_tools(filter=\"spawn_subagent\")",
-        "workflow controls",
     ] {
         assert!(default.description.contains(guidance));
     }
+    assert!(default.description.len() <= 125);
     assert!(tool_call_within_advertised_ceiling(
         &config,
         "spawn_subagent"
