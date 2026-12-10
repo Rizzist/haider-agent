@@ -813,19 +813,88 @@ struct NumberContext {
     personal_id: bool,
 }
 
+const PHONE_FIELDS: &[&str] = &[
+    "phone",
+    "phones",
+    "telephone",
+    "telephones",
+    "mobile",
+    "mobiles",
+    "contact",
+    "contacts",
+    "sms",
+    "msisdn",
+    "msisdns",
+];
+const ID_FIELDS: &[&str] = &[
+    "id",
+    "ids",
+    "identifier",
+    "identifiers",
+    "ssn",
+    "ssns",
+    "personalid",
+    "personalids",
+    "social_security",
+    "socialsecurity",
+    "social_security_number",
+    "social_security_numbers",
+    "socialsecuritynumber",
+    "socialsecuritynumbers",
+];
+
+/// Field names use word/namespace boundaries and CamelCase boundaries. A
+/// number-suffixed phone namespace also retains the existing compact spelling
+/// (`clientmobileNumbers`). Mere suffixes in words like `grid` are not fields.
+fn numbered_field(label: &str, fields: &[&str], phone_namespace: bool) -> bool {
+    let matches = |stem: &str, namespace: bool| {
+        let lower = stem.to_ascii_lowercase();
+        fields.iter().any(|field| {
+            let Some(prefix) = lower.strip_suffix(*field) else {
+                return false;
+            };
+            let start = prefix.len();
+            let prefix = &stem[..start];
+            if prefix.is_empty() || namespace {
+                return true;
+            }
+            let previous = prefix.chars().next_back();
+            if previous
+                .is_some_and(|ch| !unicode_ident::is_xid_continue(ch) || source_word_joiner(ch))
+            {
+                return true;
+            }
+            let mut suffix = stem[start..].chars();
+            if !suffix.next().is_some_and(char::is_uppercase) {
+                return false;
+            }
+            let previous = prefix
+                .chars()
+                .rev()
+                .find(|ch| unicode_ident::is_xid_start(*ch) || ch.is_numeric());
+            previous.is_some_and(|ch| ch.is_numeric() || !ch.is_uppercase())
+                || suffix.next().is_some_and(char::is_lowercase)
+        })
+    };
+    if matches(label, false) {
+        return true;
+    }
+    let lower = label.to_ascii_lowercase();
+    for suffix in [
+        "numbers", "number", "fields", "field", "values", "value", "columns", "column",
+    ] {
+        if let Some(prefix) = lower.strip_suffix(suffix) {
+            let stem = label[..prefix.len()].trim_end_matches('_');
+            return matches(
+                stem,
+                phone_namespace && matches!(suffix, "numbers" | "number"),
+            );
+        }
+    }
+    false
+}
+
 fn number_context(before: &str) -> NumberContext {
-    #[allow(clippy::expect_used)]
-    static PHONE_FIELD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r#"(?i)(?:^|[\s:;"'\\])[\p{L}\p{N}\p{M}_.:-]*(?:phones?|telephones?|mobiles?|contacts?|sms|msisdns?)(?:[\s_-]*numbers?)?\s*$"#,
-        )
-        .expect("phone field context")
-    });
-    #[allow(clippy::expect_used)]
-    static ID_FIELD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)(?:^|[\s:;"'\\])(?:[\p{L}\p{N}_.-]*[_-])?(?:ids?|identifiers?|ssns?|personal[\s_-]+ids?|social[\s_-]+security(?:[\s_-]+numbers?)?)\s*$"#)
-            .expect("personal ID field context")
-    });
     let mut label = before.trim_end_matches(|ch: char| {
         ch.is_whitespace() || matches!(ch, ':' | '=' | '(' | '[' | '"' | '\'' | '\\')
     });
@@ -834,13 +903,24 @@ fn number_context(before: &str) -> NumberContext {
     {
         label = head.trim_end();
     }
+    let label: String = label
+        .chars()
+        .map(|ch| {
+            if ch.is_whitespace() || source_word_joiner(ch) {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let label = label.trim_end_matches('_');
     let delimiter = before.trim_end_matches(|ch: char| {
         ch.is_whitespace() || matches!(ch, '(' | '[' | '"' | '\'' | '\\')
     });
     NumberContext {
         list: delimiter.ends_with([':', '=']),
-        phone: PHONE_FIELD.is_match(label),
-        personal_id: ID_FIELD.is_match(label),
+        phone: numbered_field(label, PHONE_FIELDS, true),
+        personal_id: numbered_field(label, ID_FIELDS, false),
     }
 }
 
