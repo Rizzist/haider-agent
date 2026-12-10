@@ -1,5 +1,8 @@
 `english_words.txt` supplies dictionary evidence for owner-local labelled
-values and ordinary phrases. It grants no URL or entropy exemption.
+values, ordinary phrases and independently judged source-identifier segments.
+Source identifiers still require XID membership after NFKC, complete atoms and
+the 128-byte bound. URI syntax is excluded from that source exception. Explicit
+credential contexts and known secret formats retain precedence.
 
 Sources: BSD/macOS `/usr/share/dict/words` and supplemental `/usr/share/dict/web2a`.
 The accompanying README attributes the introductory Webster list to James A.
