@@ -737,20 +737,10 @@ pub(crate) fn redact_prose_digits(text: &str) -> String {
             let value = &caps[0];
             let start = caps.get(0).map_or(0, |found| found.start());
             let end = start + value.len();
-            let digits = value.chars().filter(|ch| ch.is_numeric()).count();
-            if digits >= 9 && !prose_numeric_metadata(text, start, end) {
-                mask_numeric_atoms(value, number_context(&text[..start]))
-            } else if (7..9).contains(&digits)
-                && value.chars().all(char::is_numeric)
-                && context_atom_starts(
-                    text[..start]
-                        .strip_suffix(['+', '-'])
-                        .unwrap_or(&text[..start]),
-                )
-                && !context_atom_continues(&text[end..])
-                && !short_count_metadata(&text[..start], &text[end..])
+            if value.chars().filter(|ch| ch.is_numeric()).count() >= 7
+                && !prose_numeric_metadata(text, start, end)
             {
-                MASKED_URL_ATOM.to_owned()
+                mask_numeric_atoms(text, start, end, number_context(&text[..start]))
             } else {
                 value.to_owned()
             }
@@ -844,22 +834,39 @@ fn number_context(before: &str) -> NumberContext {
     }
 }
 
-fn mask_numeric_atoms(value: &str, context: NumberContext) -> String {
+fn mask_numeric_atoms(text: &str, start: usize, end: usize, context: NumberContext) -> String {
+    let value = &text[start..end];
     if (context.phone || context.personal_id)
         && value.chars().filter(|ch| ch.is_numeric()).count() >= 9
     {
         return MASKED_URL_ATOM.to_owned();
     }
     let mut output = String::with_capacity(value.len());
+    let mut offset = start;
     for part in value.split_inclusive([',', ';']) {
         let group = part.strip_suffix([',', ';']).unwrap_or(part);
         let number = group.trim();
         let start = group.len() - group.trim_start().len();
         let end = start + number.len();
         output.push_str(&group[..start]);
-        output.push_str(&mask_numeric_group(number, context.list));
+        let digit_count = number.chars().count();
+        if (7..9).contains(&digit_count) && number.chars().all(char::is_numeric) {
+            let before = &text[..offset + start];
+            let after = &text[offset + end..];
+            if context_atom_starts(before.strip_suffix(['+', '-']).unwrap_or(before))
+                && !context_atom_continues(after)
+                && !short_count_metadata(before, after)
+            {
+                output.push_str(MASKED_URL_ATOM);
+            } else {
+                output.push_str(number);
+            }
+        } else {
+            output.push_str(&mask_numeric_group(number, context.list));
+        }
         output.push_str(&group[end..]);
         output.push_str(&part[group.len()..]);
+        offset += part.len();
     }
     output
 }
@@ -936,7 +943,7 @@ fn mask_numeric_group(value: &str, list_context: bool) -> String {
     if list_context && all_short && !personal_id && !card {
         return value.to_owned();
     }
-    if personal_id || card || (!all_short && digits >= 9) {
+    if personal_id || card || (!all_short && digits >= 7) {
         return format!("{sign}{MASKED_URL_ATOM}");
     }
     NUMBER

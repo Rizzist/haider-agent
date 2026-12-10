@@ -207,6 +207,8 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
         "Identifier 4123 6789 4521 6738",
         "Diagnostic 1234567",
         "Counts: 1234567 2345678",
+        "Counts: 1234567, 2345678",
+        "Diagnostic 1-1234567",
     ] {
         for input in spellings(text) {
             for classify in CLASSIFIERS {
@@ -214,9 +216,22 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
             }
         }
     }
+    for (input, hidden) in spellings("Codes: 200, 201, 202, 1234567 denied")
+        .into_iter()
+        .zip(spellings("1234567"))
+    {
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(classify, &input),
+                input.replace(&hidden, "[REDACTED:high_entropy]")
+            );
+        }
+    }
     for text in [
         "2026-11-01T12:34:56Z request failed",
         "Model publishers/anthropic/models/claude-opus-4@20250514 failed.",
+        "Model publishers/anthropic/models/claude-opus-4@20250514, 200 failed.",
+        "Length: 1048576, 2000000",
         "Denied job00000000_token rejected; retry.",
         "Expected a string with maximum length 1048576, but got a string with length 2000000 instead.",
         "Image size 8259148 bytes exceeds the limit.",
