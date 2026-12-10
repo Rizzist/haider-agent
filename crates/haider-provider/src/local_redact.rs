@@ -1018,8 +1018,13 @@ fn mask_numeric_group(value: &str) -> String {
     let normalized = DASH_PUNCTUATION.replace_all(number, "-");
     let personal_id = normalized
         .split('-')
-        .map(|part| part.trim().chars().count())
-        .eq([3, 2, 4]);
+        .map(|part| {
+            let part = part.trim();
+            part.chars()
+                .all(|ch| decimal_digit(ch).is_some())
+                .then_some(part.chars().count())
+        })
+        .eq([Some(3), Some(2), Some(4)]);
     let card = luhn_valid(number);
     if personal_id || card || (!all_short && digits >= 7) {
         return format!("{sign}{MASKED_URL_ATOM}");
