@@ -8,37 +8,58 @@ import json
 from pathlib import Path
 import statistics
 
+from time_units import time_ms, time_record
+
 MIB = 1 << 20
 
 
-def snapshot_cpu_ms(snapshot: dict, tick_factor: float) -> float:
-    return sum(snapshot["rusage_v6"][key] for key in ("user_cpu_ns", "system_cpu_ns")) * tick_factor / 1e6
+def sum_known(values: list[float | None]) -> float | None:
+    return sum(values) if all(value is not None for value in values) else None
 
 
-def replay_wall_ms(summary: dict) -> list[float]:
+def snapshot_cpu_ms(snapshot: dict, legacy_timebase: dict | None = None) -> float | None:
+    usage = snapshot["rusage_v6"]
+    if not usage.get("time_fields") and legacy_timebase:
+        # The explicit legacy option and the saved source-host timebase are
+        # provenance for old helper output, never for the R10 collector.
+        usage = {**usage, "time_fields": {
+            key: time_record("mach_ticks", "legacy proc_pid_rusage(RUSAGE_INFO_V6)",
+                             **legacy_timebase)
+            for key in ("user_cpu_ns", "system_cpu_ns")
+        }}
+    values = [time_ms(usage, key) for key in ("user_cpu_ns", "system_cpu_ns")]
+    return sum_known(values)
+
+
+def replay_wall_ms(summary: dict) -> list[float | None]:
     result = []
     for sample in summary["samples"]:
         stream = json.loads(Path(sample["rss_census_samples_path"]).read_text())
-        result.append((stream[-1]["monotonic_ns"] - stream[0]["monotonic_ns"]) / 1e6)
+        result.append(difference(time_ms(stream[-1], "monotonic_ns"),
+                                 time_ms(stream[0], "monotonic_ns")))
     return result
+
+
+def difference(end: float | None, start: float | None) -> float | None:
+    return end - start if end is not None and start is not None else None
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cells", type=Path)
     parser.add_argument("--legacy-helper-ticks", action="store_true",
-                        help="round-1 snapshot CPU headers predate the Mach-timebase fix")
+                        help="interpret old helper CPU using its saved source-host timebase")
     args = parser.parse_args()
     document = json.loads(args.cells.read_text())
     cells = {cell["id"]: cell for cell in document["cells"]}
     raw = args.cells.parent
     timebase_path = raw / "helper-timebase-correction.json"
     timebase = json.loads(timebase_path.read_text()) if timebase_path.exists() else None
-    if args.legacy_helper_ticks and not timebase:
-        parser.error("legacy CPU conversion requires helper-timebase-correction.json")
-    tick_factor = timebase["mach_timebase_numer"] / timebase["mach_timebase_denom"] if args.legacy_helper_ticks else 1
+    legacy_timebase = {key: timebase.get(key) for key in ("mach_timebase_numer", "mach_timebase_denom")} if args.legacy_helper_ticks and timebase else None
 
-    def timing(values: list[float], unit: str) -> str:
+    def timing(values: list[float | None], unit: str) -> str:
+        if not values or any(value is None for value in values):
+            return f"unit unknown (n={len(values)})"
         median = statistics.median(values)
         mad = statistics.median(abs(value - median) for value in values)
         return f"{median:.2f} ± {mad:.2f} {unit} (n={len(values)}; noisy — not for acceptance)"
@@ -87,12 +108,12 @@ def main() -> None:
                 settled = value(f"R1-{version}-daemon-10s-rss_settled_bytes")
                 footprint = value(f"R1-{version}-daemon-10s-footprint_bytes")
                 path = raw / f"r1-{version}-n5/report.json"
-                if path.exists() and timebase:
+                if path.exists():
                     runs = json.loads(path.read_text())["runs"]
-                    cpu = timing([snapshot_cpu_ms(run["snapshots"]["10s"], tick_factor)
+                    cpu = timing([snapshot_cpu_ms(run["snapshots"]["10s"], legacy_timebase)
                                   for run in runs], "ms daemon lifetime at +10s")
-                    wall = timing([(run["samples"][-1]["monotonic_ns"]
-                                    - run["samples"][0]["monotonic_ns"]) / 1e6
+                    wall = timing([difference(time_ms(run["samples"][-1], "monotonic_ns"),
+                                              time_ms(run["samples"][0], "monotonic_ns"))
                                    for run in runs], "ms idle sampling window")
             elif row == "R2":
                 peak = value(f"R2-{version}-combined-rss_peak_bytes", " simultaneous client+daemon")
@@ -120,22 +141,21 @@ def main() -> None:
                     report = json.loads(path.read_text())
                     wall = timing([run["burst_duration_s"] * 1000 for run in report["rows"]],
                                   "ms burst")
-                    if timebase:
-                        cpu = timing([sum(turn["client_cpu_ms"] for turn in run["turns"])
-                                      + snapshot_cpu_ms(run["snapshots"]["0"], tick_factor)
-                                      for run in report["rows"]], "ms CLI/reaped children + daemon lifetime")
+                    cpu = timing([sum_known([snapshot_cpu_ms(run["snapshots"]["0"], legacy_timebase),
+                                            sum(turn["client_cpu_ms"] for turn in run["turns"])])
+                                  for run in report["rows"]], "ms CLI/reaped children + daemon lifetime")
             elif row in {"R5", "R6", "R7"}:
                 offset = {"R5": "5", "R6": "15", "R7": "60"}[row]
                 settled = value(f"{row}-{version}-daemon-{offset}s-rss_settled_bytes")
                 footprint = value(f"{row}-{version}-daemon-{offset}s-footprint_bytes")
                 path = raw / f"warm-{version}-n5/report.json"
-                if path.exists() and timebase:
+                if path.exists():
                     runs = json.loads(path.read_text())["rows"]
-                    cpu = timing([snapshot_cpu_ms(run["snapshots"][offset], tick_factor)
-                                  - snapshot_cpu_ms(run["snapshots"]["0"], tick_factor)
+                    cpu = timing([difference(snapshot_cpu_ms(run["snapshots"][offset], legacy_timebase),
+                                             snapshot_cpu_ms(run["snapshots"]["0"], legacy_timebase))
                                   for run in runs], "ms daemon idle interval")
-                    wall = timing([(run["snapshots"][offset]["rusage_v6"]["capture_wall_ns"]
-                                    - run["snapshots"]["0"]["rusage_v6"]["capture_wall_ns"]) / 1e6
+                    wall = timing([difference(time_ms(run["snapshots"][offset]["rusage_v6"], "capture_wall_ns"),
+                                              time_ms(run["snapshots"]["0"]["rusage_v6"], "capture_wall_ns"))
                                    for run in runs], "ms idle interval")
             elif row == "R8":
                 peak = "; ".join(f"w{w}: {value(f'R8-{version}-daemon-w{w}-rss_peak_bytes')}"
@@ -175,7 +195,7 @@ def main() -> None:
                 summaries = {n: raw / f"tui-{version}-{n}/summary.json" for n in (1000, 50000)}
                 if all(path.exists() for path in summaries.values()):
                     cpu = "; ".join(
-                        f"{n} rows: {timing([sample['cpu_total_us']/1000 for sample in json.loads(summaries[n].read_text())['samples']], 'ms TUI process')}"
+                        f"{n} rows: {timing([time_ms(sample, 'cpu_total_us') for sample in json.loads(summaries[n].read_text())['samples']], 'ms TUI process')}"
                         for n in (1000, 50000))
                     wall = "; ".join(
                         f"{n} rows: {timing(replay_wall_ms(json.loads(summaries[n].read_text())), 'ms replay sampling window')}"

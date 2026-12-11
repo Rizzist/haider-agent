@@ -65,9 +65,12 @@ int main(int argc, char **argv) {
                                (uint64_t)captured.tv_nsec;
     printf("# pid=%d capture_wall_ns=%" PRIu64 " rss_bytes=%" PRIu64
            " footprint_bytes=%" PRIu64
-           " user_cpu_ns=%" PRIu64 " system_cpu_ns=%" PRIu64 "\n",
+           " user_cpu_ns=%" PRIu64 " system_cpu_ns=%" PRIu64
+           " cpu_unit=nanoseconds cpu_source=proc_pid_rusage(RUSAGE_INFO_V6)"
+           " capture_wall_unit=nanoseconds capture_wall_source=clock_gettime(CLOCK_REALTIME)"
+           " mach_timebase_numer=%u mach_timebase_denom=%u\n",
            pid, capture_wall_ns, usage.ri_resident_size, usage.ri_phys_footprint,
-           user_cpu_ns, system_cpu_ns);
+           user_cpu_ns, system_cpu_ns, timebase.numer, timebase.denom);
     puts("address\tsize_bytes\tresident_bytes\tprivate_resident_bytes\tshared_resident_bytes\tdirtied_bytes\tprotection\tmax_protection\tuser_tag\tshare_mode\toffset\tpath");
     uint64_t cursor = 0;
     size_t region_count = 0;

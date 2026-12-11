@@ -6,17 +6,17 @@ import json
 from pathlib import Path
 import statistics
 
+from report_table import difference, snapshot_cpu_ms as cpu_ms, sum_known
+from time_units import time_ms
 
-def fmt(values: list[float], unit: str, divisor: float = 1) -> str:
+
+def fmt(values: list[float | None], unit: str, divisor: float = 1) -> str:
+    if not values or any(value is None for value in values):
+        return f"unit unknown (n={len(values)})"
     values = [value / divisor for value in values]
     median = statistics.median(values)
     mad = statistics.median(abs(value - median) for value in values)
     return f"{median:.3f} ± {mad:.3f} {unit} (n={len(values)})"
-
-
-def cpu_ms(snapshot: dict) -> float:
-    usage = snapshot["rusage_v6"]
-    return (usage["user_cpu_ns"] + usage["system_cpu_ns"]) / 1e6
 
 
 def main() -> None:
@@ -36,11 +36,12 @@ def main() -> None:
             snapshots = [run["snapshots"][offset] for run in warm]
             peak = fmt([max(turn["daemon_peak_rss_kib"] for turn in run["turns"]) * 1024
                         for run in warm], "MiB", 1 << 20) if offset == "0" else "UNMEASURED"
-            cpu = [sum(turn["client_cpu_ms"] for turn in run["turns"]) + cpu_ms(snap)
-                   if offset == "0" else cpu_ms(snap) - cpu_ms(run["snapshots"]["0"])
+            cpu = [sum_known([sum(turn["client_cpu_ms"] for turn in run["turns"]), cpu_ms(snap)])
+                   if offset == "0" else difference(cpu_ms(snap), cpu_ms(run["snapshots"]["0"]))
                    for run, snap in zip(warm, snapshots)]
             wall = [run["burst_duration_s"] * 1000 if offset == "0" else
-                    (snap["rusage_v6"]["capture_wall_ns"] - run["snapshots"]["0"]["rusage_v6"]["capture_wall_ns"]) / 1e6
+                    difference(time_ms(snap["rusage_v6"], "capture_wall_ns"),
+                               time_ms(run["snapshots"]["0"]["rusage_v6"], "capture_wall_ns"))
                     for run, snap in zip(warm, snapshots)]
             rss = fmt([snap["rusage_v6"]["rss_bytes"] for snap in snapshots], "MiB", 1 << 20)
             footprint = fmt([snap["rusage_v6"]["footprint_bytes"] for snap in snapshots], "MiB", 1 << 20)

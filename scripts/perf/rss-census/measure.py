@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "scripts/qa-gate"))
 from turnperf_support import ThrowawayProfile  # noqa: E402
+from time_units import mach_timebase, time_record  # noqa: E402
 
 POLICY = Path("/Users/rizzist/Developer/haiderharness/state/evidence/973-accounts-ux/10-verify3-opus/loopback-only.sb")
 SLOTS = Path("/Users/rizzist/Developer/haiderharness/state/build-slots")
@@ -75,6 +76,20 @@ class Sampler:
         self.lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
         self.lib.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
         self.lib.proc_pid_rusage.restype = ctypes.c_int
+        timebase = mach_timebase()
+        self.time_fields = {
+            "monotonic_ns": time_record("nanoseconds", "time.monotonic_ns"),
+            "cpu_mach_ticks": time_record(
+                "mach_ticks", "proc_pid_rusage(RUSAGE_INFO_V6).ri_user_time + ri_system_time", **timebase
+            ),
+        }
+        if companion_pid is not None:
+            self.time_fields.update(
+                companion_cpu_mach_ticks=time_record(
+                    "mach_ticks", "companion proc_pid_rusage(RUSAGE_INFO_V6).ri_user_time + ri_system_time", **timebase
+                ),
+                pair_read_span_ns=time_record("nanoseconds", "time.monotonic_ns delta across both process reads"),
+            )
         self.thread = threading.Thread(target=self._loop, name="rss-census-sampler")
 
     def _loop(self) -> None:
@@ -84,7 +99,7 @@ class Sampler:
             usage = ctypes.create_string_buffer(1024)
             if self.lib.proc_pid_rusage(self.pid, RUSAGE_INFO_V6, usage) == 0:
                 fields = (ctypes.c_uint64 * 10).from_buffer(usage, 16)
-                sample = {"monotonic_ns": time.monotonic_ns(),
+                sample = {"time_fields": self.time_fields, "monotonic_ns": time.monotonic_ns(),
                           "rss_bytes": int(fields[6]),
                           "footprint_bytes": int(fields[7]),
                           "cpu_mach_ticks": int(fields[0] + fields[1])}

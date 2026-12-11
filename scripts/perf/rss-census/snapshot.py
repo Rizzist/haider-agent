@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from time_units import time_record
+
 MIB = 1 << 20
 HEADER = re.compile(r"([a-z_]+)=([0-9]+)")
 MALLOC_TAGS = {1, 2, 3, 7}
@@ -43,6 +45,17 @@ def parse_regions(raw: str, own_binary: Path) -> dict:
     if len(lines) < 3 or not lines[0].startswith("# pid="):
         raise ValueError("region helper did not provide a complete header and rows")
     header = {key: int(value) for key, value in HEADER.findall(lines[0])}
+    metadata = dict(re.findall(r"([a-z_]+)=([^\s]+)", lines[0]))
+    # Old helpers used the same field names for raw ticks. Only the helper's
+    # explicit unit/source record establishes what these numbers mean.
+    header["time_fields"] = {}
+    for key in ("user_cpu_ns", "system_cpu_ns", "capture_wall_ns"):
+        prefix = "capture_wall" if key == "capture_wall_ns" else "cpu"
+        if f"{prefix}_unit" in metadata and f"{prefix}_source" in metadata:
+            header["time_fields"][key] = time_record(
+                metadata[f"{prefix}_unit"], metadata[f"{prefix}_source"],
+                **{name: header[name] for name in ("mach_timebase_numer", "mach_timebase_denom") if name in header}
+            )
     fields = lines[1].split("\t")
     if fields[:3] != ["address", "size_bytes", "resident_bytes"]:
         raise ValueError("region helper field schema changed")

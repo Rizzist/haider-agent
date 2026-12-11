@@ -36,6 +36,9 @@ import termios
 import time
 from urllib.parse import urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "rss-census"))
+from time_units import mach_timebase, time_record  # noqa: E402
+
 
 RUSAGE_INFO_V4 = 4
 PROC_PIDTASKINFO = 4
@@ -155,8 +158,20 @@ class DarwinProcessMetrics:
             ctypes.c_int,
         ]
         self.lib.proc_pidinfo.restype = ctypes.c_int
+        timebase = mach_timebase()
+        self.time_fields = {
+            key: time_record("mach_ticks", source, **timebase)
+            for key, source in {
+                "user_time_us": "proc_pid_rusage(RUSAGE_INFO_V4).ri_user_time",
+                "system_time_us": "proc_pid_rusage(RUSAGE_INFO_V4).ri_system_time",
+                "cpu_total_us": "proc_pid_rusage(RUSAGE_INFO_V4).ri_user_time + ri_system_time",
+                "task_user_time_us": "proc_pidinfo(PROC_PIDTASKINFO).total_user",
+                "task_system_time_us": "proc_pidinfo(PROC_PIDTASKINFO).total_system",
+                "task_cpu_total_us": "proc_pidinfo(PROC_PIDTASKINFO).total_user + total_system",
+            }.items()
+        }
 
-    def read(self, pid: int) -> dict[str, int]:
+    def read(self, pid: int) -> dict[str, object]:
         usage = RusageInfoV4()
         if self.lib.proc_pid_rusage(pid, RUSAGE_INFO_V4, ctypes.byref(usage)) != 0:
             error = ctypes.get_errno()
@@ -170,6 +185,9 @@ class DarwinProcessMetrics:
             error = ctypes.get_errno()
             raise OSError(error, os.strerror(error), pid)
         return {
+            # Legacy *_us keys are retained for existing readers. These raw
+            # counters are Mach ticks; consumers must use the saved records.
+            "time_fields": dict(self.time_fields),
             "phys_footprint_bytes": int(usage.ri_phys_footprint),
             "resident_bytes": int(usage.ri_resident_size),
             "lifetime_max_phys_footprint_bytes": int(
@@ -452,6 +470,9 @@ def measure_tui(
                 raise RuntimeError("RSS census TUI sampler captured no samples")
             sample["rss_census_samples_path"] = str(sampler_path)
             sample["rss_census_sample_cadence_ms"] = 2
+            sample["time_fields"]["rss_census_sample_cadence_ms"] = time_record(
+                "milliseconds", "rss-census.measure.SAMPLE_SECONDS * 1000"
+            )
             sample["rss_census_peak_rss_bytes"] = max(value["rss_bytes"] for value in sampler.samples)
             sample["rss_census_launch_argv"] = [str(haider), "tui", "--demo"]
         (artefact_dir / "pty-tail.bin").write_bytes(bytes(tail))
@@ -951,6 +972,10 @@ def summarize(
 ) -> dict[str, object]:
     footprint = [int(sample["phys_footprint_bytes"]) for sample in samples]
     cpu = [int(sample["cpu_total_us"]) for sample in samples]
+    cpu_record = samples[0].get("time_fields", {}).get("cpu_total_us")
+    common_cpu_record = cpu_record and all(
+        sample.get("time_fields", {}).get("cpu_total_us") == cpu_record for sample in samples
+    )
     footprint_median = statistics.median(footprint)
     return {
         "surface": surface,
@@ -970,6 +995,9 @@ def summarize(
             "max": max(cpu),
             "mad": median_absolute_deviation(cpu),
         },
+        # Aggregates retain the counter's provenance only when all samples
+        # agree. Mixed or historical inputs must remain unit unknown.
+        "time_fields": {"cpu_total_us": cpu_record} if common_cpu_record else {},
         "budget_basis": {
             "metric": "phys_footprint_bytes.median",
             "headroom_percent": BUDGET_HEADROOM_PERCENT,
@@ -1151,7 +1179,7 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"{args.surface} run={index} "
                 f"footprint={sample['phys_footprint_bytes']} "
-                f"cpu_us={sample['cpu_total_us']} threads={sample['threads']} "
+                f"cpu_ticks={sample['cpu_total_us']} threads={sample['threads']} "
                 f"load={load_before_spawn:.2f}/{sample['load_before_read']:.2f}",
                 flush=True,
             )
