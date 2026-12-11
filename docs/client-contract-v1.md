@@ -4060,14 +4060,20 @@ commas without evaluating them. Only a bare parsed `test` flag, without an
 outer comma, is test-only. Every other cfg predicate is treated as production,
 including cfg(false). Every cfg_attr predicate is also treated as production:
 its allowances count as active, including nested and inactive allowances.
-Conditional allowance review rows include the hash of the exact attribute tokens;
-changing its predicate or allowance revokes the review. The five existing
-crate-level cfg_attr(test) allowances have these exact reviews, rather than a
-blanket crate allowance. Review keys reserve `|` as a separator. A source path
-or scope containing it fails closed with a diagnostic to rename the file or
-restructure the allowance into a named scope; it cannot match another review. Filename components containing literal
-backslashes also require renaming. Native Windows path separators are normalized
-for review rows.
+Every allowance review row binds to one declaration: source file, declaration
+kind, full typed lexical path (with child indices, impl headers, initializers,
+closures and blocks), the exact attribute token hash, and the exact declaration
+item token hash. Changing either token sequence revokes its review, including
+plain allowances and crate-level attributes. Whitespace between tokens does not
+change a token hash. A crate-level review hashes the entire file's Rust tokens.
+Duplicate, ambiguous, unmatched and stale review rows fail with a clear diagnostic.
+Multiple identical attributes on one declaration also fail; keep one allowance
+attribute or use separately reviewed declarations. An allowance at a syntax
+position without a supported declaration identity must be restructured.
+Review keys reserve `|` as a separator. A source path or scope containing it
+requires renaming or restructuring into a named scope. Filename components
+containing literal backslashes also require renaming. Native Windows path
+separators are normalized for review rows.
 Unsupported or malformed syntax fails closed with the source file, line,
 construct and an instruction to restructure as `#[cfg(test)]` or add a review
 row using supported syntax. A `*_tests.rs` filename alone grants no exemption;

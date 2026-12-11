@@ -1,100 +1,100 @@
-crates/haider-accounts/src/env_bridge.rs|import_env
-crates/haider-accounts/src/lib.rs||a006d23d18147bbbb64da22f9748dae5445b296903819eb6a1a7210fd736cc22
-crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::enroll
-crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::ensure_default
-crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::remove
-crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::update
-crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::upsert
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::add
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::backfill_identity
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::bump_incarnation
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::commit
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::invalidate_incarnation
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::mint_incarnation
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::new
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::next_incarnation
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::reconcile_identity
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::remove
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::replace
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::replace_and_select
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::replace_with_activity
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::select
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::set_identity
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::set_label
-crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::set_status
-crates/haider-accounts/src/store.rs|impl StoreLike for Box < dyn StoreLike >::reserve_incarnation
-crates/haider-accounts/src/store.rs|impl StoreLike for Box < dyn StoreLike >::save
-crates/haider-accounts/src/store.rs|impl StoreLike for std :: sync :: Arc < dyn StoreLike >::reserve_incarnation
-crates/haider-accounts/src/store.rs|impl StoreLike for std :: sync :: Arc < dyn StoreLike >::save
-crates/haider-core/src/lib.rs||a006d23d18147bbbb64da22f9748dae5445b296903819eb6a1a7210fd736cc22
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::account_add_claim_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::account_remove_claim_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::advance_management_revision
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::begin_account_lifecycle_change_blocking
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::begin_account_lifecycle_change_with_state_blocking
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::complete_account_lifecycle_change
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::delete_provider_models
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::ensure_committed_management_revision
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::fail_login_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_account_add_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_account_remove_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_login_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_management_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_provider_remove_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_provider_trust_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::login_claim_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::management_claim_receipt
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::prepare_account_add_target
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::prune_provider_model_caches
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::put_provider_models
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::put_provider_models_and_advance_management_revision
-crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::set_account_catalog_update_pending
-crates/haider-daemon/examples/limit_wait_accounts.rs|main
-crates/haider-daemon/src/accounts/lifecycle.rs|
-crates/haider-daemon/src/haider_code_plan.rs|validate_api_key
-crates/haider-daemon/src/lib.rs||a006d23d18147bbbb64da22f9748dae5445b296903819eb6a1a7210fd736cc22
-crates/haider-daemon/src/oauth.rs|load_or_create_kimi_device_id
-crates/haider-daemon/src/provider_registry.rs|ProviderRegistryStoreLike::save_bootstrap
-crates/haider-daemon/src/provider_registry.rs|impl  for JsonProviderRegistryStore::save_with_policy
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::clear_catalog_evidence
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::clear_discovered_models
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::configure
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::configure_with_inventory
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::models_rejected
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::models_unavailable
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::models_unsupported
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::new
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::persist_catalog_evidence
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_catalog_scope
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_catalog_scope_inner
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_configure
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_discovered_configure
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_remove
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_set_default_model
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_startup_catalog_scope
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::remove_custom
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::remove_profile
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::replace_owned_discovered_models
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::restore_catalog_evidence
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::restore_claimed_default_model
-crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::set_default_model
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike >::save
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike >::save_bootstrap
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike >::set_catalog_evidence
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike >::save
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike >::save_bootstrap
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike >::set_catalog_evidence
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for JsonProviderRegistryStore::save
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for JsonProviderRegistryStore::save_bootstrap
-crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for JsonProviderRegistryStore::set_catalog_evidence
-crates/haider-daemon/src/session_hub/rpc.rs|impl  for HubConnection::transcription_secret_set
-crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::delete_session_scope
-crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::discard_auth_secret
-crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::put_auth_secret
-crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::remove
-crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::retire_replaced_secrets
-crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::set_session_scope
-crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::write
-crates/haider-provider/src/lib.rs||994c20c46be4799c9410b33000a1ed35145baa3252ddd4ec747a4b632267d0d6
-crates/haider-store/src/event_store.rs|impl  for Store::begin_account_lifecycle_change
-crates/haider-store/src/lib.rs||a006d23d18147bbbb64da22f9748dae5445b296903819eb6a1a7210fd736cc22
+crates/haider-accounts/src/env_bridge.rs|fn|file:[0]/fn:import_env[10]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|43849f327da79c371fae1c17f28a7ede87a686211a0998f027abf544ed0af8e7
+crates/haider-accounts/src/lib.rs|file|file:[0]|19ba17de9a0accde8b6096c81297f1e80bc9839782ccd5edd35dfbc925badd88|47893776479abeef0e6a2aa3c15bfd4f44c6ea28f3aac3ac7daaded128e3ff38
+crates/haider-accounts/src/source_registry.rs|method|file:[0]/impl:impl CredentialSourceRegistry { }[24]/method:enroll[3]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|439640bfa41e1f0562a71e5ed1e3cde8093167fc3e709de37e4b51be997198b4
+crates/haider-accounts/src/source_registry.rs|method|file:[0]/impl:impl CredentialSourceRegistry { }[24]/method:ensure_default[4]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|e2075017c84c6f6f0dab8b460191c4e9bd6a227f1ebe46a6fce061516b63c3b2
+crates/haider-accounts/src/source_registry.rs|method|file:[0]/impl:impl CredentialSourceRegistry { }[24]/method:remove[7]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|f590cf1443eaa6732014713f051bb7c3405d1999e36758b3b67eb639a1abc654
+crates/haider-accounts/src/source_registry.rs|method|file:[0]/impl:impl CredentialSourceRegistry { }[24]/method:update[6]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|3e276c3bfa6fe0b4aa26a256ea85c6573eb5e1852da4d47defb5c4a6008432bb
+crates/haider-accounts/src/source_registry.rs|method|file:[0]/impl:impl CredentialSourceRegistry { }[24]/method:upsert[5]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|774d36974c0314685ce1443626643e55395ea31bc22339ff15cd07cd716db1c1
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:# %5bdoc = " Boxed stores forward verbatim, so the daemon can inject test persistence"%5d # %5bdoc = " behind one owned `AccountStore<Box<dyn StoreLike>>`."%5d impl StoreLike for Box < dyn StoreLike > { }[25]/method:reserve_incarnation[4]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|d2401080477d1ad52d7a04b99a127b29103a766eca311c96d83b053c4670c37b
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:# %5bdoc = " Boxed stores forward verbatim, so the daemon can inject test persistence"%5d # %5bdoc = " behind one owned `AccountStore<Box<dyn StoreLike>>`."%5d impl StoreLike for Box < dyn StoreLike > { }[25]/method:save[3]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|f8fa352cbb775143ce9728ccc8a31004d3f7783df59aa2f445be485409433bd0
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:# %5bdoc = " Shared stores forward verbatim (cloneable injection seam)."%5d impl StoreLike for std :: sync :: Arc < dyn StoreLike > { }[26]/method:reserve_incarnation[3]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|d2401080477d1ad52d7a04b99a127b29103a766eca311c96d83b053c4670c37b
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:# %5bdoc = " Shared stores forward verbatim (cloneable injection seam)."%5d impl StoreLike for std :: sync :: Arc < dyn StoreLike > { }[26]/method:save[2]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|f8fa352cbb775143ce9728ccc8a31004d3f7783df59aa2f445be485409433bd0
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:add[8]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|b12f44a21de693ae97f12d990a5d5569d28fcf3fd7e9de3d21c625dcd036d2ea
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:backfill_identity[10]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|70a74c46eadccc94245d5588edb2093088b962678870a129bc7cbdbcba426079
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:bump_incarnation[15]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|df4d4f0d75fda7589252e7abed82c37bc1c876520ed7ebbc5386ccf79f2cb706
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:commit[26]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|ae084ae3191610cbb73cc793e10468f0079b6ceb6da860e9fa4f11e2935a4026
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:invalidate_incarnation[13]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|042be22912b78d2531a056253d6ef459cb781bc4ad2a356cb56e11dac48f054d
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:mint_incarnation[14]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|4574ddd03e21592d369fba22fe06394b8cd837f248222bf3b7f1632bc039f439
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:new[1]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|9edaac4fe2915e4f6c6d65c99b936d9b7253f62d86fab71c1d105359340a5f46
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:next_incarnation[19]|ee0e195e79d48d919dbbda84085809f1d060819f5ecda81604cb3758e39cdd88|0be32727a428a2665b9dc3e9683d2b1ee457767907ae2b6426f7f52bb9e7fb03
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:reconcile_identity[12]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|4e772ece8a73ec61c98ea466cff8bddb42c1e46fe98f34efbd4e2ff61a1e6f98
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:remove[21]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|87b2c6d3178ae5e00da8921bbb15ea11be973d7659e3e1f0391b7a1d85079df3
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:replace[16]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|f26751bba3aa85c1a32fab74538b932edeade9d53ffb55dea6c855ab6a4009ac
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:replace_and_select[17]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|0668cadbb6e61649a384823ea3d7c6605542241df9b1f34d3ca952a8ecc3f48e
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:replace_with_activity[18]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|47acba393a62c9ee82f521e4c812176cc1945d771cb57f72258e936fff032625
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:select[20]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|137c52492b556348cc91ebbfc6a697bf8bd1ecf0ee5c501fc7f182199419d436
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:set_identity[11]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|5aa047335e9ea93b8665fc49e7ca4ecc71026dc60ed974d5ac3e292281f9e33a
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:set_label[9]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|a1d2ebe5d1e372e76faf4d9189bd41084a92166bfc0d51f722179e2434e5531d
+crates/haider-accounts/src/store.rs|method|file:[0]/impl:impl < S : StoreLike > AccountStore < S > { }[36]/method:set_status[22]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|d80d508eeac14c686e0e1b48474006322223253af236854b5a2f203532984b0f
+crates/haider-core/src/lib.rs|file|file:[0]|19ba17de9a0accde8b6096c81297f1e80bc9839782ccd5edd35dfbc925badd88|0629817f9d523f1ee81c8d3f1b66248ee4895ec24c0c3e056d9c710b6b528888
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:account_add_claim_receipt[150]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|81a01378fede9d9619d6fba22f4b6d5bb62dbed6ab3f9f69cd19a05404bcc632
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:account_remove_claim_receipt[159]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|a6b805a4d7f6021c8a5facd3d6decbe03d297eec308ae6bc37c5a32ce5bf23ae
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:advance_management_revision[169]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|35aabd8d0ecb159741fe7f9ca711f2d37723f212ea0213ce773801b871a4d276
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:begin_account_lifecycle_change_blocking[199]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|c718535e0729b1f431ccf78a75b437e50491883783774aad336dfb2c606f1731
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:begin_account_lifecycle_change_with_state_blocking[200]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|00d2419b84cb724004519258d6cddc6fddd816f7e142aae56b5bc8a7abbe6887
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:complete_account_lifecycle_change[204]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|e5ca1e008b0bd39fa1834ff0c8b9f4b6a82142d7fc73eaa8315c060cc2045adf
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:delete_provider_models[207]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|55b48717e2ebf1a31c04db71ada1570f61cd102dbc6bb7ad6109d7ccc8a8b270
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:ensure_committed_management_revision[210]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|fb33ed2261b9426893e61a438780c407bc82a591535248b28e8e38fa413e1524
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:fail_login_receipt[148]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|8d927a619348df5478c69eb8c1e2fd9043ede8d1e39877acf06087c60f586fab
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:finalize_account_add_receipt[152]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|e5c39b1eaf048ca3da32421c394949d548240d145d034bf439d28dac79426c0a
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:finalize_account_remove_receipt[162]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|98ef10dc483dd369fdda03918ebd52c9a12c83888676392b734fe7fd87551efb
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:finalize_login_receipt[147]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|2e1f673e162097bc35b1a890081220772967a16bf852290ccb8dabce1a5806d2
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:finalize_management_receipt[160]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|098af620b447be76b7360d43515fd62d84296a222ffaf49ad30bd028bf0168ca
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:finalize_provider_remove_receipt[163]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|93177787b14890b3f3c47b68d8374cd71b9f8bb2a81ba23831618eea792ab231
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:finalize_provider_trust_receipt[161]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|0cedf1526c9bf7530f7b43dc1a5f6df895e404e8ecf8cfe9fa0468a19ac5b497
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:login_claim_receipt[146]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|913a07afc821036e5272da283dcfdd930d1e13a2f2a72e18d631eafa3ada25dc
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:management_claim_receipt[157]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|35477073b1db3c9a4451302a0a561d1696cd1d0b5a052ee8c08ff204590f6b28
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:prepare_account_add_target[151]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|ec3fdcbcfb1cfa1e2e901b4efbba8ee892ac26d8e2363d1f6cb07acef93fd464
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:prune_provider_model_caches[206]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|4b1aa1b0aece7d9cf33e051343451adf6102be702a4e70d7fd79a02b8c1401f8
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:put_provider_models[208]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|8d6462c4085a6b6b4d09a552bfb780696aa03e529d0513c7cf9b142fcd789b40
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:put_provider_models_and_advance_management_revision[209]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|901ad0415a72b9f457ecc674358b9f710e6373d521e96966c136e336dae52c1e
+crates/haider-core/src/sqlite_store.rs|method|file:[0]/impl:impl SqliteStoreHandle { }[27]/method:set_account_catalog_update_pending[198]|859a7874bfc009424f7400edec28f615f2ce08cd484c0f1dc4872b1d855a12f1|fe55883a81c9c6f5441e3f69a7ea4be425bd2952c4cd5d871bb893b3106f723b
+crates/haider-daemon/examples/limit_wait_accounts.rs|fn|file:[0]/fn:main[19]|c4f79bc7da61842c5889f39ceb39dc9dfa503984155a6f33b3b1ec3fe9d3817c|ae667dc3663c8790e9a9f76a3479d2f9cd8de330ceccaebafafef0c575f062f0
+crates/haider-daemon/src/accounts/lifecycle.rs|file|file:[0]|40ab6a245c3e17b2ed2a8e3531563eb4941df511aae6b5dece1dc504cdfec12f|353b97a91784e1c787cbf8ee43c9c6f9f72d0393415f5e71794fae5f25662d6d
+crates/haider-daemon/src/haider_code_plan.rs|fn|file:[0]/fn:validate_api_key[36]|e1384836b8b9d03a9f2d1f4034380f96b79c0f7fb193959d35a47a183ca77fff|1e026cdad03feeac27d5116aee0c078ae73107a2035151d46af57321c1497f96
+crates/haider-daemon/src/lib.rs|file|file:[0]|19ba17de9a0accde8b6096c81297f1e80bc9839782ccd5edd35dfbc925badd88|6e7d90c3ee01f6e1e2ca436963d6e4fcc73e492e4af0505029e4f02b60c4b0ef
+crates/haider-daemon/src/oauth.rs|fn|file:[0]/fn:load_or_create_kimi_device_id[207]|1fbc8996dd669da85a1e83ae0f9f3b0ad77bcaeb50461cc55582d223f8353ac8|2e539b1baf9ade7cbbcb07176d8543a6090a619c18201df8f9b94303fbf5a3a3
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:clear_catalog_evidence[18]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|2156fae1e9fcf516448e9e02d4839a4d09c9d0b1df56893580cdddd395831015
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:clear_discovered_models[28]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|0171166d21b1361d6ce639a47615f2498584f733563582b3987569685ca89049
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:configure[31]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|776e3b07f3e85592aa5a213a10ea9315daff56163935e49885d77bb59fd77f98
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:configure_with_inventory[32]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|054ad79c37d681b61dd77e2fe7cd986619e01273839c3be30b8e029247a88ad4
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:models_rejected[13]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|bbf07f1144acc7acab7d2a74ea62421e72da97dcac2becabb9e6cb719f7fc78c
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:models_unavailable[30]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|7f82840824647f6ce642b6211da978d44ea6637915938834f47379eaaaee50ad
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:models_unsupported[29]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|67a92e86161d58ab9dd15faf6ae371d80626d704568bf05525f5657910b80163
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:new[0]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|edbd6c5162541604e05269936cf30728810fcbcce72d3d554925c7924b8c4a4d
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:persist_catalog_evidence[16]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|b8310a318d6c5e22dc720ca2c5042a5af008ef2672159dce7c345feff12524ca
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:reconcile_catalog_scope[25]|12485d886d3e50eef325e33c4836e0b7d60c1b1daab8f7083fbfdc7785226034|3f9d0a4ed62fc89a3ca84ce1e1b77c640aef34f1348b8bd65823567c19b537c8
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:reconcile_catalog_scope_inner[27]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|f720bbff1617720b4be0ecb4f27d31fa8163890f8fded98bae7277069e0c9e0c
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:reconcile_configure[44]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|6d30a491800703a83c041f4a6dc7480efbc1d9d0b7a30df40be98da04938e970
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:reconcile_discovered_configure[36]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|3edce44da865d9e75fedcd356bbcec7b2004883e3d30a2938b02103551364b80
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:reconcile_remove[40]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|ed87680688afdfacbb7184fcd98b45fded6c5fbb4efd06e2cfc59095d682161f
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:reconcile_set_default_model[48]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|2f7e037890805e5385f792cb5cde8cc3bd3b0b7c1b777e4fe62d86890c96cc37
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:reconcile_startup_catalog_scope[26]|12485d886d3e50eef325e33c4836e0b7d60c1b1daab8f7083fbfdc7785226034|d6027ca408d5374b402e52acb38f4bf3ac61729a8d999e88add9fa3ea87ebe2d
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:remove_custom[39]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|f96a1d95a07ef96aa14da6cd994727001a55aec141bff4b040481b08227a7d0e
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:remove_profile[41]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|2f0b8e2b5e42a0a0fe9a6814015beec67ddcbefbe952cec2f360b955da98c5cf
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:replace_owned_discovered_models[22]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|266a6603a4b0ae27ed00130d5f5e1999efe66c3aeed67a267340d00f89e56a0e
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:restore_catalog_evidence[17]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|9623de579094ac090e1b209a51c73abc847b1089d1d8896ed9728e3a95603317
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:restore_claimed_default_model[47]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|bfa7054a884abe10a49429d8412535779ef1d5db551c079101fbd3ae94c90d04
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl < S : ProviderRegistryStoreLike > ProviderRegistry < S > { }[44]/method:set_default_model[46]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|ebc93d152b27dc48614973bd62a290a9c482e825091d7c1753a160ff04e1b86b
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl JsonProviderRegistryStore { }[30]/method:save_with_policy[2]|d90d60bd657a996340a396d1c4118e52e17d3a8b294768bfdfc52222291117f3|763d19a7da7ec0c3e0e087baed3795fd4314d7fa988c4b07ed852e6a27e413d2
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike > { }[32]/method:save[2]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|396b4f3e6361b3b74736dcbcd17acb7f7e199c5bc6219cf222305bf8b34af331
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike > { }[32]/method:save_bootstrap[3]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|15844ade597618c7831201ea88d779e744b21a212e81b1533c35e12914327b3b
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike > { }[32]/method:set_catalog_evidence[4]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|6785e5af86358a3e721e2be9ce81da9e9fc2cd3554874883390afd0d74c2542e
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike > { }[33]/method:save[2]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|396b4f3e6361b3b74736dcbcd17acb7f7e199c5bc6219cf222305bf8b34af331
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike > { }[33]/method:save_bootstrap[3]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|15844ade597618c7831201ea88d779e744b21a212e81b1533c35e12914327b3b
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike > { }[33]/method:set_catalog_evidence[4]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|6785e5af86358a3e721e2be9ce81da9e9fc2cd3554874883390afd0d74c2542e
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for JsonProviderRegistryStore { }[31]/method:save[2]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|e319876de0e29884f77ee79512565fcf70409fbff910f6d8815a7bd9325c72cd
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for JsonProviderRegistryStore { }[31]/method:save_bootstrap[3]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|4b7e2523e0910cea5027b8467cf47162249f799c8e7c221e4273813cb61344a5
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/impl:impl ProviderRegistryStoreLike for JsonProviderRegistryStore { }[31]/method:set_catalog_evidence[4]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|a8391c2d5f46cbbca3b690d403b114e8449765e232e53970eba45802545f09ca
+crates/haider-daemon/src/provider_registry.rs|method|file:[0]/trait:ProviderRegistryStoreLike[28]/method:save_bootstrap[3]|c8d025be47c02619ce4660eb2a390c3b73bfb88bb4cf842827956a751eb8ed82|62c096b3e6ce79ddf4cefb0aacba7caa69ffd6edaf27e2d5142ea906fbebb890
+crates/haider-daemon/src/session_hub/rpc.rs|method|file:[0]/impl:impl HubConnection { }[172]/method:transcription_secret_set[29]|3710bae450c16e864fb789775ff3d46bdb8a16d70a952d823bdc9b3fc8f97672|3e847c8a9ac1d06af6536d76416d57d778e2ec98902135bbad2a9002bc01031e
+crates/haider-daemon/src/ssh/store.rs|method|file:[0]/impl:impl SshProfileStore { }[32]/method:delete_session_scope[5]|1be9f93dee3e133945be9e5807e55adcf6b84b80b7ed59c07165499f5cf38266|0aa2f0ef210e9dc1ff4e134618f37f578f1bcc2236e257458ff76b6e9341d122
+crates/haider-daemon/src/ssh/store.rs|method|file:[0]/impl:impl SshProfileStore { }[32]/method:discard_auth_secret[14]|1be9f93dee3e133945be9e5807e55adcf6b84b80b7ed59c07165499f5cf38266|921e571ead954eb9e23e0a9c02df951bff5f442e0fa024f8897791dc3ca8bced
+crates/haider-daemon/src/ssh/store.rs|method|file:[0]/impl:impl SshProfileStore { }[32]/method:put_auth_secret[13]|1be9f93dee3e133945be9e5807e55adcf6b84b80b7ed59c07165499f5cf38266|9bec1b75402e969657995043e492c1245d5c8defb60cb34155adbb085a52b14a
+crates/haider-daemon/src/ssh/store.rs|method|file:[0]/impl:impl SshProfileStore { }[32]/method:remove[12]|1be9f93dee3e133945be9e5807e55adcf6b84b80b7ed59c07165499f5cf38266|07b576c3337b8ba568cb99c909609251ee3eeb3d7faee71b0868d255fbd14cce
+crates/haider-daemon/src/ssh/store.rs|method|file:[0]/impl:impl SshProfileStore { }[32]/method:retire_replaced_secrets[18]|1be9f93dee3e133945be9e5807e55adcf6b84b80b7ed59c07165499f5cf38266|3b71cad16ee985ae86308165543314134cd12cfa1cb028093e1f48e4df731d23
+crates/haider-daemon/src/ssh/store.rs|method|file:[0]/impl:impl SshProfileStore { }[32]/method:set_session_scope[4]|1be9f93dee3e133945be9e5807e55adcf6b84b80b7ed59c07165499f5cf38266|b17852f9e6b78c4b29dd5df8db009577ab40d184714d35084df790ff3e5630a8
+crates/haider-daemon/src/ssh/store.rs|method|file:[0]/impl:impl SshProfileStore { }[32]/method:write[17]|1be9f93dee3e133945be9e5807e55adcf6b84b80b7ed59c07165499f5cf38266|dc7620e2f235ac22a51f6f6724900e070cdf6b4bd806297603d84296cfdd3ee8
+crates/haider-provider/src/lib.rs|file|file:[0]|c1cf08de7a9753bbd8a32f54265fb0c401920dbdcbb91041ab5147455505581a|7e0c235bd3442fba4063bb2d1ba2b05d6352a9ace585bfd865b211861ca4699a
+crates/haider-store/src/event_store.rs|method|file:[0]/impl:impl Store { }[297]/method:begin_account_lifecycle_change[69]|d52c85ef9a6b80c256ddb64acdc7e27d7b0d88b66342cb5f35dc605bf8853eef|478e64395d2bc383299a8595fb09bb5ed73280af10c110331029f68197c4e213
+crates/haider-store/src/lib.rs|file|file:[0]|19ba17de9a0accde8b6096c81297f1e80bc9839782ccd5edd35dfbc925badd88|15fd926810ce27c84b4080153b665d16f2d9f6dfc15eb26c8541cf1ec9e2eed2
