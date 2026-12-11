@@ -994,6 +994,9 @@ fn mask_numeric_group(value: &str, list_context: bool, timestamp_context: bool) 
     let digits = groups.iter().sum::<usize>();
     let all_short = groups.iter().all(|width| *width <= 6);
     let normalized = DASH_PUNCTUATION.replace_all(number, "-");
+    let timestamp_context = timestamp_context
+        || TIMESTAMP_METADATA.is_match(&normalized)
+        || CLOCK_METADATA.is_match(&normalized);
     let personal_id = normalized
         .split('-')
         .map(|part| {
@@ -1132,10 +1135,21 @@ fn prose_clock(value: &str) -> bool {
         && clock_component(second, 60)
 }
 
+// Calendar and clock candidates share syntax; the existing parsers validate
+// their numeric ranges before they can be retained as public metadata.
+const CLOCK_PATTERN: &str =
+    r"[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?";
+
+#[allow(clippy::expect_used)]
+static CLOCK_METADATA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\A{CLOCK_PATTERN}\z")).expect("clock metadata"));
+
 #[allow(clippy::expect_used)]
 static TIMESTAMP_METADATA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt]|\s+)[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?")
-        .expect("calendar timestamp metadata")
+    Regex::new(&format!(
+        r"[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}(?:[Tt]|\s+){CLOCK_PATTERN}"
+    ))
+    .expect("calendar timestamp metadata")
 });
 
 /// Recognized retry/time fields carry parsed numeric metadata. Credential
