@@ -4054,7 +4054,23 @@ Test-only code is an item or module whose own parsed attributes include exactly
 `#[cfg(test)]`, or a file compiled only as a Cargo test, bench or example target
 (under `tests/` or `benches/`, or declared as such in Cargo.toml). Compound cfg
 forms such as `cfg(any(test, feature = "fixture"))` and `cfg(all(test, unix))`
-do not grant this exemption. A `*_tests.rs` filename alone grants no exemption;
+do not grant this exemption. The review guard parses flags (including true and
+false), string-valued predicates, all/any/not groups, and optional trailing
+commas without evaluating them. Only a bare parsed `test` flag, without an
+outer comma, is test-only. Every other cfg predicate is treated as production,
+including cfg(false). Every cfg_attr predicate is also treated as production:
+its allowances count as active, including nested and inactive allowances.
+Conditional allowance review rows include the hash of the exact attribute tokens;
+changing its predicate or allowance revokes the review. The five existing
+crate-level cfg_attr(test) allowances have these exact reviews, rather than a
+blanket crate allowance. Review keys reserve `|` as a separator. A source path
+or scope containing it fails closed with a diagnostic to rename the file or
+restructure the allowance into a named scope; it cannot match another review. Filename components containing literal
+backslashes also require renaming. Native Windows path separators are normalized
+for review rows.
+Unsupported or malformed syntax fails closed with the source file, line,
+construct and an instruction to restructure as `#[cfg(test)]` or add a review
+row using supported syntax. A `*_tests.rs` filename alone grants no exemption;
 a non-test module or include of that file needs review. Production inputs are
 scanned even when a test declaration also uses the file. Only parsed syntax
 establishes a test boundary; opaque macro input needs review. Definitions inside

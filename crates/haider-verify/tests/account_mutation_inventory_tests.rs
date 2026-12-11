@@ -133,28 +133,134 @@ fn is_mutation_lint(path: &syn::Path, level: &str) -> bool {
     }
 }
 
+// Parse cfg syntax without evaluating it. Only a single bare `test` flag
+// grants an exemption; Boolean, compound and comma forms remain production.
+struct CfgPredicate {
+    exact_test: bool,
+}
+
+impl syn::parse::Parse for CfgPredicate {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+        use syn::ext::IdentExt;
+        let name = input.call(syn::Ident::parse_any)?;
+        let mut exact_test = name == "test" || name == "r#test";
+        if input.peek(syn::Token![=]) {
+            input.parse::<syn::Token![=]>()?;
+            input.parse::<syn::LitStr>()?;
+            exact_test = false;
+        } else if input.peek(syn::token::Paren) {
+            let content;
+            syn::parenthesized!(content in input);
+            let nested = content.parse_terminated(Self::parse, syn::Token![,])?;
+            let kind = name.to_string();
+            match kind.trim_start_matches("r#") {
+                "all" | "any" => {}
+                "not" if nested.len() == 1 => {}
+                _ => return Err(syn::Error::new(name.span(), "unsupported cfg predicate")),
+            }
+            exact_test = false;
+        }
+        Ok(Self { exact_test })
+    }
+}
+
+struct CfgArguments {
+    exact_test: bool,
+}
+
+impl syn::parse::Parse for CfgArguments {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+        let predicate: CfgPredicate = input.parse()?;
+        let comma = input.parse::<Option<syn::Token![,]>>()?.is_some();
+        Ok(Self {
+            exact_test: predicate.exact_test && !comma,
+        })
+    }
+}
+
+struct ConditionalAttributes {
+    predicate: proc_macro2::Span,
+    attributes: syn::punctuated::Punctuated<Meta, syn::Token![,]>,
+}
+
+impl syn::parse::Parse for ConditionalAttributes {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+        let start = input.span();
+        input.parse::<CfgPredicate>()?;
+        let comma = input.parse::<syn::Token![,]>()?;
+        let attributes =
+            input.parse_terminated(<Meta as syn::parse::Parse>::parse, syn::Token![,])?;
+        if attributes.is_empty() {
+            return Err(input.error("cfg_attr needs an attribute"));
+        }
+        Ok(Self {
+            predicate: start.join(comma.span).unwrap_or(start),
+            attributes,
+        })
+    }
+}
+
+fn conditional_error(meta: &Meta, error: syn::Error) -> String {
+    format!(
+        "line {}: {}: {error}; restructure as #[cfg(test)] for test-only code, or use a supported cfg predicate and add a review row for production code",
+        meta.span().start().line,
+        meta.path().to_token_stream(),
+    )
+}
+
+fn conditional_attributes(meta: &Meta) -> Result<Option<ConditionalAttributes>, String> {
+    match path_name(meta.path()).as_deref() {
+        Some("cfg") => {
+            if let Meta::List(list) = meta {
+                list.parse_args::<CfgArguments>()
+                    .map_err(|error| conditional_error(meta, error))?;
+            } else {
+                return Err(format!(
+                    "line {}: cfg: expected a predicate; restructure as #[cfg(test)]",
+                    meta.span().start().line
+                ));
+            }
+            Ok(None)
+        }
+        Some("cfg_attr") => {
+            let Meta::List(list) = meta else {
+                return Err(format!(
+                    "line {}: cfg_attr: expected a predicate and attribute; restructure as #[cfg(test)]",
+                    meta.span().start().line
+                ));
+            };
+            let args = list
+                .parse_args::<ConditionalAttributes>()
+                .map_err(|error| conditional_error(meta, error))?;
+            for attribute in &args.attributes {
+                conditional_attributes(attribute)?;
+            }
+            Ok(Some(args))
+        }
+        _ => Ok(None),
+    }
+}
+
 fn suppresses_mutation(meta: &Meta) -> bool {
     let Meta::List(list) = meta else { return false };
     let Some(kind) = path_name(&list.path) else {
         return false;
     };
-    if !matches!(kind.as_str(), "allow" | "expect" | "warn" | "cfg_attr") {
-        return false;
-    }
-    let Ok(args) =
-        list.parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
-    else {
-        return false;
-    };
     if kind == "cfg_attr" {
-        // A nested test-only attribute cannot suppress an ordinary production build.
-        args.first()
-            .is_some_and(|condition| cfg_without_test(condition) != Some(false))
-            && args.iter().skip(1).any(suppresses_mutation)
-    } else {
-        args.iter()
-            .any(|arg| matches!(arg, Meta::Path(path) if is_mutation_lint(path, &kind)))
+        // Every conditional allowance counts, regardless of its predicate.
+        return conditional_attributes(meta)
+            .ok()
+            .flatten()
+            .is_some_and(|args| args.attributes.iter().any(suppresses_mutation));
     }
+    if !matches!(kind.as_str(), "allow" | "expect" | "warn") {
+        return false;
+    }
+    list.parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
+        .is_ok_and(|args| {
+            args.iter()
+                .any(|arg| matches!(arg, Meta::Path(path) if is_mutation_lint(path, &kind)))
+        })
 }
 
 fn contains_suppression(tokens: TokenStream) -> bool {
@@ -178,60 +284,17 @@ fn contains_suppression(tokens: TokenStream) -> bool {
     false
 }
 
-// Evaluate the cfg with `test` false. Unknown platform/feature predicates
-// remain unknown; only a definitely false condition exempts production lint.
-fn cfg_without_test(meta: &Meta) -> Option<bool> {
-    match meta {
-        Meta::Path(path) if path_name(path).as_deref() == Some("test") => Some(false),
-        Meta::List(list) => {
-            let nested = list
-                .parse_args_with(
-                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
-                )
-                .expect("cfg arguments");
-            let values: Vec<_> = nested.iter().map(cfg_without_test).collect();
-            if path_name(&list.path).as_deref() == Some("all") {
-                if values.contains(&Some(false)) {
-                    Some(false)
-                } else if values.iter().all(|v| *v == Some(true)) {
-                    Some(true)
-                } else {
-                    None
-                }
-            } else if path_name(&list.path).as_deref() == Some("any") {
-                if values.contains(&Some(true)) {
-                    Some(true)
-                } else if values.iter().all(|v| *v == Some(false)) {
-                    Some(false)
-                } else {
-                    None
-                }
-            } else if path_name(&list.path).as_deref() == Some("not") && values.len() == 1 {
-                values[0].map(|value| !value)
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
-}
-fn implies_test(meta: &Meta) -> bool {
-    cfg_without_test(meta) == Some(false)
-}
-
 fn test_only(attrs: &[Attribute]) -> bool {
-    attrs
-        .iter()
-        .filter(|attr| path_name(attr.path()).as_deref() == Some("cfg"))
-        .any(|attr| implies_test(&attr.parse_args::<Meta>().expect("cfg")))
+    attrs.iter().any(|attr| {
+        path_name(attr.path()).as_deref() == Some("cfg")
+            && attr
+                .parse_args::<CfgArguments>()
+                .is_ok_and(|args| args.exact_test)
+    })
 }
 
 fn macro_test_only(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        path_name(attr.path()).as_deref() == Some("cfg")
-            && matches!(attr.parse_args::<Meta>(), Ok(Meta::Path(path))
-                if path_name(&path).as_deref() == Some("test"))
-    })
+    test_only(attrs)
 }
 
 fn item_attributes(item: &syn::Item) -> &[Attribute] {
@@ -260,6 +323,8 @@ struct Policy<'a> {
     scope: Vec<String>,
     test: bool,
     allows: &'a mut BTreeSet<String>,
+    errors: &'a mut Vec<String>,
+    approved: Option<&'a BTreeSet<String>>,
 }
 impl Policy<'_> {
     fn scoped(&mut self, name: String, test: bool, visit: impl FnOnce(&mut Self)) {
@@ -287,27 +352,112 @@ impl<'ast> Visit<'ast> for Policy<'_> {
         self.test = prior;
     }
 
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let attrs = match item {
+            syn::ImplItem::Const(i) => &i.attrs,
+            syn::ImplItem::Fn(i) => &i.attrs,
+            syn::ImplItem::Type(i) => &i.attrs,
+            syn::ImplItem::Macro(i) => &i.attrs,
+            _ => {
+                visit::visit_impl_item(self, item);
+                return;
+            }
+        };
+        let prior = self.test;
+        self.test |= test_only(attrs);
+        visit::visit_impl_item(self, item);
+        self.test = prior;
+    }
+    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
+        let attrs = match item {
+            syn::TraitItem::Const(i) => &i.attrs,
+            syn::TraitItem::Fn(i) => &i.attrs,
+            syn::TraitItem::Type(i) => &i.attrs,
+            syn::TraitItem::Macro(i) => &i.attrs,
+            _ => {
+                visit::visit_trait_item(self, item);
+                return;
+            }
+        };
+        let prior = self.test;
+        self.test |= test_only(attrs);
+        visit::visit_trait_item(self, item);
+        self.test = prior;
+    }
+    fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
+        let attrs = match item {
+            syn::ForeignItem::Fn(i) => &i.attrs,
+            syn::ForeignItem::Static(i) => &i.attrs,
+            syn::ForeignItem::Type(i) => &i.attrs,
+            syn::ForeignItem::Macro(i) => &i.attrs,
+            _ => {
+                visit::visit_foreign_item(self, item);
+                return;
+            }
+        };
+        let prior = self.test;
+        self.test |= test_only(attrs);
+        visit::visit_foreign_item(self, item);
+        self.test = prior;
+    }
     fn visit_macro(&mut self, item: &'ast syn::Macro) {
-        assert!(
-            self.test || !contains_suppression(item.tokens.clone()),
-            "mutation lint suppression in production macro: {}|{}",
-            self.file.display(),
-            self.scope.join("::")
-        );
+        if !self.test && contains_suppression(item.tokens.clone()) {
+            self.errors.push(format!(
+                "{}:{}: allowance in macro {}: add a review row after restructuring as an item attribute",
+                self.file.display(), item.span().start().line, item.path.to_token_stream()
+            ));
+        }
         visit::visit_macro(self, item);
     }
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
+        if let Err(error) = conditional_attributes(&attr.meta) {
+            self.errors
+                .push(format!("{}: {error}", self.file.display()));
+        }
         if !self.test && suppresses_mutation(&attr.meta) {
             // The approved list records the exact item, not a file-wide waiver.
-            let key = format!(
-                "{}|{}",
-                self.file.to_string_lossy().replace('\\', "/"),
-                self.scope.join("::")
-            );
-            assert!(
-                attr.meta.to_token_stream().to_string().contains("reason"),
-                "suppression needs a reason: {key}"
-            );
+            let file = self.file.to_string_lossy().replace('\\', "/");
+            let scope = self.scope.join("::");
+            let ambiguous_path = self.file.components().any(|component| {
+                matches!(component, std::path::Component::Normal(name) if name.to_string_lossy().contains('\\'))
+            });
+            if file.contains('|') || scope.contains('|') || ambiguous_path {
+                self.errors.push(format!(
+                    "{}:{}: allowance review key separator in path or scope; rename the file using native path separators or restructure the allowance into a named scope without `|`",
+                    self.file.display(), attr.span().start().line
+                ));
+                return;
+            }
+            let mut key = format!("{file}|{scope}");
+            // A conditional allowance needs an exact attribute review. A
+            // predicate edit must never turn a test allowance into a blanket
+            // production allowance at the same scope.
+            if path_name(attr.path()).as_deref() == Some("cfg_attr") {
+                let hash = format!(
+                    "{:x}",
+                    Sha256::digest(attr.meta.to_token_stream().to_string().as_bytes())
+                );
+                key.push('|');
+                key.push_str(&hash);
+            }
+            if !attr.meta.to_token_stream().to_string().contains("reason") {
+                self.errors.push(format!(
+                    "{}:{}: allowance: add a reason and a review row for {key}",
+                    self.file.display(),
+                    attr.span().start().line
+                ));
+            }
+            if self
+                .approved
+                .is_some_and(|approved| !approved.contains(&key))
+            {
+                self.errors.push(format!(
+                    "{}:{}: allowance {}: add a review row for {key}",
+                    self.file.display(),
+                    attr.span().start().line,
+                    attr.path().to_token_stream()
+                ));
+            }
             self.allows.insert(key);
         }
         visit::visit_attribute(self, attr);
@@ -457,6 +607,10 @@ fn reviewed_data_inputs() -> BTreeSet<&'static str> {
 
 #[test]
 fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
+    let approved: BTreeSet<_> = include_str!("fixtures/account_mutation_allows.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect();
     let files = &source_set().files;
     let data_inputs = reviewed_data_inputs();
     let mut actual = BTreeSet::new();
@@ -504,7 +658,8 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         let remaining = match production_text(&source, true) {
             Ok(remaining) => remaining,
             Err(error) if path.extension().is_some_and(|ext| ext == "rs") => {
-                panic!("{}: guard fails closed: {error}", path.display());
+                unreviewed.push(format!("{}: guard fails closed: {error}", path.display()));
+                continue;
             }
             // Non-Rust tracked data gets the complete raw scan, with no syntax
             // exemptions. Code loaded from it is parsed by the input guard.
@@ -518,7 +673,14 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         if path != Path::new("crates/haider-verify/tests/fixtures/account_mutation_lint_paths.txt")
             && (raw_single_tokens(&remaining) || (!reviewed_data && raw_group_alias(&remaining)))
         {
-            unreviewed.push(path.display().to_string());
+            let line = remaining
+                .lines()
+                .position(raw_policy_tokens)
+                .map_or(1, |line| line + 1);
+            unreviewed.push(format!(
+                "{}:{line}: allowance policy text: add a review row or restructure as #[cfg(test)]",
+                path.display()
+            ));
         }
         // Every built-in lowering attribute has one of these literal heads,
         // including raw identifiers. Lint aliases need not contain "clippy".
@@ -538,6 +700,8 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
             scope: Vec::new(),
             test: false,
             allows: &mut actual,
+            errors: &mut unreviewed,
+            approved: Some(&approved),
         }
         .visit_file(&ast);
     }
@@ -545,10 +709,6 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         unreviewed.is_empty(),
         "unreviewed lint policy text: {unreviewed:?}"
     );
-    let approved: BTreeSet<_> = include_str!("fixtures/account_mutation_allows.txt")
-        .lines()
-        .map(str::to_owned)
-        .collect();
     assert_eq!(
         actual, approved,
         "unreviewed account mutation lint suppression; only lifecycle and documented internal/staging/non-account scopes may allow it"
@@ -574,6 +734,8 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
                     scope: Vec::new(),
                     test: false,
                     allows: &mut allows,
+                    errors: &mut Vec::new(),
+                    approved: None,
                 }
                 .visit_file(&ast);
                 assert_eq!(
@@ -590,11 +752,18 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         syn::parse_file("#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}")
             .expect("Windows path fixture");
     let mut allows = BTreeSet::new();
+    let native_path = if cfg!(windows) {
+        Path::new(r"vendor\crossterm\src\lib.rs")
+    } else {
+        Path::new("vendor/crossterm/src/lib.rs")
+    };
     Policy {
-        file: Path::new(r"vendor\crossterm\src\lib.rs"),
+        file: native_path,
         scope: Vec::new(),
         test: false,
         allows: &mut allows,
+        errors: &mut Vec::new(),
+        approved: None,
     }
     .visit_file(&ast);
     assert_eq!(
@@ -616,6 +785,8 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
             scope: Vec::new(),
             test: false,
             allows: &mut allows,
+            errors: &mut Vec::new(),
+            approved: None,
         }
         .visit_file(&ast);
         assert_eq!(allows.len(), 1, "a test path does not make code test-only");
@@ -641,8 +812,6 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "#[r#allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}",
         "#[r#expect(clippy::all, reason = \"fixture\")] fn f() {}",
         "#[allow(r#clippy::style, reason = \"fixture\")] fn f() {}",
-        "#[r#cfg_attr(unix, r#allow(clippy::all, reason = \"fixture\"))] fn f() {}",
-        "#[cfg_attr(unix, allow(clippy::disallowed_methods, reason = \"fixture\"))] fn f() {}",
     ] {
         let ast = syn::parse_file(source).expect("fixture");
         let mut allows = BTreeSet::new();
@@ -651,6 +820,8 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
             scope: Vec::new(),
             test: false,
             allows: &mut allows,
+            errors: &mut Vec::new(),
+            approved: None,
         }
         .visit_file(&ast);
         assert_eq!(
@@ -663,7 +834,6 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "// #[allow(clippy::disallowed_methods)]\nfn f() { let _ = \"disallowed_methods\"; }",
         "#[cfg(test)] mod tests { #![allow(clippy::disallowed_methods)] } ",
         "#![cfg(test)]\n#![allow(clippy::disallowed_methods)]",
-        "#[cfg_attr(test, allow(clippy::disallowed_methods))] fn f() {}",
         "#[allow(clippy::pedantic)] fn f() {}",
         "#[allow(clippy::restriction)] fn f() {}",
         "#[warn(clippy::all)] fn f() {}",
@@ -674,19 +844,9 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "#[allow(WARNINGS)] fn f() {}",
         "#[allow(clippy::ALL)] fn f() {}",
         "#[allow(CLIPPY_ALL)] fn f() {}",
-        "#[cfg_attr(test, warn(warnings))] fn f() {}",
         "#[deny(warnings)] fn f() {}",
-        "#[cfg(all(unix, test))] #[allow(clippy::all)] fn f() {}",
-        "#[cfg_attr(unix, cfg_attr(test, allow(clippy::all)))] fn f() {}",
-        "#[cfg_attr(test, allow(warnings))] fn f() {}",
         "#[r#cfg(r#test)] #[r#allow(clippy::all)] fn f() {}",
-        "#[r#cfg_attr(r#test, r#allow(warnings))] fn f() {}",
-        "#[cfg(r#all(unix, r#test))] #[allow(clippy::all)] fn f() {}",
-        "macro_rules! test_only { () => { #[cfg_attr(test, allow(clippy::all))] fn f() {} }; }",
         "macro_rules! data { () => { [allow(warnings)] }; }",
-        "#[cfg_attr(not(not(test)), allow(clippy::disallowed_methods))] fn f() {}",
-        "#[cfg(not(any(not(test), unix)))] #[allow(clippy::disallowed_methods)] fn f() {}",
-        "#[cfg(all(unix, test))] #[expect(clippy::disallowed_methods)] fn f() {}",
     ] {
         let ast = syn::parse_file(source).expect("control");
         let mut allows = BTreeSet::new();
@@ -695,6 +855,8 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
             scope: Vec::new(),
             test: false,
             allows: &mut allows,
+            errors: &mut Vec::new(),
+            approved: None,
         }
         .visit_file(&ast);
         assert!(
@@ -710,19 +872,23 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "macro_rules! bypass { () => { #[warn(warnings)] fn f() {} }; }",
         "macro_rules! bypass { () => { mod m { #![expect(clippy::all)] } }; }",
     ] {
+        let ast = syn::parse_file(source).expect("macro fixture");
+        let mut errors = Vec::new();
+        Policy {
+            file: Path::new("fixture.rs"),
+            scope: Vec::new(),
+            test: false,
+            allows: &mut BTreeSet::new(),
+            errors: &mut errors,
+            approved: None,
+        }
+        .visit_file(&ast);
         assert!(
-            std::panic::catch_unwind(|| {
-                let ast = syn::parse_file(source).expect("macro fixture");
-                Policy {
-                    file: Path::new("fixture.rs"),
-                    scope: Vec::new(),
-                    test: false,
-                    allows: &mut BTreeSet::new(),
-                }
-                .visit_file(&ast);
-            })
-            .is_err(),
-            "a macro cannot hide a production lint suppression"
+            errors
+                .iter()
+                .any(|error| error.contains("fixture.rs:1: allowance in macro")
+                    && error.contains("review row")),
+            "a macro cannot hide an allowance: {errors:?}"
         );
     }
 }
@@ -868,65 +1034,13 @@ fn remove_source_spans(source: &str, spans: Vec<proc_macro2::Span>) -> Result<St
 // Parsing identifies text safe to omit; detection still scans raw tokens.
 fn production_text(source: &str, reviewed_allowances: bool) -> Result<String, String> {
     let loaded = load_source(source.as_bytes())?;
-    let source = loaded.text.as_str();
+    let remaining = without_test_code_loaded(&loaded)?;
+    let source = remaining.as_str();
     struct Exemptions {
         spans: Vec<proc_macro2::Span>,
         reviewed_allowances: bool,
     }
-    impl Exemptions {
-        fn inactive_cfgs(&mut self, meta: &Meta) {
-            if let Meta::List(list) = meta
-                && path_name(&list.path).as_deref() == Some("cfg_attr")
-                && let Ok(args) = list.parse_args_with(
-                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
-                )
-            {
-                if args.first().is_some_and(implies_test) {
-                    self.spans.push(meta.span());
-                } else {
-                    for nested in args.iter().skip(1) {
-                        self.inactive_cfgs(nested);
-                    }
-                }
-            }
-        }
-    }
     impl<'ast> Visit<'ast> for Exemptions {
-        fn visit_file(&mut self, file: &'ast syn::File) {
-            if test_only(&file.attrs) {
-                self.spans.push(file.span());
-            } else {
-                visit::visit_file(self, file);
-            }
-        }
-        fn visit_item(&mut self, item: &'ast syn::Item) {
-            let attrs = match item {
-                syn::Item::Fn(i) => &i.attrs,
-                syn::Item::Mod(i) => &i.attrs,
-                syn::Item::Impl(i) => &i.attrs,
-                syn::Item::Const(i) => &i.attrs,
-                syn::Item::Struct(i) => &i.attrs,
-                syn::Item::Enum(i) => &i.attrs,
-                syn::Item::Use(i) => &i.attrs,
-                syn::Item::Macro(i) => &i.attrs,
-                _ => {
-                    visit::visit_item(self, item);
-                    return;
-                }
-            };
-            if test_only(attrs) {
-                self.spans.push(item.span());
-            } else {
-                visit::visit_item(self, item);
-            }
-        }
-        fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
-            if test_only(&item.attrs) {
-                self.spans.push(item.span());
-            } else {
-                visit::visit_impl_item_fn(self, item);
-            }
-        }
         fn visit_attribute(&mut self, attr: &'ast Attribute) {
             // These are real built-in attributes, not macro input. Their cfg
             // predicates cannot lower a lint; unexpanded cfg-shaped tokens
@@ -935,14 +1049,8 @@ fn production_text(source: &str, reviewed_allowances: bool) -> Result<String, St
                 self.spans.push(attr.span());
                 return;
             }
-            if let Meta::List(list) = &attr.meta
-                && path_name(&list.path).as_deref() == Some("cfg_attr")
-                && let Ok(args) = list.parse_args_with(
-                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
-                )
-                && let Some(predicate) = args.first()
-            {
-                self.spans.push(predicate.span());
+            if let Ok(Some(args)) = conditional_attributes(&attr.meta) {
+                self.spans.push(args.predicate);
             }
             // Built-in deny/forbid cannot lower warnings. This exemption only
             // visits real attributes, never attributes quoted in macro input.
@@ -960,18 +1068,8 @@ fn production_text(source: &str, reviewed_allowances: bool) -> Result<String, St
                     }
                 }
             }
-            self.inactive_cfgs(&attr.meta);
             let text = attr.meta.to_token_stream().to_string();
-            let test_attribute = match &attr.meta {
-                Meta::List(list) if path_name(&list.path).as_deref() == Some("cfg_attr") => list
-                    .parse_args_with(
-                        syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
-                    )
-                    .is_ok_and(|args| args.first().is_some_and(implies_test)),
-                _ => false,
-            };
             if (self.reviewed_allowances && suppresses_mutation(&attr.meta))
-                || test_attribute
                 || text == "cfg_attr (not (test) , forbid (clippy :: disallowed_methods))"
             {
                 self.spans.push(attr.span());
@@ -1155,12 +1253,10 @@ fn raw_scan_covers_generated_and_included_allowances() {
         "macro_rules! m { ($attr:meta) => { #[$attr] fn f() {} } } m!(doc = \"forwarded\");",
         "macro_rules! m { ($(#[$a:meta])*) => { $(#[$a])* struct S; } } m!(#[derive(Clone)] #[cfg(unix)]);",
         "#[cfg(test)] mod t { #![allow(clippy::disallowed_methods)] }",
-        "#[cfg_attr(test, allow(clippy::disallowed_methods))] fn f() {}",
         "#[allow(clippy::pedantic)] fn f() {}",
         "#[warn(unused_variables)] fn f() {}",
         "#[deny(warnings)] fn f() {}",
         "#[forbid(warnings)] fn f() {}",
-        "#[cfg_attr(unix, cfg_attr(test, allow(clippy::all)))] fn f() {}",
         "macro_rules! m { ($attr:meta) => { #[$attr] fn f() {} } } m!(cfg(any(unix, not(test))));",
         "#[cfg(all(unix, not(test)))] fn f() {}",
         "#[cfg_attr(all(unix, not(test)), allow(clippy::needless_return))] fn f() {}",
@@ -1185,7 +1281,7 @@ fn raw_scan_covers_generated_and_included_allowances() {
         "include!(\"../../../clippy.toml\");",
         Path::new("crates/haider-verify/tests/helper.rs")
     ));
-    println!("RAW-POLICY rows={rows} controls=12 wrong=0");
+    println!("RAW-POLICY rows={rows} controls=10 wrong=0");
     println!("RAW-INCLUDE controls=5 wrong=0");
     assert_eq!(
         data_digest(b"source\ntext\n"),
@@ -1597,7 +1693,7 @@ fn review_macro_definition(
     );
     if !set.canonical.contains(file) || !reviewed_macro(set, relative, name, &definition) {
         review.errors.push(format!(
-            "{}:{}: macro {name} requires review ({hash})",
+            "{}:{}: macro {name} requires review ({hash}); add an exact review row or restructure as #[cfg(test)]",
             file.display(),
             tokens[index].span().start().line
         ));
@@ -1804,14 +1900,15 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
                 } else {
                     errors.push("macro definition module input requires a literal path".into());
                 }
-            } else if let Meta::List(list) = meta
-                && path_name(&list.path).as_deref() == Some("cfg_attr")
-                && let Ok(nested) = list.parse_args_with(
-                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
-                )
-            {
-                for meta in nested.iter().skip(1) {
-                    paths(meta, values, errors);
+            } else {
+                match conditional_attributes(meta) {
+                    Ok(Some(args)) => {
+                        for attribute in &args.attributes {
+                            paths(attribute, values, errors);
+                        }
+                    }
+                    Err(error) => errors.push(error),
+                    Ok(None) => {}
                 }
             }
         }
@@ -1876,9 +1973,16 @@ impl<'ast> Visit<'ast> for DefinitionInputs {
 #[derive(Default)]
 struct MacroTestCode {
     spans: Vec<proc_macro2::Span>,
+    errors: Vec<String>,
 }
 
 impl<'ast> Visit<'ast> for MacroTestCode {
+    fn visit_attribute(&mut self, attr: &'ast Attribute) {
+        if let Err(error) = conditional_attributes(&attr.meta) {
+            self.errors.push(error);
+        }
+    }
+
     fn visit_file(&mut self, file: &'ast syn::File) {
         if macro_test_only(&file.attrs) {
             self.spans.push(file.span());
@@ -1964,6 +2068,9 @@ fn without_test_code_loaded(loaded: &LoadedSource) -> Result<String, String> {
                 ));
             }
         },
+    }
+    if !test.errors.is_empty() {
+        return Err(test.errors.join("; "));
     }
     remove_source_spans(source, test.spans)
 }
@@ -2697,6 +2804,12 @@ fn inspect_loaded_input<'a>(
                 review.visit_expr(&expr);
                 let mut tests = MacroTestCode::default();
                 tests.visit_expr(&expr);
+                review.errors.extend(
+                    tests
+                        .errors
+                        .into_iter()
+                        .map(|error| format!("{}: {error}", file.display())),
+                );
                 review.test_code = tests.spans;
                 review.includes(tokens);
             }
@@ -2711,6 +2824,12 @@ fn inspect_loaded_input<'a>(
             review.visit_file(&ast);
             let mut tests = MacroTestCode::default();
             tests.visit_file(&ast);
+            review.errors.extend(
+                tests
+                    .errors
+                    .into_iter()
+                    .map(|error| format!("{}: {error}", file.display())),
+            );
             review.test_code = tests.spans;
             review.includes(tokens);
         }
@@ -6061,4 +6180,539 @@ fn source_prefix_repetition_matches_rustc() {
         valid, 16,
         "valid ordinary and comment-contained BOM controls"
     );
+}
+
+#[test]
+fn cfg_predicate_matrix_has_no_panics() {
+    let fixture = TestSources::new("r30-cfg-parse");
+    let dir = fixture.0.canonicalize().expect("synthetic fixture");
+    let file = dir.join("lib.rs");
+    fs::write(&file, "").expect("fixture source");
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .status()
+                .expect("fixture git")
+                .success()
+        );
+    }
+    let mut set = SourceSet::tracked(&dir);
+    let mut valid = 0;
+    let mut invalid = 0;
+    for (name, gate) in [
+        ("test", "test"),
+        ("test-comma", "test,"),
+        ("any", "any()"),
+        ("any-comma", "any(),"),
+        ("all", "all(test)"),
+        ("all-comma", "all(test),"),
+        ("any-inner-comma", "any(test,)"),
+        ("any-both-comma", "any(test,),"),
+        ("not", "not(test)"),
+        ("not-comma", "not(test),"),
+        ("true", "true"),
+        ("false", "false"),
+        ("true-comma", "true,"),
+        ("false-comma", "false,"),
+        ("raw-test", "r#test"),
+        ("raw-test-comma", "r#test,"),
+        ("empty-invalid", ""),
+        ("two-invalid", "test,test"),
+        ("all-boolean", "all(true,test)"),
+        ("any-boolean", "any(false,test)"),
+        ("not-true", "not(true)"),
+        ("not-false", "not(false)"),
+        ("string-predicate", "target_os=\"macos\""),
+    ] {
+        for (scope, body) in [
+            ("item", format!("#[cfg({gate})] const _:u32 = 30;")),
+            (
+                "module",
+                format!("#[cfg({gate})] mod inner {{ pub const VALUE:u32 = 30; }}"),
+            ),
+            (
+                "root",
+                format!("#![cfg({gate})]\npub const VALUE:u32 = 30;"),
+            ),
+        ] {
+            fs::write(&file, &body).expect("synthetic fixture");
+            let result = std::panic::catch_unwind(|| production_text(&body, false));
+            assert!(result.is_ok(), "predicate parser panicked: {name}/{scope}");
+            let classified = result.as_ref().expect("synthetic fixture");
+            if name.ends_with("invalid") {
+                let error = classified.as_ref().expect_err("invalid cfg fails closed");
+                assert!(
+                    error.contains("line 1:")
+                        && error.contains("cfg")
+                        && error.contains("restructure"),
+                    "{error}"
+                );
+            } else {
+                assert!(
+                    classified.is_ok(),
+                    "valid predicate: {name}/{scope}: {classified:?}"
+                );
+            }
+            let compiler = std::process::Command::new("rustc")
+                .args([
+                    "--edition=2024",
+                    "--crate-type=lib",
+                    "--emit=metadata",
+                    "-o",
+                ])
+                .arg(dir.join("syntax.rmeta"))
+                .arg(&file)
+                .output()
+                .expect("synthetic fixture");
+            assert_eq!(
+                compiler.status.success(),
+                !name.ends_with("invalid"),
+                "rustc control: {name}/{scope}"
+            );
+            if compiler.status.success() {
+                valid += 1;
+                let definition = "macro_rules! candidate { () => { 37 }; }";
+                let definition_source = match scope {
+                    "item" => format!("#[cfg({gate})] {definition}"),
+                    "module" => format!("#[cfg({gate})] mod inner {{ {definition} }}"),
+                    _ => format!("#![cfg({gate})] {definition}"),
+                };
+                fs::write(&file, &definition_source).expect("definition source");
+                set.macro_reviews.clear();
+                let review = review_workspace_macro_definitions(&set);
+                let test_only = matches!(name, "test" | "raw-test");
+                assert_eq!(
+                    review.definitions.len(),
+                    usize::from(!test_only),
+                    "definition classification: {name}/{scope}: {:?}",
+                    review.errors
+                );
+                assert_eq!(
+                    review.errors.is_empty(),
+                    test_only,
+                    "unreviewed definition must fail closed: {name}/{scope}"
+                );
+                set.macro_reviews = review
+                    .definitions
+                    .values()
+                    .map(|key| format!("{key}|Synthetic fixed-value fixture.\n"))
+                    .collect();
+                assert!(
+                    review_workspace_macro_definitions(&set).errors.is_empty(),
+                    "reviewed definition: {name}/{scope}"
+                );
+            } else {
+                invalid += 1;
+            }
+            println!(
+                "R37-CFG|{name}|{scope}|compiler={}|policy={result:?}|{}",
+                compiler.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&compiler.stderr).replace('\n', " ")
+            );
+        }
+    }
+    assert_eq!((valid, invalid), (63, 6));
+    println!("CFG-PREDICATES valid={valid} invalid={invalid} panics=0");
+}
+
+#[test]
+fn cfg_declaration_matrix_has_no_panics() {
+    let fixture = TestSources::new("r30-cfg-scopes");
+    let dir = fixture.0.canonicalize().expect("synthetic fixture");
+    let file = dir.join("lib.rs");
+    for (gate_name, gate) in [("comma", "#[cfg(test,)]"), ("control", "#[cfg(test)]")] {
+        for (name, template) in [
+            ("root", "#![cfg(TEST)] pub const VALUE:u32=30;"),
+            ("constant", "@ pub const VALUE:u32=30;"),
+            ("function", "@ pub fn value() {}"),
+            ("module", "@ pub mod checks {}"),
+            (
+                "nested-module",
+                "pub mod outer { @ pub const VALUE:u32=30; }",
+            ),
+            ("struct", "@ pub struct S;"),
+            ("enum", "@ pub enum E {}"),
+            ("impl", "pub struct S; @ impl S {}"),
+            (
+                "impl-method",
+                "pub struct S; impl S { @ pub fn value() {} }",
+            ),
+            ("trait", "@ pub trait T {}"),
+            ("trait-method", "pub trait T { @ fn value() {} }"),
+            ("type", "@ pub type X=u32;"),
+            ("static", "@ pub static VALUE:u32=30;"),
+            ("import", "@ use std::fmt as r30_fmt;"),
+            ("extern-crate", "@ extern crate std as r30_std;"),
+            ("foreign-module", "@ unsafe extern \"C\" {}"),
+            ("union", "@ pub union U { pub a:u32 }"),
+            ("const-block", "const _:() = { @ const _:u32=30; };"),
+        ] {
+            let source = template.replace('@', gate).replace(
+                "TEST",
+                if gate_name == "comma" {
+                    "test,"
+                } else {
+                    "test"
+                },
+            );
+            fs::write(&file, &source).expect("synthetic fixture");
+            let production = std::panic::catch_unwind(|| production_text(&source, false));
+            let policy = std::panic::catch_unwind(|| {
+                let ast = syn::parse_file(&source).expect("synthetic fixture");
+                let mut allows = BTreeSet::new();
+                let mut errors = Vec::new();
+                Policy {
+                    file: Path::new("lib.rs"),
+                    scope: Vec::new(),
+                    test: false,
+                    allows: &mut allows,
+                    errors: &mut errors,
+                    approved: None,
+                }
+                .visit_file(&ast);
+                errors
+            });
+            let compiler = std::process::Command::new("rustc")
+                .args([
+                    "--edition=2024",
+                    "--crate-type=lib",
+                    "--emit=metadata",
+                    "-o",
+                ])
+                .arg(dir.join("syntax.rmeta"))
+                .arg(&file)
+                .output()
+                .expect("synthetic fixture");
+            assert!(
+                compiler.status.success(),
+                "rustc declaration control: {gate_name}/{name}"
+            );
+            assert!(
+                production.is_ok() && production.as_ref().expect("synthetic fixture").is_ok(),
+                "declaration parser: {gate_name}/{name}: {production:?}"
+            );
+            assert!(policy.is_ok(), "Policy parser panicked: {gate_name}/{name}");
+            println!(
+                "R37-CFG-SCOPE|{gate_name}|{name}|compiler={}|production={production:?}|policy={policy:?}|{}",
+                compiler.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&compiler.stderr).replace('\n', " ")
+            );
+        }
+    }
+}
+
+#[test]
+fn cfg_allowances_count_as_production_and_report_errors() {
+    for predicate in [
+        "test",
+        "any()",
+        "true",
+        "false",
+        "all(true,test)",
+        "any(false,test)",
+        "not(true)",
+        "not(false)",
+        "any(test, x)",
+    ] {
+        for attribute in [
+            format!(
+                "#[cfg_attr({predicate}, allow(clippy::disallowed_methods, reason = \"synthetic\"))]"
+            ),
+            format!(
+                "#[cfg_attr({predicate}, cfg_attr(false, allow(clippy::disallowed_methods, reason = \"synthetic\")))]"
+            ),
+            format!(
+                "#[cfg({predicate})] #[allow(clippy::disallowed_methods, reason = \"synthetic\")]"
+            ),
+        ] {
+            let source = format!("{attribute} fn write() {{}}");
+            let ast = syn::parse_file(&source).expect("allowance fixture");
+            let mut allows = BTreeSet::new();
+            let mut errors = Vec::new();
+            Policy {
+                file: Path::new("allowance.rs"),
+                scope: Vec::new(),
+                test: false,
+                allows: &mut allows,
+                errors: &mut errors,
+                approved: None,
+            }
+            .visit_file(&ast);
+            let exact_test = attribute.starts_with("#[cfg(test)]");
+            assert!(errors.is_empty(), "{source}: {errors:?}");
+            assert_eq!(
+                allows.iter().any(
+                    |key| key == "allowance.rs|write" || key.starts_with("allowance.rs|write|")
+                ),
+                !exact_test,
+                "conditional allowance must count: {source}"
+            );
+            assert_eq!(
+                raw_policy_tokens(&production_text(&source, false).expect("valid allowance")),
+                !exact_test,
+                "raw allowance must count: {source}"
+            );
+        }
+        let source = format!("#[cfg({predicate})] macro_rules! candidate {{ () => {{ 37 }}; }}");
+        let remaining = without_test_code(&source).expect("valid macro predicate");
+        assert_eq!(
+            remaining.contains("macro_rules"),
+            predicate != "test",
+            "only exact cfg(test) is exempt: {predicate}"
+        );
+    }
+    for predicate in ["true", "false", "any(test, x)"] {
+        let source = format!(
+            "// synthetic\n#[cfg_attr({predicate}, allow(clippy::disallowed_methods, reason = \"synthetic\"))] fn write() {{}}"
+        );
+        let ast = syn::parse_file(&source).expect("conditional allowance");
+        let mut errors = Vec::new();
+        Policy {
+            file: Path::new("unreviewed.rs"),
+            scope: Vec::new(),
+            test: false,
+            allows: &mut BTreeSet::new(),
+            errors: &mut errors,
+            approved: Some(&BTreeSet::new()),
+        }
+        .visit_file(&ast);
+        assert!(
+            errors.iter().any(
+                |error| error.contains("unreviewed.rs:2: allowance cfg_attr")
+                    && error.contains("add a review row")
+            ),
+            "{errors:?}"
+        );
+    }
+    for attribute in [
+        "cfg()",
+        "cfg(test,test)",
+        "cfg(not())",
+        "cfg_attr()",
+        "cfg_attr(false)",
+        "cfg_attr(false, cfg())",
+        "cfg_attr(all(true,), cfg_attr(test))",
+    ] {
+        let source = format!("// synthetic\n#[{attribute}] fn write() {{}}");
+        let error = production_text(&source, false)
+            .expect_err("invalid conditional attribute fails closed");
+        assert!(
+            error.contains("line 2:") && error.contains("cfg") && error.contains("restructure"),
+            "{error}"
+        );
+        let ast = syn::parse_file(&source).expect("attribute token syntax");
+        let mut errors = Vec::new();
+        Policy {
+            file: Path::new("invalid.rs"),
+            scope: Vec::new(),
+            test: false,
+            allows: &mut BTreeSet::new(),
+            errors: &mut errors,
+            approved: None,
+        }
+        .visit_file(&ast);
+        assert!(errors.iter().all(|error| error.contains("invalid.rs: line 2:") && error.contains("restructure")), "{errors:?}");
+        assert!(!errors.is_empty());
+    }
+    println!("CFG-ALLOWANCES rows=27 invalid=7 panics=0");
+}
+
+#[test]
+fn conditional_attributes_keep_review_rows_and_source_inputs() {
+    let source = "#[cfg_attr(test, allow(clippy::disallowed_methods, reason = \"synthetic\"))] fn write() {}";
+    let mut approved = BTreeSet::new();
+    Policy {
+        file: Path::new("reviewed.rs"),
+        scope: Vec::new(),
+        test: false,
+        allows: &mut approved,
+        errors: &mut Vec::new(),
+        approved: None,
+    }
+    .visit_file(&syn::parse_file(source).expect("conditional allowance"));
+    assert_eq!(approved.len(), 1);
+    for (predicate, accepted) in [
+        ("test", true),
+        ("true", false),
+        ("false", false),
+        ("any(test, x)", false),
+    ] {
+        let ast =
+            syn::parse_file(&source.replace("cfg_attr(test,", &format!("cfg_attr({predicate},")))
+                .expect("changed allowance");
+        let mut errors = Vec::new();
+        Policy {
+            file: Path::new("reviewed.rs"),
+            scope: Vec::new(),
+            test: false,
+            allows: &mut BTreeSet::new(),
+            errors: &mut errors,
+            approved: Some(&approved),
+        }
+        .visit_file(&ast);
+        assert_eq!(
+            errors.is_empty(),
+            accepted,
+            "changed conditional allowance needs a review row: {predicate}"
+        );
+    }
+}
+
+#[test]
+fn conditional_module_paths_keep_production_definitions() {
+    let fixture = TestSources::new("cfg-module-paths");
+    let dir = fixture.0.canonicalize().expect("fixture root");
+    for (name, source) in [
+        ("lib.rs", ""),
+        ("ordinary.rs", ""),
+        ("value.inc", "macro_rules! candidate { () => { 37 }; }"),
+    ] {
+        fs::write(dir.join(name), source).expect("source input");
+    }
+    for args in [["init", "--quiet"], ["add", "."]] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .status()
+                .expect("fixture git")
+                .success()
+        );
+    }
+    let mut set = SourceSet::tracked(&dir);
+    for predicate in [
+        "true",
+        "false",
+        "all(true, test)",
+        "any(false, test)",
+        "not(false)",
+    ] {
+        for attribute in [
+            format!("cfg_attr({predicate}, path = \"value.inc\")"),
+            format!("cfg_attr({predicate}, cfg_attr(false, path = \"value.inc\"))"),
+        ] {
+            fs::write(dir.join("lib.rs"), format!("#[{attribute}] mod ordinary;"))
+                .expect("conditional module");
+            set.macro_reviews.clear();
+            let review = review_workspace_macro_definitions(&set);
+            assert_eq!(
+                review.definitions.len(),
+                1,
+                "conditional module input must be reviewed: {attribute}: {:?}",
+                review.errors
+            );
+            assert!(
+                review.errors.iter().any(|error| error
+                    .contains("value.inc:1: macro candidate requires review")
+                    && error.contains("add an exact review row")),
+                "{attribute}: {:?}",
+                review.errors
+            );
+            set.macro_reviews = review
+                .definitions
+                .values()
+                .map(|key| format!("{key}|Synthetic fixed-value fixture.\n"))
+                .collect();
+            assert!(
+                review_workspace_macro_definitions(&set).errors.is_empty(),
+                "reviewed input: {attribute}"
+            );
+        }
+    }
+}
+
+#[test]
+fn allowance_review_keys_reject_separator_collisions() {
+    let file = "crates/haider-accounts/src/lib.rs";
+    let key = include_str!("fixtures/account_mutation_allows.txt")
+        .lines()
+        .find(|row| row.starts_with(&format!("{file}||")))
+        .expect("conditional root review");
+    let hash = key.rsplit('|').next().expect("attribute hash");
+    let _ = syn::parse_str::<syn::Ident>(hash).expect("hash forms a compiler-valid function name");
+    let source = format!("#[allow(warnings, reason = \"synthetic\")] fn {hash}() {{}}");
+    let ast = syn::parse_file(&source).expect("colliding allowance fixture");
+    let approved = BTreeSet::from([key.to_owned()]);
+    let mut allows = BTreeSet::new();
+    let mut errors = Vec::new();
+    let collision = format!("{file}|");
+    Policy {
+        file: Path::new(&collision),
+        scope: Vec::new(),
+        test: false,
+        allows: &mut allows,
+        errors: &mut errors,
+        approved: Some(&approved),
+    }
+    .visit_file(&ast);
+    assert!(
+        allows.is_empty()
+            && errors
+                .iter()
+                .any(|error| error.contains("allowance review key separator")
+                    && error.contains(":1:")
+                    && error.contains("rename")),
+        "review key separator must fail closed: {allows:?} {errors:?}"
+    );
+    let mut scope_errors = Vec::new();
+    Policy {
+        file: Path::new(file),
+        scope: vec!["scope|separator".into()],
+        test: false,
+        allows: &mut BTreeSet::new(),
+        errors: &mut scope_errors,
+        approved: None,
+    }
+    .visit_file(&ast);
+    assert!(
+        scope_errors
+            .iter()
+            .any(|error| error.contains("review key separator") && error.contains("named scope")),
+        "{scope_errors:?}"
+    );
+    #[cfg(not(windows))]
+    {
+        let ast = syn::parse_file("#[allow(warnings, reason = \"synthetic\")] fn f() {}")
+            .expect("literal backslash fixture");
+        let approved = BTreeSet::from(["reviewed/file.rs|f".to_owned()]);
+        let mut allows = BTreeSet::new();
+        let mut errors = Vec::new();
+        Policy {
+            file: Path::new(r"reviewed\file.rs"),
+            scope: Vec::new(),
+            test: false,
+            allows: &mut allows,
+            errors: &mut errors,
+            approved: Some(&approved),
+        }
+        .visit_file(&ast);
+        assert!(
+            allows.is_empty()
+                && errors
+                    .iter()
+                    .any(|error| error.contains("native path separators")),
+            "literal backslash source path must fail closed: {allows:?} {errors:?}"
+        );
+    }
+    let source = read_source(&root().join(file)).expect("reviewed source");
+    let mut ast = syn::parse_file(&source.text).expect("reviewed attributes");
+    ast.items.clear();
+    let mut allows = BTreeSet::new();
+    let mut errors = Vec::new();
+    Policy {
+        file: Path::new(file),
+        scope: Vec::new(),
+        test: false,
+        allows: &mut allows,
+        errors: &mut errors,
+        approved: Some(&approved),
+    }
+    .visit_file(&ast);
+    assert!(
+        errors.is_empty(),
+        "ordinary reviewed path stays accepted: {errors:?}"
+    );
+    assert_eq!(allows, approved);
 }

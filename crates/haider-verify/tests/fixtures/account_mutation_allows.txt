@@ -1,4 +1,5 @@
 crates/haider-accounts/src/env_bridge.rs|import_env
+crates/haider-accounts/src/lib.rs||a006d23d18147bbbb64da22f9748dae5445b296903819eb6a1a7210fd736cc22
 crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::enroll
 crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::ensure_default
 crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::remove
@@ -25,6 +26,7 @@ crates/haider-accounts/src/store.rs|impl StoreLike for Box < dyn StoreLike >::re
 crates/haider-accounts/src/store.rs|impl StoreLike for Box < dyn StoreLike >::save
 crates/haider-accounts/src/store.rs|impl StoreLike for std :: sync :: Arc < dyn StoreLike >::reserve_incarnation
 crates/haider-accounts/src/store.rs|impl StoreLike for std :: sync :: Arc < dyn StoreLike >::save
+crates/haider-core/src/lib.rs||a006d23d18147bbbb64da22f9748dae5445b296903819eb6a1a7210fd736cc22
 crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::account_add_claim_receipt
 crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::account_remove_claim_receipt
 crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::advance_management_revision
@@ -50,6 +52,7 @@ crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::set_account_
 crates/haider-daemon/examples/limit_wait_accounts.rs|main
 crates/haider-daemon/src/accounts/lifecycle.rs|
 crates/haider-daemon/src/haider_code_plan.rs|validate_api_key
+crates/haider-daemon/src/lib.rs||a006d23d18147bbbb64da22f9748dae5445b296903819eb6a1a7210fd736cc22
 crates/haider-daemon/src/oauth.rs|load_or_create_kimi_device_id
 crates/haider-daemon/src/provider_registry.rs|ProviderRegistryStoreLike::save_bootstrap
 crates/haider-daemon/src/provider_registry.rs|impl  for JsonProviderRegistryStore::save_with_policy
@@ -92,4 +95,6 @@ crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::remove
 crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::retire_replaced_secrets
 crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::set_session_scope
 crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::write
+crates/haider-provider/src/lib.rs||994c20c46be4799c9410b33000a1ed35145baa3252ddd4ec747a4b632267d0d6
 crates/haider-store/src/event_store.rs|impl  for Store::begin_account_lifecycle_change
+crates/haider-store/src/lib.rs||a006d23d18147bbbb64da22f9748dae5445b296903819eb6a1a7210fd736cc22
