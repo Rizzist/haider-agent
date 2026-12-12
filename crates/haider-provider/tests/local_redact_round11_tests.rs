@@ -57,6 +57,15 @@ fn phone_word_family_preserves_number_lists() {
         "Smartphone",
         "Earphone",
         "Radiotelephone",
+        "MICROPHONE",
+        "microphone",
+        "MicroPhone",
+        "HeadPhone",
+        "GramoPhone",
+        "XyloPhone",
+        "SaxoPhone",
+        "AlloPhone",
+        "HomoPhone",
     ] {
         for plural in ["", "s"] {
             for suffix in [" number", " numbers", "Numbers", "_numbers", " values"] {
@@ -91,7 +100,7 @@ fn phone_and_id_fields_keep_explicit_boundaries() {
         "Mobile numbers",
         "Contact numbers",
         "User Phone",
-        "userPhone",
+        "user Phone",
         "user.ID",
         "Identifier",
         "Microphone IDs",
@@ -104,7 +113,24 @@ fn phone_and_id_fields_keep_explicit_boundaries() {
         }
     }
     for label in [
-        "αphone", "Աphone", "Аphone", "phoneα", "phoneԱ", "phoneА", "grid", "solid", "idα", "αid",
+        "αphone",
+        "Աphone",
+        "Аphone",
+        "phoneα",
+        "phoneԱ",
+        "phoneА",
+        "grid",
+        "solid",
+        "idα",
+        "αid",
+        "userPhone",
+        "customerPhone",
+        "userId",
+        "customerID",
+        "ΑPhone",
+        "АPhone",
+        "ԱPhone",
+        "用户ID",
     ] {
         for input in spellings(&format!("{label} numbers: 128 256 1024; retry.")) {
             for classify in CLASSIFIERS {

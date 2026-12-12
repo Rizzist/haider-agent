@@ -810,8 +810,8 @@ const ID_FIELDS: &[&str] = &[
     "socialsecuritynumbers",
 ];
 
-/// Field names require whole words or an explicit namespace/CamelCase
-/// boundary. An ordinary word ending in a field name is still a list label.
+/// Field names require whole words or an explicit namespace boundary.
+/// An ordinary word ending in a field name is still a list label.
 fn numbered_field(label: &str, fields: &[&str]) -> bool {
     let matches = |stem: &str| {
         let lower = stem.to_ascii_lowercase();
@@ -830,22 +830,9 @@ fn numbered_field(label: &str, fields: &[&str]) -> bool {
             // Namespace separators were canonicalized to underscores above.
             // Use spaces in this word view without changing byte offsets.
             let words = stem.replace('_', " ");
-            if WORD_BOUNDARY
+            WORD_BOUNDARY
                 .find_at(&words, start)
                 .is_some_and(|boundary| boundary.start() == start)
-            {
-                return true;
-            }
-            let mut suffix = stem[start..].chars();
-            if !suffix.next().is_some_and(char::is_uppercase) {
-                return false;
-            }
-            let previous = prefix
-                .chars()
-                .rev()
-                .find(|ch| unicode_ident::is_xid_start(*ch) || ch.is_numeric());
-            previous.is_some_and(|ch| ch.is_numeric() || !ch.is_uppercase())
-                || suffix.next().is_some_and(char::is_lowercase)
         })
     };
     if matches(label) {
