@@ -4070,14 +4070,14 @@ outermost item's SHA-256, the attribute's byte offset, the complete attribute's
 SHA-256 and the lint's byte offset. Both offsets start at the beginning of
 the item. The attribute includes its enclosing `cfg_attr`, if any.
 
-An allowance scope must stay in the same file. The guard refuses an
-out-of-line module (`mod child;`, including `#[path]`), `include!` or
-`include_str!` anywhere inside the item carrying the allowance. An inner
-attribute at the top of a file covers the entire file. The guard checks
-the first file boundary, including inputs nested in macro arguments, without
-trying to decide whether the included text is code. A review row cannot
-authorize that boundary. Restructure inline, or move the allowance onto
-the items in the other file and review them there.
+An allowance scope must stay in the same file. The guard refuses
+out-of-line modules (`mod child;`, including `#[path]`) and calls to the
+`include` and `include_str` macros anywhere inside the item carrying the
+allowance. An inner attribute at the top of a file covers the entire file.
+The guard checks the first file boundary, including inputs nested in macro
+arguments, without trying to decide whether the included text is code.
+A review row cannot authorize that boundary. Restructure inline, or move
+the allowance onto the items in the other file and review them there.
 
 The five test-only allowances in the library roots of `haider-accounts`,
 `haider-core`, `haider-daemon`, `haider-provider` and `haider-store` may
