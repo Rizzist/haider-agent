@@ -29,6 +29,7 @@
 //! all local procedural macros and nonmember local dependencies fail.
 //! Every workspace macro definition outside test-only code requires an exact
 //! file/name/definition-hash review, regardless of its body or lint inheritance.
+//! A reviewed macro still cannot bring another file into an allowance scope.
 //! This guard stops ordinary account changes outside the lifecycle wrapper. It
 //! is not a sandbox against deliberately constructed evasion beyond these
 //! tripwires, such as source generated outside reviewed build scripts or by
@@ -420,14 +421,62 @@ fn test_root_allowance(file: &str, attr: &Attribute, lint: &str) -> bool {
             })
 }
 
-// Inspect tokens even inside opaque macro arguments, attributes and expression
-// groups. The first file boundary is enough, regardless of what it loads.
-fn allowance_input(stream: TokenStream) -> Option<(usize, String, String)> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileScope {
+    Allowance,
+    Transcriber,
+    MacroArgument,
+}
+
+fn inline_module(after_mod: &[TokenTree]) -> bool {
+    let body = match after_mod {
+        [TokenTree::Ident(_), body, ..] => body,
+        [dollar, TokenTree::Ident(_), body, ..] if punct(Some(dollar), '$') => body,
+        // A repeated name is safe only when the repetition cannot also
+        // supply a semicolon. Keep the explicit inline body requirement.
+        [
+            dollar,
+            TokenTree::Group(names),
+            TokenTree::Punct(op),
+            body,
+            ..,
+        ] if punct(Some(dollar), '$')
+            && matches!(op.as_char(), '?' | '*' | '+')
+            && matches!(&names.stream().into_iter().collect::<Vec<_>>()[..],
+                    [var, TokenTree::Ident(_)] if punct(Some(var), '$')) =>
+        {
+            body
+        }
+        _ => return false,
+    };
+    matches!(body, TokenTree::Group(group) if group.delimiter() == proc_macro2::Delimiter::Brace)
+}
+
+// Inspect both sides of macro substitution. A name can be supplied separately
+// from its bang or semicolon, including through repetition or another macro.
+// Only an explicit inline module body proves that no child file is needed.
+fn file_input(stream: TokenStream, scope: FileScope) -> Option<(usize, String, String)> {
     let mut module_path = None;
     let tokens: Vec<_> = stream.into_iter().collect();
     for (i, token) in tokens.iter().enumerate() {
         if let TokenTree::Group(group) = token {
-            if let Some(input) = allowance_input(group.stream()) {
+            if scope != FileScope::Allowance
+                && group.delimiter() == proc_macro2::Delimiter::Bracket
+                && has_path_assignment(group.stream())
+            {
+                return Some((
+                    group.span().start().line,
+                    "#[path = …]".into(),
+                    "the module file".into(),
+                ));
+            }
+            // A macro can discard a brace group supplied as an argument.
+            let nested = if i > 0 && punct(tokens.get(i - 1), '!') {
+                FileScope::MacroArgument
+            } else {
+                scope
+            };
+            if let Some(input) = file_input(group.stream(), nested) {
                 return Some(input);
             }
             if group.delimiter() == proc_macro2::Delimiter::Bracket
@@ -442,25 +491,31 @@ fn allowance_input(stream: TokenStream) -> Option<(usize, String, String)> {
         let Some(name) = token_name(token) else {
             continue;
         };
+        let line = token.span().start().line;
         if name == "mod" {
             let path = module_path.take();
-            if let Some(child) = tokens.get(i + 1).and_then(token_name)
-                && punct(tokens.get(i + 2), ';')
-            {
-                return Some((
-                    token.span().start().line,
-                    format!("mod {child};"),
-                    path.unwrap_or_else(|| format!("{child}.rs or {child}/mod.rs")),
-                ));
+            if scope != FileScope::MacroArgument && inline_module(&tokens[i + 1..]) {
+                continue;
             }
+            let variable = punct(tokens.get(i + 1), '$');
+            let index = i + 1 + usize::from(variable);
+            let Some(child) = tokens.get(index).and_then(token_name) else {
+                return Some((line, "mod".into(), "the module file".into()));
+            };
+            let prefix = if variable { "$" } else { "" };
+            return Some((
+                line,
+                format!("mod {prefix}{child};"),
+                path.unwrap_or_else(|| format!("{child}.rs or {child}/mod.rs")),
+            ));
         }
-        if matches!(name.as_str(), "include" | "include_str") && punct(tokens.get(i + 1), '!') {
+        if matches!(name.as_str(), "include" | "include_str") {
             let path = match tokens.get(i + 2) {
                 Some(TokenTree::Group(args)) => syn::parse2::<syn::LitStr>(args.stream()).ok(),
                 _ => None,
             };
             return Some((
-                token.span().start().line,
+                line,
                 format!("{name}!"),
                 path.map_or_else(|| "the included file".into(), |path| path.value()),
             ));
@@ -504,7 +559,7 @@ impl AllowanceVisitor<'_, '_> {
         }
         let text = source.get(scope).ok_or(invalid)?;
         let tokens = text.parse().map_err(|_| invalid)?;
-        if let Some((line, input, target)) = allowance_input(tokens) {
+        if let Some((line, input, target)) = file_input(tokens, FileScope::Allowance) {
             // The token stream starts on line one of the scope.
             let line = self
                 .scope
@@ -1836,6 +1891,28 @@ struct MacroSource<'a> {
     text: &'a str,
 }
 
+// Check every arm of every definition, including unused and exported helpers.
+// Thus every link in a chain of workspace calls is checked without resolving
+// names or following cycles. Only the outer matcher is inert. Descend through
+// all groups in the output, including any definitions it generates.
+fn macro_file_input(body: &proc_macro2::Group) -> Option<(usize, String)> {
+    use syn::parse::Parser;
+    let parse = |input: syn::parse::ParseStream<'_>| {
+        syn::punctuated::Punctuated::<_, syn::Token![;]>::parse_terminated_with(input, |arm| {
+            arm.parse::<proc_macro2::Group>()?;
+            arm.parse::<syn::Token![=>]>()?;
+            arm.parse::<proc_macro2::Group>()
+        })
+    };
+    match parse.parse2(body.stream()) {
+        Ok(outputs) if !outputs.is_empty() => outputs.into_iter().find_map(|output| {
+            file_input(output.stream(), FileScope::Transcriber)
+                .map(|(line, input, _)| (line, input))
+        }),
+        _ => Some((body.span().start().line, "unsupported macro arm".into())),
+    }
+}
+
 fn review_macro_definition(
     set: &SourceSet,
     source: MacroSource<'_>,
@@ -1854,9 +1931,21 @@ fn review_macro_definition(
         start -= 2;
     }
     let mut end = index + 3;
-    if matches!(&tokens[end], TokenTree::Group(group) if group.delimiter() != proc_macro2::Delimiter::Brace)
-        && punct(tokens.get(end + 1), ';')
-    {
+    let Some(TokenTree::Group(body)) = tokens.get(end) else {
+        review.errors.push(format!(
+            "{}:{}: missing body in macro definition {name}; restructure: write the code inline in a reviewed file",
+            file.display(),
+            tokens[index].span().start().line
+        ));
+        return review;
+    };
+    if let Some((line, input)) = macro_file_input(body) {
+        review.errors.push(format!(
+            "{}:{line}: {input} in macro definition {name} may bring a file in; restructure: write the code inline in a reviewed file",
+            file.display()
+        ));
+    }
+    if body.delimiter() != proc_macro2::Delimiter::Brace && punct(tokens.get(end + 1), ';') {
         end += 1;
     }
     let range = tokens[start].span().byte_range().start..tokens[end].span().byte_range().end;
@@ -3084,19 +3173,21 @@ fn walk_exempt_sources(set: &SourceSet) -> SourceWalk {
         );
         walk.paths += review.paths;
         walk.includes += review.includes;
-        walk.errors.extend(
-            review
-                .errors
-                .iter()
-                .map(|e| format!("{}: {e}", file.display())),
-        );
+        let prefix = format!("{}:", file.display());
+        walk.errors.extend(review.errors.into_iter().map(|message| {
+            if message.starts_with(&prefix) {
+                message
+            } else {
+                format!("{prefix} {message}")
+            }
+        }));
         pending.extend(review.inputs);
     }
     walk
 }
 
 #[test]
-fn module_and_include_inputs_stay_in_the_tracked_source_set() {
+fn module_and_include_inputs_stay_in_the_tracked_source_set() -> Result<(), String> {
     let set = source_set();
     let walk = walk_exempt_sources(set);
     assert_eq!(
@@ -3107,7 +3198,11 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
     let mut errors = walk.errors;
     let definitions = review_workspace_macro_definitions(set);
     errors.extend(definitions.errors.iter().cloned());
-    assert!(errors.is_empty(), "unreviewed source inputs: {errors:?}");
+    if !errors.is_empty() {
+        errors.sort();
+        errors.dedup();
+        return Err(errors.join("\n"));
+    }
     validate_macro_review_table(&definitions, &set.macro_reviews);
     println!(
         "SOURCE-SET roots={} files={} modules={} includes={} wrong=0",
@@ -3116,6 +3211,7 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
         walk.paths,
         walk.includes
     );
+    Ok(())
 }
 
 fn validate_macro_review_table(review: &MacroDefinitions, table: &str) {
@@ -5235,6 +5331,191 @@ fn actual_macro_matchers_keep_source_tokens_opaque() {
     }
 }
 
+fn check_macro_output(definition: &str, expected: Option<&str>) {
+    let fixture = TestSources::new(&format!("macro-output-{:?}", std::thread::current().id()));
+    let root = fixture.0.canonicalize().expect("fixture root");
+    let file = root.join("lib.rs");
+    let source = format!("// café 🦀\n{definition}");
+    fs::write(&file, &source).expect("macro fixture");
+    let key = format!("lib.rs|bring|{}", source_hash(definition));
+    let set = SourceSet {
+        root,
+        files: vec!["lib.rs".into()],
+        canonical: [file.clone()].into(),
+        macro_reviews: format!("{key}|Synthetic exact review.\n"),
+    };
+    let global = review_workspace_macro_definitions(&set);
+    let scoped = inspect_source_inputs(&set, &file, &source);
+    assert_eq!(global.reviewed, [key].into(), "{source}");
+    assert_eq!(global.errors, scoped.errors, "{source}");
+    if let Some(construct) = expected {
+        assert!(
+            matches!(&global.errors[..], [error] if
+                error.contains(&format!("lib.rs:3: {construct} in macro definition bring"))
+                && error.contains("restructure: write the code inline in a reviewed file")),
+            "file-bringing macro accepted or unclear: {source} {:?}",
+            global.errors
+        );
+    } else {
+        validate_macro_review_table(&global, &set.macro_reviews);
+    }
+}
+
+#[test]
+fn macro_output_refuses_includes() {
+    for (definition, construct) in [
+        (
+            "macro_rules! bring { () => {\ninclude!(\"expr.inc\") } }",
+            "include!",
+        ),
+        (
+            "macro_rules! bring { () => {\ninclude!(\"items.inc\"); }; }",
+            "include!",
+        ),
+        (
+            "#[macro_export] macro_rules! bring { () => {\n::core::r#include /* gap */ ![\"shared.inc\"] } }",
+            "include!",
+        ),
+        (
+            "macro_rules! bring { ($file:literal) => {\ninclude!($file) } }",
+            "include!",
+        ),
+        (
+            "macro_rules! bring [ () => (1); ($f:expr) => [\nstd::include_str!{$f}] ];",
+            "include_str!",
+        ),
+        (
+            "macro_rules! bring ( () => {\nuse core::include_str as text; text!(\"x\") } );",
+            "include_str!",
+        ),
+        (
+            "macro_rules! bring { ($bang:tt) => {\ninclude $bang (\"file.inc\") } }",
+            "include!",
+        ),
+    ] {
+        check_macro_output(definition, Some(construct));
+    }
+}
+
+#[test]
+fn macro_output_refuses_module_files() {
+    for (output, construct) in [
+        ("pub mod child;", "mod child;"),
+        ("pub(crate) mod /* gap */ r#type;", "mod type;"),
+        ("pub mod $name;", "mod $name;"),
+        ("#[path = \"custom.rs\"] pub mod child;", "#[path = …]"),
+        ("#[r#path = $name] mod inline {}", "#[path = …]"),
+        (
+            "#[cfg_attr(false, path = \"dir\")] mod inline {}",
+            "#[path = …]",
+        ),
+        ("mod $($name)?;", "mod"),
+    ] {
+        let matcher = if output.contains("$(") {
+            "$($name:ident)?"
+        } else {
+            "$name:ident"
+        };
+        let definition = format!("macro_rules! bring {{ ({matcher}) => {{\n{output} }} }}");
+        check_macro_output(&definition, Some(construct));
+    }
+}
+
+#[test]
+fn macro_output_checks_nested_definitions_and_calls() {
+    for (output, construct) in [
+        (
+            "macro_rules! nested { () => { include!(\"x\") }; }",
+            "include!",
+        ),
+        (
+            "macro_rules! middle { () => { macro_rules! leaf { () => { mod child; } } } }",
+            "mod child;",
+        ),
+        ("other!({ include_str!(\"file\") })", "include_str!"),
+        ("other!(mod child {})", "mod child;"),
+        ("$(mod $name;)*", "mod $name;"),
+        (
+            "#[doc = core::include_str!(\"x\")] struct S;",
+            "include_str!",
+        ),
+    ] {
+        let definition = format!("macro_rules! bring {{ ($($name:ident)*) => {{\n{output} }} }}");
+        check_macro_output(&definition, Some(construct));
+    }
+    // A caller can supply the keyword even when the helper only supplies
+    // punctuation. Check the arguments before any substitution takes place.
+    for (call, construct) in [
+        ("forward!(core::include)", "include!"),
+        ("forward!(r#include_str, \"x\")", "include_str!"),
+        ("forward!(mod, child)", "mod"),
+    ] {
+        let source = format!("{IDENTITY_ALLOWANCE} fn save() {{ {call}; }}");
+        assert_cross_file_refused("fixture.rs", &source, construct);
+    }
+}
+
+#[test]
+fn macro_output_checks_each_helper_across_files() {
+    let fixture = TestSources::new("macro-chain");
+    let root = fixture.0.canonicalize().expect("fixture root");
+    let caller = "macro_rules! outer { () => { crate::middle!() } }";
+    let middle = "#[macro_export] macro_rules! middle { () => { $crate::leaf!() } }";
+    let leaf = "#[macro_export] macro_rules! leaf { () => { include!(\"x.inc\") } }";
+    let mut set = SourceSet {
+        root: root.clone(),
+        files: Vec::new(),
+        canonical: BTreeSet::new(),
+        macro_reviews: String::new(),
+    };
+    for (file, name, definition, suffix) in [
+        (
+            "lib.rs",
+            "outer",
+            caller,
+            "mod helpers; mod data; outer!();",
+        ),
+        ("helpers.rs", "middle", middle, ""),
+        ("data.rs", "leaf", leaf, ""),
+    ] {
+        let path = root.join(file);
+        fs::write(&path, format!("{definition}\n{suffix}")).expect("macro source");
+        set.files.push(file.into());
+        set.canonical.insert(path);
+        set.macro_reviews.push_str(&format!(
+            "{file}|{name}|{}|Synthetic helper.\n",
+            source_hash(definition)
+        ));
+    }
+    let review = review_workspace_macro_definitions(&set);
+    assert_eq!(review.reviewed.len(), 3);
+    assert!(matches!(&review.errors[..], [e] if
+        e.contains("data.rs:1: include! in macro definition leaf")));
+
+    fs::write(root.join("data.rs"), format!("#[cfg(test)] {leaf}")).expect("test helper");
+    let test_only = review_workspace_macro_definitions(&set);
+    assert!(test_only.errors.is_empty());
+    assert_eq!(test_only.definitions.len(), 2);
+}
+
+#[test]
+fn macro_output_keeps_matchers_inline_modules_and_data() {
+    for definition in [
+        r#"macro_rules! bring { (include!("x") mod child; #[path = "x"]) => { 1 } }"#,
+        r#"macro_rules! bring { () => { /* mod child; */ "include!(\"x\")" } }"#,
+        r#"macro_rules! bring { ($name:ident) => { pub mod $name { mod inner {} } } }"#,
+        r#"macro_rules! bring { ($path:literal) => { ::std::include_bytes!($path) } }"#,
+        r#"macro_rules! bring { () => { macro_rules! data { () => { include_bytes!("x") } } } }"#,
+        r#"macro_rules! bring { () => { $crate::ordinary!() }; () => { bring!() } }"#,
+    ] {
+        check_macro_output(definition, None);
+    }
+    check_macro_output(
+        "macro_rules! bring\n{ () => }",
+        Some("unsupported macro arm"),
+    );
+}
+
 #[test]
 fn every_repetition_form_requires_review_in_every_scope() {
     let fixture = TestSources::new("macro-repetition-forms");
@@ -5307,18 +5588,22 @@ fn every_repetition_form_requires_review_in_every_scope() {
                 .map(|key| format!("{key}|Synthetic scanner control.\n"))
                 .collect();
             let reviewed = review_workspace_macro_definitions(&set);
-            validate_macro_review_table(&reviewed, &set.macro_reviews);
-            assert!(
-                inspect_source_inputs(&set, &file, &source)
-                    .errors
-                    .is_empty(),
-                "reviewed {} {scope_name}",
-                case["label"]
-            );
-            println!(
-                "MACRO-FORM|{}|{scope_name}|requires-review|reviewed",
-                case["label"].as_str().expect("label")
-            );
+            let scoped = inspect_source_inputs(&set, &file, &source);
+            let label = case["label"].as_str().expect("label");
+            let result = match label {
+                "include-path-argument" | "import-keyword-optional" => {
+                    assert_eq!(reviewed.errors, scoped.errors);
+                    assert_eq!(reviewed.errors.len(), 1);
+                    assert!(reviewed.errors[0].contains("include! in macro definition candidate"));
+                    "file-refused"
+                }
+                _ => {
+                    validate_macro_review_table(&reviewed, &set.macro_reviews);
+                    assert!(scoped.errors.is_empty(), "reviewed {label} {scope_name}");
+                    "reviewed"
+                }
+            };
+            println!("MACRO-FORM|{label}|{scope_name}|requires-review|{result}");
             rows += 1;
         }
     }

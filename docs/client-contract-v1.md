@@ -4034,8 +4034,7 @@ forbid-protected tree cannot grant a working allowance because the compiler
 rejects that allowance with E0453.
 
 Every `macro_rules!` definition in workspace non-test source needs an exact
-review, regardless of what it emits or where it is defined. The scanner finds
-definitions; it does not classify their bodies. This includes matcher-only,
+review, regardless of what it emits or where it is defined. This includes matcher-only,
 expression and block macros, unused definitions, cfg-gated definitions, private,
 exported and re-exported definitions, and definitions in functions, blocks,
 constants and nested modules. Lint inheritance does not grant a macro review.
@@ -4078,6 +4077,19 @@ The guard checks the first file boundary, including inputs nested in macro
 arguments, without trying to decide whether the included text is code.
 A review row cannot authorize that boundary. Restructure inline, or move
 the allowance onto the items in the other file and review them there.
+
+The same restriction applies to the output of every non-test workspace
+macro definition, even when the macro is unused or defined in another crate.
+The guard checks each arm after the matcher. It refuses calls to `include`
+or `include_str`, out-of-line modules with fixed or variable names, and
+`path` attributes. It checks nested definitions and every helper in a chain
+of macro calls. A macro review cannot grant an exception. Write the code
+inline in a reviewed file. Byte data embedded with `include_bytes` is allowed.
+
+Macro arguments and repetitions can supply a name separately from its
+punctuation. The guard therefore also refuses bare include names and module
+keywords without a clear inline body in macro output and allowance scopes.
+Comments, strings and the outer arm's matcher supply no output.
 
 The five test-only allowances in the library roots of `haider-accounts`,
 `haider-core`, `haider-daemon`, `haider-provider` and `haider-store` may
