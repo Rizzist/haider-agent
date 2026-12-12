@@ -1195,6 +1195,10 @@ fn source_exceptions_require_clean_single_script_identifiers() {
 #[test]
 fn each_source_letter_run_must_pass_the_opaque_check() {
     for run in [
+        "qzxvbnmlkjhg",
+        "qzxvbnmlkjhgf",
+        "qzxvbnmlkjhgfd",
+        "qzxvbnmlkjhgfds",
         "qzxvbnmlkjhgfdsp",
         "qzxvbnmlkjhgfdspoiuy",
         "qzxvbnmlkjhgfdspoiuytrewazxcvbnm",

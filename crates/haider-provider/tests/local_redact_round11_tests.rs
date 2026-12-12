@@ -143,6 +143,10 @@ fn phone_and_id_fields_keep_explicit_boundaries() {
 #[test]
 fn opaque_runs_remain_masked_inside_apparent_source_words() {
     for opaque in [
+        "qzxvbnmlkjhg",
+        "qzxvbnmlkjhgf",
+        "qzxvbnmlkjhgfd",
+        "qzxvbnmlkjhgfds",
         "qzxvbnmlkjhgfdsp",
         "qzxvbnmlkjhgfdspoiuy",
         "qzxvbnmlkjhgfdspoiuytrewazxcvbnm",

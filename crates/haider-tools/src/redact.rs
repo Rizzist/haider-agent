@@ -1429,9 +1429,7 @@ fn code_identifier_shape(segment: &str) -> Option<Cow<'_, str>> {
 fn source_letter_runs_are_readable(segment: &str) -> bool {
     let mut run_start = 0;
     let mut previous = None;
-    let readable = |run: &str| {
-        run.len() < 16 || !looks_high_entropy(run) || is_dictionary_source_component(run)
-    };
+    let readable = |run: &str| !looks_high_entropy(run) || is_dictionary_source_component(run);
     for (offset, ch) in segment.char_indices() {
         if is_source_mark(ch) {
             continue;
