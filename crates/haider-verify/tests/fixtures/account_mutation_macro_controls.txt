@@ -1,6 +1,6 @@
 # Exact reviews used only by synthetic regression controls.
-crates/haider-daemon/src/accounts.rs|review_module|b099e30c176b23deedfce7618cebfcca2f037d1c1c00ec8852f37f1b747638fc|Regression-only forwarded-doc control emits a fixed inline module with one no-op function and no external source.
-crates/haider-daemon/src/accounts.rs|r27_doc|10b4f6648e1a672fa24ef3003faa7ad8b0dab63537c667131c5b0b434926c31c|Regression-only metadata forwarding emits one fixed no-op documentation function.
-crates/haider-daemon/src/accounts.rs|r27_cfg|2b9be0910297dcd2117187ce83836e4686c0ff4119b15706f0e068b7420429f4|Regression-only metadata forwarding emits one fixed no-op cfg function.
-crates/haider-daemon/src/accounts.rs|r27_unrelated|7f73c8652916f82050942a06d5dea5ad39c18276c4052c3c1dd60d13827d82c5|Regression-only metadata forwarding emits one fixed no-op function for an unrelated lint.
-crates/haider-daemon/src/accounts.rs|r27_derive|d4fb502d1b9f3be53e98f44c6d716bf65d1d6c10778818c27466e320b2748f69|Regression-only metadata forwarding emits one fixed unit struct for a derive control.
+crates/haider-daemon/src/accounts.rs|review_module|cdd328cc2ac3beff6d79399e249528011d1163de0f9efb0f6eeafb55a259583b|Regression-only forwarded-doc control emits a fixed inline module with one no-op function and no external source.
+crates/haider-daemon/src/accounts.rs|r27_doc|0ca9ee89c513006ddff4387aed37f3e89c9293d696cee76894679d3053084070|Regression-only metadata forwarding emits one fixed no-op documentation function.
+crates/haider-daemon/src/accounts.rs|r27_cfg|7f3e7102d9b3265fc88e4bf0d40185ff0f98751648ed19e8777f174653e58d7d|Regression-only metadata forwarding emits one fixed no-op cfg function.
+crates/haider-daemon/src/accounts.rs|r27_unrelated|e98ed5c3a18e84258d4cc2779e75c4f893f836a884a714a22b49f8c50be780af|Regression-only metadata forwarding emits one fixed no-op function for an unrelated lint.
+crates/haider-daemon/src/accounts.rs|r27_derive|33246667170f480ddd2732829e314922c349ddc0f3cca25abb8404b5df4533e0|Regression-only metadata forwarding emits one fixed unit struct for a derive control.

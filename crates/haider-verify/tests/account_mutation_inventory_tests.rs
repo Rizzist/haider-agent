@@ -241,26 +241,47 @@ fn conditional_attributes(meta: &Meta) -> Result<Option<ConditionalAttributes>, 
     }
 }
 
-fn suppresses_mutation(meta: &Meta) -> bool {
-    let Meta::List(list) = meta else { return false };
-    let Some(kind) = path_name(&list.path) else {
-        return false;
+struct Allowance {
+    lint: proc_macro2::Span,
+    has_reason: bool,
+}
+
+fn mutation_allowances(meta: &Meta, found: &mut Vec<Allowance>) -> syn::Result<()> {
+    let Some(kind) = path_name(meta.path()) else {
+        return Ok(());
     };
     if kind == "cfg_attr" {
-        // Every conditional allowance counts, regardless of its predicate.
-        return conditional_attributes(meta)
-            .ok()
-            .flatten()
-            .is_some_and(|args| args.attributes.iter().any(suppresses_mutation));
+        for nested in meta
+            .require_list()?
+            .parse_args::<ConditionalAttributes>()?
+            .attributes
+        {
+            mutation_allowances(&nested, found)?;
+        }
+    } else if matches!(kind.as_str(), "allow" | "expect" | "warn") {
+        let args = meta.require_list()?.parse_args_with(
+            syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
+        )?;
+        let has_reason = args.iter().any(|arg| {
+            matches!(arg, Meta::NameValue(value) if path_name(&value.path).as_deref() == Some("reason"))
+        });
+        for arg in args {
+            if let Meta::Path(path) = arg
+                && is_mutation_lint(&path, &kind)
+            {
+                found.push(Allowance {
+                    lint: path.span(),
+                    has_reason,
+                });
+            }
+        }
     }
-    if !matches!(kind.as_str(), "allow" | "expect" | "warn") {
-        return false;
-    }
-    list.parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
-        .is_ok_and(|args| {
-            args.iter()
-                .any(|arg| matches!(arg, Meta::Path(path) if is_mutation_lint(path, &kind)))
-        })
+    Ok(())
+}
+
+fn suppresses_mutation(meta: &Meta) -> bool {
+    let mut found = Vec::new();
+    mutation_allowances(meta, &mut found).is_ok() && !found.is_empty()
 }
 
 fn contains_suppression(tokens: TokenStream) -> bool {
@@ -318,304 +339,168 @@ fn item_attributes(item: &syn::Item) -> &[Attribute] {
     }
 }
 
-// Each frame owns only its direct attributes. Attributes on unsupported syntax
-// cannot borrow an enclosing declaration's review. Child ordinals distinguish
-// identical declarations, cfg alternatives, initializers and nested blocks.
-struct Declaration {
-    kind: &'static str,
-    path: String,
-    item_hash: String,
-    attributes: Vec<(usize, usize, usize, usize)>,
-    next_child: usize,
-}
-
-fn attribute_position(attr: &Attribute) -> (usize, usize, usize, usize) {
-    let span = attr.span();
-    (
-        span.start().line,
-        span.start().column,
-        span.end().line,
-        span.end().column,
-    )
-}
-
-fn token_hash(tokens: &impl ToTokens) -> String {
-    format!(
-        "{:x}",
-        Sha256::digest(tokens.to_token_stream().to_string().as_bytes())
-    )
+fn source_hash(source: &str) -> String {
+    format!("{:x}", Sha256::digest(source.as_bytes()))
 }
 
 struct Policy<'a> {
     file: &'a Path,
-    scope: Vec<Declaration>,
-    test: bool,
+    source: &'a str,
     allows: &'a mut BTreeSet<String>,
     errors: &'a mut Vec<String>,
     approved: Option<&'a BTreeSet<String>>,
 }
+
 impl Policy<'_> {
-    fn scoped(
-        &mut self,
-        kind: &'static str,
-        name: String,
-        attrs: &[Attribute],
-        item: &impl ToTokens,
-        visit: impl FnOnce(&mut Self),
-    ) {
-        let index = self.scope.last_mut().map_or(0, |parent| {
-            let index = parent.next_child;
-            parent.next_child += 1;
-            index
-        });
-        let prior = self.test;
-        self.test |= test_only(attrs);
-        self.scope.push(Declaration {
-            kind,
-            path: format!(
-                "{kind}:{}[{index}]",
-                name.replace('%', "%25")
-                    .replace('/', "%2f")
-                    .replace('[', "%5b")
-                    .replace(']', "%5d")
-            ),
-            item_hash: if !self.test && attrs.iter().any(|attr| suppresses_mutation(&attr.meta)) {
-                token_hash(item)
-            } else {
-                String::new()
-            },
-            attributes: attrs.iter().map(attribute_position).collect(),
-            next_child: 0,
-        });
-        visit(self);
-        self.scope.pop();
-        self.test = prior;
+    fn visit_file(&mut self, file: &syn::File) {
+        let mut tests = MacroTestCode::default();
+        tests.visit_file(file);
+        if !tests.errors.is_empty() {
+            self.errors.extend(
+                tests
+                    .errors
+                    .into_iter()
+                    .map(|error| format!("{}: {error}", self.file.display())),
+            );
+            return;
+        }
+        if test_only(&file.attrs) {
+            return;
+        }
+        let mut visitor = AllowanceVisitor {
+            policy: self,
+            item: None,
+            tests: &tests.spans,
+        };
+        for attr in &file.attrs {
+            visitor.visit_attribute(attr);
+        }
+        for item in &file.items {
+            visitor.item = Some(item);
+            visitor.visit_item(item);
+        }
     }
 }
-impl<'ast> Visit<'ast> for Policy<'_> {
-    fn visit_file(&mut self, file: &'ast syn::File) {
-        self.scoped("file", String::new(), &file.attrs, file, |v| {
-            visit::visit_file(v, file)
-        });
+
+struct AllowanceVisitor<'a, 'src> {
+    policy: &'a mut Policy<'src>,
+    item: Option<&'a syn::Item>,
+    tests: &'a [proc_macro2::Span],
+}
+
+impl AllowanceVisitor<'_, '_> {
+    fn test_only(&self, span: proc_macro2::Span) -> bool {
+        let start = span.byte_range().start;
+        self.tests
+            .iter()
+            .any(|test| test.byte_range().contains(&start))
     }
 
-    fn visit_item(&mut self, item: &'ast syn::Item) {
-        let (kind, name) = match item {
-            syn::Item::Fn(i) => ("fn", i.sig.ident.to_string()),
-            syn::Item::Mod(i) => ("mod", i.ident.to_string()),
-            syn::Item::Trait(i) => ("trait", i.ident.to_string()),
-            syn::Item::Impl(i) => {
-                // Include the complete impl header: target, trait, generics,
-                // bounds, qualifiers and cfg attributes all participate.
-                let mut header = i.clone();
-                header.items.clear();
-                ("impl", header.to_token_stream().to_string())
+    fn item_label(&self) -> String {
+        match self.item {
+            None => "crate".into(),
+            Some(syn::Item::Fn(item)) => format!("fn {}", item.sig.ident),
+            Some(syn::Item::Mod(item)) => format!("mod {}", item.ident),
+            Some(syn::Item::Impl(item)) => {
+                format!("impl at line {}", item.impl_token.span.start().line)
             }
-            syn::Item::Const(i) => ("const", i.ident.to_string()),
-            syn::Item::Static(i) => ("static", i.ident.to_string()),
-            syn::Item::Enum(i) => ("enum", i.ident.to_string()),
-            syn::Item::Struct(i) => ("struct", i.ident.to_string()),
-            syn::Item::Union(i) => ("union", i.ident.to_string()),
-            syn::Item::Type(i) => ("type", i.ident.to_string()),
-            syn::Item::Use(_) => ("use", String::new()),
-            syn::Item::Macro(_) => ("macro", String::new()),
-            syn::Item::TraitAlias(i) => ("trait-alias", i.ident.to_string()),
-            syn::Item::ExternCrate(i) => ("extern-crate", i.ident.to_string()),
-            syn::Item::ForeignMod(_) => ("foreign-mod", String::new()),
-            _ => ("item", String::new()),
-        };
-        self.scoped(kind, name, item_attributes(item), item, |v| {
-            visit::visit_item(v, item)
-        });
-    }
-
-    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
-        let (kind, name, attrs) = match item {
-            syn::ImplItem::Fn(i) => ("method", i.sig.ident.to_string(), i.attrs.as_slice()),
-            syn::ImplItem::Const(i) => ("const", i.ident.to_string(), i.attrs.as_slice()),
-            syn::ImplItem::Type(i) => ("type", i.ident.to_string(), i.attrs.as_slice()),
-            syn::ImplItem::Macro(i) => ("item", String::new(), i.attrs.as_slice()),
-            _ => ("item", String::new(), &[][..]),
-        };
-        self.scoped(kind, name, attrs, item, |v| visit::visit_impl_item(v, item));
-    }
-
-    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
-        let (kind, name, attrs) = match item {
-            syn::TraitItem::Fn(i) => ("method", i.sig.ident.to_string(), i.attrs.as_slice()),
-            syn::TraitItem::Const(i) => ("const", i.ident.to_string(), i.attrs.as_slice()),
-            syn::TraitItem::Type(i) => ("type", i.ident.to_string(), i.attrs.as_slice()),
-            syn::TraitItem::Macro(i) => ("item", String::new(), i.attrs.as_slice()),
-            _ => ("item", String::new(), &[][..]),
-        };
-        self.scoped(kind, name, attrs, item, |v| {
-            visit::visit_trait_item(v, item)
-        });
-    }
-
-    fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
-        let (kind, name, attrs) = match item {
-            syn::ForeignItem::Fn(i) => ("fn", i.sig.ident.to_string(), i.attrs.as_slice()),
-            syn::ForeignItem::Static(i) => ("static", i.ident.to_string(), i.attrs.as_slice()),
-            syn::ForeignItem::Type(i) => ("type", i.ident.to_string(), i.attrs.as_slice()),
-            syn::ForeignItem::Macro(i) => ("item", String::new(), i.attrs.as_slice()),
-            _ => ("item", String::new(), &[][..]),
-        };
-        self.scoped(kind, name, attrs, item, |v| {
-            visit::visit_foreign_item(v, item)
-        });
-    }
-
-    fn visit_expr(&mut self, expr: &'ast syn::Expr) {
-        let (kind, attrs) = match expr {
-            syn::Expr::Closure(i) => ("closure", i.attrs.as_slice()),
-            syn::Expr::Const(i) => ("initializer", i.attrs.as_slice()),
-            syn::Expr::Block(i) => ("block", i.attrs.as_slice()),
-            syn::Expr::Array(_) => ("expression-array", &[][..]),
-            syn::Expr::Assign(_) => ("expression-assign", &[][..]),
-            syn::Expr::Async(_) => ("expression-async", &[][..]),
-            syn::Expr::Await(_) => ("expression-await", &[][..]),
-            syn::Expr::Binary(_) => ("expression-binary", &[][..]),
-            syn::Expr::Break(_) => ("expression-break", &[][..]),
-            syn::Expr::Call(_) => ("expression-call", &[][..]),
-            syn::Expr::Cast(_) => ("expression-cast", &[][..]),
-            syn::Expr::Continue(_) => ("expression-continue", &[][..]),
-            syn::Expr::Field(_) => ("expression-field", &[][..]),
-            syn::Expr::ForLoop(_) => ("expression-forloop", &[][..]),
-            syn::Expr::Group(_) => ("expression-group", &[][..]),
-            syn::Expr::If(_) => ("expression-if", &[][..]),
-            syn::Expr::Index(_) => ("expression-index", &[][..]),
-            syn::Expr::Infer(_) => ("expression-infer", &[][..]),
-            syn::Expr::Let(_) => ("expression-let", &[][..]),
-            syn::Expr::Lit(_) => ("expression-lit", &[][..]),
-            syn::Expr::Loop(_) => ("expression-loop", &[][..]),
-            syn::Expr::Macro(_) => ("expression-macro", &[][..]),
-            syn::Expr::Match(_) => ("expression-match", &[][..]),
-            syn::Expr::MethodCall(_) => ("expression-methodcall", &[][..]),
-            syn::Expr::Paren(_) => ("expression-paren", &[][..]),
-            syn::Expr::Path(_) => ("expression-path", &[][..]),
-            syn::Expr::Range(_) => ("expression-range", &[][..]),
-            syn::Expr::RawAddr(_) => ("expression-rawaddr", &[][..]),
-            syn::Expr::Reference(_) => ("expression-reference", &[][..]),
-            syn::Expr::Repeat(_) => ("expression-repeat", &[][..]),
-            syn::Expr::Return(_) => ("expression-return", &[][..]),
-            syn::Expr::Struct(_) => ("expression-struct", &[][..]),
-            syn::Expr::Try(_) => ("expression-try", &[][..]),
-            syn::Expr::TryBlock(_) => ("expression-tryblock", &[][..]),
-            syn::Expr::Tuple(_) => ("expression-tuple", &[][..]),
-            syn::Expr::Unary(_) => ("expression-unary", &[][..]),
-            syn::Expr::Unsafe(_) => ("expression-unsafe", &[][..]),
-            syn::Expr::While(_) => ("expression-while", &[][..]),
-            syn::Expr::Yield(_) => ("expression-yield", &[][..]),
-            _ => ("expression", &[][..]),
-        };
-        if self
-            .scope
-            .last()
-            .is_some_and(|parent| matches!(parent.kind, "const" | "static" | "variant"))
-        {
-            self.scoped("initializer", String::new(), &[], expr, |v| {
-                v.scoped(kind, String::new(), attrs, expr, |v| {
-                    visit::visit_expr(v, expr)
-                });
-            });
-        } else {
-            self.scoped(kind, String::new(), attrs, expr, |v| {
-                visit::visit_expr(v, expr)
-            });
+            Some(syn::Item::Trait(item)) => format!("trait {}", item.ident),
+            Some(syn::Item::Struct(item)) => format!("struct {}", item.ident),
+            Some(syn::Item::Enum(item)) => format!("enum {}", item.ident),
+            Some(syn::Item::Const(item)) => format!("const {}", item.ident),
+            Some(syn::Item::Static(item)) => format!("static {}", item.ident),
+            Some(item) => format!("item at line {}", item.span().start().line),
         }
     }
 
-    fn visit_block(&mut self, block: &'ast syn::Block) {
-        self.scoped("block", String::new(), &[], block, |v| {
-            visit::visit_block(v, block)
-        });
+    fn review(&mut self, attr: &Attribute, allowances: Vec<Allowance>) -> Result<(), &'static str> {
+        let file = self
+            .policy
+            .file
+            .to_str()
+            .ok_or("rename the file using UTF-8")?;
+        if file.contains(['|', '\r', '\n']) || self.policy.file.components().any(|component| {
+            matches!(component, std::path::Component::Normal(name) if name.to_string_lossy().contains('\\'))
+        }) {
+            return Err("allowance review key separator in path; rename the file using native path separators");
+        }
+        let file = file.replace('\\', "/");
+        let source = self.policy.source;
+        let owner = self
+            .item
+            .map_or(0..source.len(), |item| item.span().byte_range());
+        let attribute = attr.span().byte_range();
+        let invalid = "invalid allowance source span; restructure the item and add a review row";
+        if attribute.is_empty() || attribute.start < owner.start || attribute.end > owner.end {
+            return Err(invalid);
+        }
+        let item_hash = source_hash(source.get(owner.clone()).ok_or(invalid)?);
+        let attr_hash = source_hash(source.get(attribute.clone()).ok_or(invalid)?);
+        let attr_offset = attribute.start - owner.start;
+        for allowance in allowances {
+            let lint = allowance.lint.byte_range();
+            if lint.is_empty() || lint.start < attribute.start || lint.end > attribute.end {
+                return Err(invalid);
+            }
+            let offset = lint.start - owner.start;
+            let key = format!("{file}|{item_hash}|{attr_offset}|{attr_hash}|{offset}");
+            let line = allowance.lint.start().line;
+            if !allowance.has_reason {
+                self.policy.errors.push(format!(
+                    "{file}:{line}: allowance: add a reason and a review row for {key}"
+                ));
+            }
+            if self
+                .policy
+                .approved
+                .is_some_and(|approved| !approved.contains(&key))
+            {
+                self.policy.errors.push(format!(
+                    "re-review required: {file}:{line} {}: allowance {}: add a review row for {key}",
+                    self.item_label(), attr.path().to_token_stream()
+                ));
+            }
+            if !self.policy.allows.insert(key.clone()) {
+                self.policy.errors.push(format!(
+                    "{file}:{line}: ambiguous allowance review: one review row matches multiple allowances: {key}; make the enclosing items distinct"
+                ));
+            }
+        }
+        Ok(())
     }
+}
 
-    fn visit_variant(&mut self, variant: &'ast syn::Variant) {
-        self.scoped(
-            "variant",
-            variant.ident.to_string(),
-            &variant.attrs,
-            variant,
-            |v| visit::visit_variant(v, variant),
-        );
-    }
-
+impl<'ast> Visit<'ast> for AllowanceVisitor<'_, '_> {
     fn visit_macro(&mut self, item: &'ast syn::Macro) {
-        if !self.test && contains_suppression(item.tokens.clone()) {
-            self.errors.push(format!(
+        if !self.test_only(item.path.span()) && contains_suppression(item.tokens.clone()) {
+            self.policy.errors.push(format!(
                 "{}:{}: allowance in macro {}: add a review row after restructuring as an item attribute",
-                self.file.display(), item.span().start().line, item.path.to_token_stream()
+                self.policy.file.display(), item.span().start().line, item.path.to_token_stream()
             ));
         }
         visit::visit_macro(self, item);
     }
 
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
-        if let Err(error) = conditional_attributes(&attr.meta) {
-            self.errors
-                .push(format!("{}: {error}", self.file.display()));
+        if self.test_only(attr.pound_token.span) {
+            return;
         }
-        if !self.test && suppresses_mutation(&attr.meta) {
-            let file = self.file.to_string_lossy().replace('\\', "/");
-            let path = self
-                .scope
-                .iter()
-                .map(|frame| frame.path.as_str())
-                .collect::<Vec<_>>()
-                .join("/");
-            let ambiguous_path = self.file.components().any(|component| {
-                matches!(component, std::path::Component::Normal(name) if name.to_string_lossy().contains('\\'))
-            });
-            if file.contains('|') || path.contains('|') || ambiguous_path {
-                self.errors.push(format!(
-                    "{}:{}: allowance review key separator in path or scope; rename the file using native path separators or restructure the allowance into a named scope without `|`",
-                    self.file.display(), attr.span().start().line
-                ));
-                return;
-            }
-            let Some(owner) = self
-                .scope
-                .last()
-                .filter(|owner| owner.attributes.contains(&attribute_position(attr)))
-            else {
-                self.errors.push(format!(
-                    "{}:{}: allowance {} at unsupported declaration position; restructure into a named declaration and add a review row",
-                    self.file.display(), attr.span().start().line, attr.path().to_token_stream()
-                ));
-                return;
-            };
-            let key = format!(
-                "{file}|{}|{path}|{}|{}",
-                owner.kind,
-                token_hash(attr),
-                owner.item_hash
-            );
-            if !attr.meta.to_token_stream().to_string().contains("reason") {
-                self.errors.push(format!(
-                    "{}:{}: allowance: add a reason and a review row for {key}",
-                    self.file.display(),
-                    attr.span().start().line
-                ));
-            }
-            if self
-                .approved
-                .is_some_and(|approved| !approved.contains(&key))
-            {
-                self.errors.push(format!(
-                    "{}:{}: allowance {}: add a review row for {key}",
-                    self.file.display(),
-                    attr.span().start().line,
-                    attr.path().to_token_stream()
-                ));
-            }
-            if !self.allows.insert(key.clone()) {
-                self.errors.push(format!(
-                    "{}:{}: ambiguous allowance review: one review row matches multiple allowances: {key}; add a distinct declaration identity",
-                    self.file.display(), attr.span().start().line
-                ));
-            }
+        let mut allowances = Vec::new();
+        if let Err(error) = mutation_allowances(&attr.meta, &mut allowances) {
+            self.policy.errors.push(format!(
+                "{}:{}: invalid allowance {}: {error}; restructure and add a review row",
+                self.policy.file.display(),
+                attr.span().start().line,
+                attr.path().to_token_stream()
+            ));
+        } else if !allowances.is_empty()
+            && let Err(error) = self.review(attr, allowances)
+        {
+            self.policy.errors.push(format!(
+                "{}:{}: {error}",
+                self.policy.file.display(),
+                attr.span().start().line
+            ));
         }
         visit::visit_attribute(self, attr);
     }
@@ -623,22 +508,21 @@ impl<'ast> Visit<'ast> for Policy<'_> {
 
 fn allowance_review_rows(text: &str) -> Result<BTreeSet<String>, String> {
     let mut rows = BTreeSet::new();
+    let digest = |hash: &str| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
     for (index, row) in text.lines().enumerate() {
         let fields = row.split('|').collect::<Vec<_>>();
-        if fields.len() != 5
-            || fields.iter().any(|field| field.is_empty())
-            || fields[3..]
-                .iter()
-                .any(|hash| hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        if !matches!(fields.as_slice(), [file, item, attr_offset, attr, lint_offset]
+            if !file.is_empty() && digest(item) && digest(attr) &&
+            matches!((attr_offset.parse::<usize>(), lint_offset.parse::<usize>()), (Ok(start), Ok(lint)) if start < lint))
         {
             return Err(format!(
-                "allowance review row {}: invalid declaration identity; regenerate the review row",
+                "allowance review row {}: invalid source hash or byte offset; regenerate the review row",
                 index + 1
             ));
         }
         if !rows.insert(row.to_owned()) {
             return Err(format!(
-                "allowance review row {}: duplicate declaration identity; keep exactly one review row per allowance",
+                "allowance review row {}: duplicate review row; keep exactly one review row per allowance",
                 index + 1
             ));
         }
@@ -655,7 +539,7 @@ fn validate_allowance_reviews(
     }
     if let Some(row) = approved.difference(actual).next() {
         return Err(format!(
-            "stale allowance review row: {row}; remove or renew its declaration identity"
+            "stale allowance review row: {row}; remove it or re-review the enclosing item"
         ));
     }
     Ok(())
@@ -765,9 +649,8 @@ fn reviewed_data_inputs() -> BTreeSet<&'static str> {
 }
 
 #[test]
-fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
-    let approved = allowance_review_rows(include_str!("fixtures/account_mutation_allows.txt"))
-        .unwrap_or_else(|error| panic!("{error}"));
+fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() -> Result<(), String> {
+    let approved = allowance_review_rows(include_str!("fixtures/account_mutation_allows.txt"))?;
     let files = &source_set().files;
     let data_inputs = reviewed_data_inputs();
     let mut actual = BTreeSet::new();
@@ -777,7 +660,12 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         {
             continue;
         }
-        let bytes = fs::read(root().join(path)).expect("workspace source");
+        let bytes = fs::read(root().join(path)).map_err(|error| {
+            format!(
+                "{}: cannot read source for allowance review: {error}",
+                path.display()
+            )
+        })?;
         let loaded = match load_source(&bytes) {
             Ok(source) => source,
             Err(error) if path.extension().is_some_and(|ext| ext == "rs") => {
@@ -854,19 +742,17 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         // module reachability do not prevent production include/path imports.
         Policy {
             file: path,
-            scope: Vec::new(),
-            test: false,
+            source: &source,
             allows: &mut actual,
             errors: &mut unreviewed,
             approved: Some(&approved),
         }
         .visit_file(&ast);
     }
-    assert!(
-        unreviewed.is_empty(),
-        "unreviewed lint policy text: {unreviewed:?}"
-    );
-    assert_eq!(validate_allowance_reviews(&actual, &approved), Ok(()));
+    if !unreviewed.is_empty() {
+        return Err(unreviewed.join("\n"));
+    }
+    validate_allowance_reviews(&actual, &approved)
 }
 
 #[test]
@@ -885,8 +771,7 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
                 let mut allows = BTreeSet::new();
                 Policy {
                     file: Path::new("fixture.rs"),
-                    scope: Vec::new(),
-                    test: false,
+                    source: &source,
                     allows: &mut allows,
                     errors: &mut Vec::new(),
                     approved: None,
@@ -902,9 +787,8 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         }
     }
     println!("SUPPRESSION-PATH-CONTROLS rows={positive_rows} wrong=0");
-    let ast =
-        syn::parse_file("#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}")
-            .expect("Windows path fixture");
+    let source = "#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}";
+    let ast = syn::parse_file(source).expect("Windows path fixture");
     let mut allows = BTreeSet::new();
     let native_path = if cfg!(windows) {
         Path::new(r"vendor\crossterm\src\lib.rs")
@@ -913,8 +797,7 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
     };
     Policy {
         file: native_path,
-        scope: Vec::new(),
-        test: false,
+        source,
         allows: &mut allows,
         errors: &mut Vec::new(),
         approved: None,
@@ -925,13 +808,12 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         allows
             .first()
             .expect("review row")
-            .starts_with("vendor/crossterm/src/lib.rs|fn|file:[0]/fn:f[0]|"),
+            .starts_with("vendor/crossterm/src/lib.rs|"),
         "approval keys must be identical on Windows and Unix"
     );
 
-    let ast =
-        syn::parse_file("#![allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}")
-            .expect("production helper in a test directory");
+    let source = "#![allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}";
+    let ast = syn::parse_file(source).expect("production helper in a test directory");
     for path in [
         "crates/demo/tests/helper.rs",
         "crates/demo/src/tests/helper.rs",
@@ -939,8 +821,7 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         let mut allows = BTreeSet::new();
         Policy {
             file: Path::new(path),
-            scope: Vec::new(),
-            test: false,
+            source,
             allows: &mut allows,
             errors: &mut Vec::new(),
             approved: None,
@@ -974,8 +855,7 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         let mut allows = BTreeSet::new();
         Policy {
             file: Path::new("fixture.rs"),
-            scope: Vec::new(),
-            test: false,
+            source,
             allows: &mut allows,
             errors: &mut Vec::new(),
             approved: None,
@@ -1009,8 +889,7 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         let mut allows = BTreeSet::new();
         Policy {
             file: Path::new("fixture.rs"),
-            scope: Vec::new(),
-            test: false,
+            source,
             allows: &mut allows,
             errors: &mut Vec::new(),
             approved: None,
@@ -1033,8 +912,7 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         let mut errors = Vec::new();
         Policy {
             file: Path::new("fixture.rs"),
-            scope: Vec::new(),
-            test: false,
+            source,
             allows: &mut BTreeSet::new(),
             errors: &mut errors,
             approved: None,
@@ -1795,8 +1673,7 @@ fn include_import_aliases(
     aliases
 }
 
-fn reviewed_macro(set: &SourceSet, file: &Path, name: &str, definition: &TokenStream) -> bool {
-    let hash = format!("{:x}", Sha256::digest(definition.to_string().as_bytes()));
+fn reviewed_macro(set: &SourceSet, file: &Path, name: &str, hash: &str) -> bool {
     set.macro_reviews
         .lines()
         .filter(|line| !line.starts_with('#') && !line.is_empty())
@@ -1819,14 +1696,21 @@ struct MacroDefinitions {
     definitions: BTreeMap<(PathBuf, usize, usize), String>,
 }
 
+#[derive(Clone, Copy)]
+struct MacroSource<'a> {
+    file: &'a Path,
+    text: &'a str,
+}
+
 fn review_macro_definition(
     set: &SourceSet,
-    file: &Path,
+    source: MacroSource<'_>,
     tokens: &[TokenTree],
     index: usize,
     name: &str,
 ) -> MacroDefinitions {
     let mut review = MacroDefinitions::default();
+    let file = source.file;
     let mut start = index;
     while start >= 2
         && matches!(&tokens[start - 1], TokenTree::Group(g)
@@ -1835,8 +1719,22 @@ fn review_macro_definition(
     {
         start -= 2;
     }
-    let definition: TokenStream = tokens[start..index + 4].iter().cloned().collect();
-    let hash = format!("{:x}", Sha256::digest(definition.to_string().as_bytes()));
+    let mut end = index + 3;
+    if matches!(&tokens[end], TokenTree::Group(group) if group.delimiter() != proc_macro2::Delimiter::Brace)
+        && punct(tokens.get(end + 1), ';')
+    {
+        end += 1;
+    }
+    let range = tokens[start].span().byte_range().start..tokens[end].span().byte_range().end;
+    let Some(definition) = source.text.get(range).filter(|text| !text.is_empty()) else {
+        review.errors.push(format!(
+            "{}:{}: invalid source span for macro {name}; restructure and add an exact review row",
+            file.display(),
+            tokens[index].span().start().line
+        ));
+        return review;
+    };
+    let hash = source_hash(definition);
     let relative = file.strip_prefix(&set.root).unwrap_or(file);
     let key = format!(
         "{}|{name}|{hash}",
@@ -1848,7 +1746,7 @@ fn review_macro_definition(
         (file.to_path_buf(), position.start, position.end),
         key.clone(),
     );
-    if !set.canonical.contains(file) || !reviewed_macro(set, relative, name, &definition) {
+    if !set.canonical.contains(file) || !reviewed_macro(set, relative, name, &hash) {
         review.errors.push(format!(
             "{}:{}: macro {name} requires review ({hash}); add an exact review row or restructure as #[cfg(test)]",
             file.display(),
@@ -1864,7 +1762,7 @@ impl MacroDefinitions {
     fn tokens(
         &mut self,
         set: &SourceSet,
-        file: &Path,
+        source: MacroSource<'_>,
         stream: TokenStream,
         inputs: &mut Vec<PathBuf>,
         input_directory: &Path,
@@ -1873,16 +1771,16 @@ impl MacroDefinitions {
         if !include_import_aliases(stream.clone(), false, definitions).is_empty() {
             self.errors.push(format!(
                 "{}: macro definition input include alias requires review",
-                file.display()
+                source.file.display()
             ));
         }
-        self.tokens_inner(set, file, stream, inputs, input_directory, definitions);
+        self.tokens_inner(set, source, stream, inputs, input_directory, definitions);
     }
 
     fn tokens_inner(
         &mut self,
         set: &SourceSet,
-        file: &Path,
+        source: MacroSource<'_>,
         stream: TokenStream,
         inputs: &mut Vec<PathBuf>,
         input_directory: &Path,
@@ -1896,7 +1794,7 @@ impl MacroDefinitions {
                 && let (Some(name), Some(TokenTree::Group(_))) =
                     (tokens.get(i + 2).and_then(token_name), tokens.get(i + 3))
             {
-                let review = review_macro_definition(set, file, &tokens, i, &name);
+                let review = review_macro_definition(set, source, &tokens, i, &name);
                 self.errors.extend(review.errors);
                 self.reviewed.extend(review.reviewed);
                 self.definitions.extend(review.definitions);
@@ -1917,14 +1815,14 @@ impl MacroDefinitions {
                 } else {
                     self.errors.push(format!(
                         "{}: macro definition input requires a literal code include",
-                        file.display()
+                        source.file.display()
                     ));
                 }
             }
             if let TokenTree::Group(group) = &tokens[i] {
                 self.tokens_inner(
                     set,
-                    file,
+                    source,
                     group.stream(),
                     inputs,
                     input_directory,
@@ -2389,7 +2287,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
         if !seen.insert((file.clone(), file_directory.clone(), directory.clone())) {
             continue;
         }
-        let source = match read_source(&file) {
+        let loaded = match read_source(&file) {
             Ok(source) => source,
             Err(error) => {
                 review.errors.push(format!(
@@ -2399,7 +2297,7 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
                 continue;
             }
         };
-        let source = match without_test_code_loaded(&source) {
+        let source = match without_test_code_loaded(&loaded) {
             Ok(source) => source,
             Err(error) => {
                 review
@@ -2421,19 +2319,15 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
         } else if let Some(expression) = &expression {
             definitions.visit_expr(expression);
         }
-        let tokens = match &ast {
-            // syn handles crate shebangs and BOMs; neither hides definitions.
-            Ok(ast) => ast.to_token_stream(),
-            Err(_) => match source.parse::<TokenStream>() {
-                Ok(tokens) => tokens,
-                Err(error) => {
-                    review.errors.push(format!(
-                        "{}: guard fails closed: source tokenization failed: {error}",
-                        file.display()
-                    ));
-                    continue;
-                }
-            },
+        let tokens = match source.parse::<TokenStream>() {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                review.errors.push(format!(
+                    "{}: guard fails closed: source tokenization failed: {error}",
+                    file.display()
+                ));
+                continue;
+            }
         };
         if ast.is_err() && expression.is_none() {
             review.errors.push(format!(
@@ -2446,7 +2340,10 @@ fn review_workspace_macro_definitions(set: &SourceSet) -> MacroDefinitions {
             let mut inputs = Vec::new();
             review.tokens(
                 set,
-                &file,
+                MacroSource {
+                    file: &file,
+                    text: &loaded.text,
+                },
                 tokens,
                 &mut inputs,
                 &file_directory,
@@ -2576,7 +2473,7 @@ impl SourceInputs<'_> {
                 .push("input is not a literal tracked source path".into()),
         }
     }
-    fn includes(&mut self, stream: TokenStream) {
+    fn includes(&mut self, source: &str, stream: TokenStream) {
         for alias in include_import_aliases(stream.clone(), false, &self.definitions) {
             let position = alias.byte_range().start;
             if !self
@@ -2588,10 +2485,15 @@ impl SourceInputs<'_> {
             }
         }
         let definitions = self.definitions.clone();
-        self.includes_tokens(stream, &definitions);
+        self.includes_tokens(source, stream, &definitions);
     }
 
-    fn includes_tokens(&mut self, stream: TokenStream, definitions: &BTreeSet<usize>) {
+    fn includes_tokens(
+        &mut self,
+        source: &str,
+        stream: TokenStream,
+        definitions: &BTreeSet<usize>,
+    ) {
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
         while i < tokens.len() {
@@ -2616,7 +2518,16 @@ impl SourceInputs<'_> {
                         .iter()
                         .any(|span| span.byte_range().contains(&position));
                 if !test_only {
-                    let review = review_macro_definition(self.set, self.file, &tokens, i, &name);
+                    let review = review_macro_definition(
+                        self.set,
+                        MacroSource {
+                            file: self.file,
+                            text: source,
+                        },
+                        &tokens,
+                        i,
+                        &name,
+                    );
                     self.errors.extend(review.errors);
                     self.reviewed.extend(review.reviewed);
                 }
@@ -2688,7 +2599,7 @@ impl SourceInputs<'_> {
                 }
             }
             if let TokenTree::Group(group) = token {
-                self.includes_tokens(group.stream(), definitions);
+                self.includes_tokens(source, group.stream(), definitions);
             }
             i += 1;
         }
@@ -2968,7 +2879,7 @@ fn inspect_loaded_input<'a>(
                         .map(|error| format!("{}: {error}", file.display())),
                 );
                 review.test_code = tests.spans;
-                review.includes(tokens);
+                review.includes(source, tokens);
             }
             Err(error) => review
                 .errors
@@ -2988,7 +2899,7 @@ fn inspect_loaded_input<'a>(
                     .map(|error| format!("{}: {error}", file.display())),
             );
             review.test_code = tests.spans;
-            review.includes(tokens);
+            review.includes(source, tokens);
         }
         Err(error) => review
             .errors
@@ -5304,17 +5215,36 @@ fn macro_review_table_rejects_hash_path_duplicates_and_stale_rows() {
     let unreviewed = review_workspace_macro_definitions(&set);
     assert_eq!(unreviewed.errors.len(), 1);
     let key = unreviewed.definitions.values().next().expect("definition");
+    assert_eq!(
+        key,
+        &format!(
+            "src/lib.rs|reviewed|{:x}",
+            Sha256::digest(source.as_bytes())
+        )
+    );
     let row = format!("{key}|Synthetic expression macro.\n");
     set.macro_reviews = row.clone();
     validate_macro_review_table(
         &review_workspace_macro_definitions(&set),
         &set.macro_reviews,
     );
-    fs::write(&file, source.replace("{ $value }", "{ $value + 1 }")).expect("changed hash");
-    assert!(
-        !review_workspace_macro_definitions(&set).errors.is_empty(),
-        "changed definition hash needs review"
-    );
+    for edited in [
+        source.replace("{ $value }", "{ $value + 1 }"),
+        source.replace("{ $value }", "{  $value }"),
+        source.replace("{ $value }", "{ /* note */ $value }"),
+        format!("#[macro_export]\n{source}"),
+    ] {
+        fs::write(&file, &edited).expect("changed hash");
+        assert!(
+            !review_workspace_macro_definitions(&set).errors.is_empty(),
+            "changed definition needs review: {edited}"
+        );
+        assert!(
+            !inspect_source_inputs(&set, &file, &edited)
+                .errors
+                .is_empty()
+        );
+    }
     fs::write(&file, "").expect("removed definition");
     assert!(
         std::panic::catch_unwind(|| validate_macro_review_table(
@@ -6522,8 +6452,7 @@ fn cfg_declaration_matrix_has_no_panics() {
                 let mut errors = Vec::new();
                 Policy {
                     file: Path::new("lib.rs"),
-                    scope: Vec::new(),
-                    test: false,
+                    source: &source,
                     allows: &mut allows,
                     errors: &mut errors,
                     approved: None,
@@ -6590,8 +6519,7 @@ fn cfg_allowances_count_as_production_and_report_errors() {
             let mut errors = Vec::new();
             Policy {
                 file: Path::new("allowance.rs"),
-                scope: Vec::new(),
-                test: false,
+                source: &source,
                 allows: &mut allows,
                 errors: &mut errors,
                 approved: None,
@@ -6600,9 +6528,7 @@ fn cfg_allowances_count_as_production_and_report_errors() {
             let exact_test = attribute.starts_with("#[cfg(test)]");
             assert!(errors.is_empty(), "{source}: {errors:?}");
             assert_eq!(
-                allows
-                    .iter()
-                    .any(|key| key.starts_with("allowance.rs|fn|file:[0]/fn:write[0]|")),
+                allows.iter().any(|key| key.starts_with("allowance.rs|")),
                 !exact_test,
                 "conditional allowance must count: {source}"
             );
@@ -6628,18 +6554,16 @@ fn cfg_allowances_count_as_production_and_report_errors() {
         let mut errors = Vec::new();
         Policy {
             file: Path::new("unreviewed.rs"),
-            scope: Vec::new(),
-            test: false,
+            source: &source,
             allows: &mut BTreeSet::new(),
             errors: &mut errors,
             approved: Some(&BTreeSet::new()),
         }
         .visit_file(&ast);
         assert!(
-            errors.iter().any(
-                |error| error.contains("unreviewed.rs:2: allowance cfg_attr")
-                    && error.contains("add a review row")
-            ),
+            errors.iter().any(|error| error
+                .contains("re-review required: unreviewed.rs:2 fn write: allowance cfg_attr")
+                && error.contains("add a review row")),
             "{errors:?}"
         );
     }
@@ -6663,8 +6587,7 @@ fn cfg_allowances_count_as_production_and_report_errors() {
         let mut errors = Vec::new();
         Policy {
             file: Path::new("invalid.rs"),
-            scope: Vec::new(),
-            test: false,
+            source: &source,
             allows: &mut BTreeSet::new(),
             errors: &mut errors,
             approved: None,
@@ -6682,8 +6605,7 @@ fn conditional_attributes_keep_review_rows_and_source_inputs() {
     let mut approved = BTreeSet::new();
     Policy {
         file: Path::new("reviewed.rs"),
-        scope: Vec::new(),
-        test: false,
+        source,
         allows: &mut approved,
         errors: &mut Vec::new(),
         approved: None,
@@ -6696,14 +6618,12 @@ fn conditional_attributes_keep_review_rows_and_source_inputs() {
         ("false", false),
         ("any(test, x)", false),
     ] {
-        let ast =
-            syn::parse_file(&source.replace("cfg_attr(test,", &format!("cfg_attr({predicate},")))
-                .expect("changed allowance");
+        let source = source.replace("cfg_attr(test,", &format!("cfg_attr({predicate},"));
+        let ast = syn::parse_file(&source).expect("changed allowance");
         let mut errors = Vec::new();
         Policy {
             file: Path::new("reviewed.rs"),
-            scope: Vec::new(),
-            test: false,
+            source: &source,
             allows: &mut BTreeSet::new(),
             errors: &mut errors,
             approved: Some(&approved),
@@ -6785,11 +6705,9 @@ fn allowance_review_keys_reject_separator_collisions() {
     let file = "crates/haider-accounts/src/lib.rs";
     let key = include_str!("fixtures/account_mutation_allows.txt")
         .lines()
-        .find(|row| row.starts_with(&format!("{file}|file|")))
+        .find(|row| row.starts_with(&format!("{file}|")))
         .expect("conditional root review");
-    let hash = key.rsplit('|').next().expect("attribute hash");
-    let hash = format!("h{hash}");
-    let source = format!("#[allow(warnings, reason = \"synthetic\")] fn {hash}() {{}}");
+    let source = IDENTITY_ALLOWANCE.to_owned() + " fn save() {}";
     let ast = syn::parse_file(&source).expect("colliding allowance fixture");
     let approved = BTreeSet::from([key.to_owned()]);
     let mut allows = BTreeSet::new();
@@ -6797,8 +6715,7 @@ fn allowance_review_keys_reject_separator_collisions() {
     let collision = format!("{file}|");
     Policy {
         file: Path::new(&collision),
-        scope: Vec::new(),
-        test: false,
+        source: &source,
         allows: &mut allows,
         errors: &mut errors,
         approved: Some(&approved),
@@ -6813,39 +6730,14 @@ fn allowance_review_keys_reject_separator_collisions() {
                     && error.contains("rename")),
         "review key separator must fail closed: {allows:?} {errors:?}"
     );
-    let mut scope_errors = Vec::new();
-    Policy {
-        file: Path::new(file),
-        scope: vec![Declaration {
-            kind: "block",
-            path: "scope|separator".into(),
-            item_hash: String::new(),
-            attributes: Vec::new(),
-            next_child: 0,
-        }],
-        test: false,
-        allows: &mut BTreeSet::new(),
-        errors: &mut scope_errors,
-        approved: None,
-    }
-    .visit_file(&ast);
-    assert!(
-        scope_errors
-            .iter()
-            .any(|error| error.contains("review key separator") && error.contains("named scope")),
-        "{scope_errors:?}"
-    );
     #[cfg(not(windows))]
     {
-        let ast = syn::parse_file("#[allow(warnings, reason = \"synthetic\")] fn f() {}")
-            .expect("literal backslash fixture");
         let approved = BTreeSet::from(["reviewed/file.rs|f".to_owned()]);
         let mut allows = BTreeSet::new();
         let mut errors = Vec::new();
         Policy {
             file: Path::new(r"reviewed\file.rs"),
-            scope: Vec::new(),
-            test: false,
+            source: &source,
             allows: &mut allows,
             errors: &mut errors,
             approved: Some(&approved),
@@ -6865,8 +6757,7 @@ fn allowance_review_keys_reject_separator_collisions() {
     let mut errors = Vec::new();
     Policy {
         file: Path::new(file),
-        scope: Vec::new(),
-        test: false,
+        source: &source.text,
         allows: &mut allows,
         errors: &mut errors,
         approved: Some(&approved),
@@ -6888,8 +6779,7 @@ fn allowance_fixture(
     let mut errors = Vec::new();
     Policy {
         file: Path::new("fixture.rs"),
-        scope: Vec::new(),
-        test: false,
+        source,
         allows: &mut allows,
         errors: &mut errors,
         approved,
@@ -6900,6 +6790,173 @@ fn allowance_fixture(
 
 const IDENTITY_ALLOWANCE: &str =
     "#[allow(clippy::disallowed_methods, reason = \"Synthetic declaration identity check.\")]";
+
+fn assert_review_revoked(before: &str, after: &str, label: &str) {
+    let (review, errors) = allowance_fixture(before, None);
+    assert!(
+        errors.is_empty() && review.len() == 1,
+        "{before}: {errors:?}"
+    );
+    let (changed, errors) = allowance_fixture(after, Some(&review));
+    assert_ne!(review, changed, "edit retained its review: {after}");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains(label) && error.contains("add a review row")),
+        "{errors:?}"
+    );
+    assert!(allowance_fixture(after, Some(&changed)).1.is_empty());
+    assert!(allowance_fixture(before, Some(&review)).1.is_empty());
+}
+
+#[test]
+fn allowance_review_binds_the_outermost_item() {
+    let callbacks = format!(
+        "mod selection {{ fn callbacks() -> Callbacks {{ Callbacks {{ active: Some({{\n{IDENTITY_ALLOWANCE} fn save() {{}} save }}), ..Callbacks::default() }} }} }}"
+    );
+    for changed in [
+        callbacks.replace("active:", "next_turn:"),
+        callbacks.replace("active:", "backup:"),
+        callbacks.replace("callbacks()", "defaults()"),
+        callbacks.replace("default()", "other()"),
+        callbacks.replace(
+            "mod selection {",
+            "mod selection { #[cfg(test)] fn check() {}",
+        ),
+    ] {
+        assert_review_revoked(
+            &callbacks,
+            &changed,
+            "re-review required: fixture.rs:2 mod selection",
+        );
+    }
+    assert_review_revoked(
+        &callbacks,
+        &callbacks.replace("selection", "fallback"),
+        "re-review required: fixture.rs:2 mod fallback",
+    );
+    let (review, _) = allowance_fixture(&callbacks, None);
+    let outside = format!("// تغییر 😀\nfn other() {{}} {callbacks} fn later() {{}}");
+    assert_eq!(allowance_fixture(&outside, Some(&review)), (review, vec![]));
+}
+
+#[test]
+fn allowance_review_uses_exact_source_bytes() {
+    let original = format!("{IDENTITY_ALLOWANCE} fn save() {{}}");
+    for edited in [
+        "fn save() where {}",
+        "fn save<>() {}",
+        "fn save() { let _ = 1; }",
+        "fn save() /* note */ {}",
+        "fn  save() {}",
+    ] {
+        assert_review_revoked(
+            &original,
+            &format!("{IDENTITY_ALLOWANCE} {edited}"),
+            "re-review required: fixture.rs:1 fn save",
+        );
+    }
+    let implementation = format!("struct Store; impl Store {{ {original} }}");
+    for header in ["impl<> Store", "impl Store where"] {
+        assert_review_revoked(
+            &implementation,
+            &implementation.replace("impl Store", header),
+            "re-review required: fixture.rs:1 impl",
+        );
+    }
+    let attr = IDENTITY_ALLOWANCE.replace("allow(", "allow( /* 漢 */ ");
+    let item = format!("/// 😀\nmod store {{ /* فارسی */ {attr} fn save() {{}} }}");
+    let source = format!("// prefix\n{item} // suffix");
+    let expected = format!(
+        "fixture.rs|{:x}|{}|{:x}|{}",
+        Sha256::digest(item.as_bytes()),
+        item.find(&attr).expect("attribute"),
+        Sha256::digest(attr.as_bytes()),
+        item.find("clippy").expect("lint")
+    );
+    let rows = BTreeSet::from([expected]);
+    assert_eq!(allowance_fixture(&source, Some(&rows)), (rows, vec![]));
+    let file = format!("{} fn save() {{}}", IDENTITY_ALLOWANCE.replace("#[", "#!["));
+    assert_review_revoked(
+        &file,
+        &format!("{file}\n"),
+        "re-review required: fixture.rs:1 crate",
+    );
+}
+
+#[test]
+fn allowance_review_counts_each_grouped_lint() {
+    let first = r#"allow(clippy::disallowed_methods, reason="Synthetic first")"#;
+    let second = r#"allow(clippy::style, reason="Synthetic second")"#;
+    for attrs in [
+        format!("#[cfg_attr(true, {first}, {first})]"),
+        format!("#[cfg_attr(true, {first}, {second})]"),
+        format!("#[cfg_attr(true, {first}, cfg_attr(true, {second}))]"),
+        format!("#[cfg_attr(false, {first}, {second})]"),
+        format!("#[cfg_attr(true, cfg_attr(true, {first}), cfg_attr(false, {second}))]"),
+        format!("#![cfg_attr(true, {first}, {second})]"),
+        format!("#[{first}] #[{first}]"),
+        r#"#[allow(clippy::style, clippy::style, reason="repeat")]"#.into(),
+        r#"#[cfg_attr(false, allow(clippy::all, warnings, reason="both"))]"#.into(),
+        r#"#[cfg_attr(true, inline, expect(clippy::style, reason="first"), warn(warnings, reason="second"))]"#.into(),
+    ] {
+        let source = format!("{attrs} pub fn save() {{}}");
+        let (rows, errors) = allowance_fixture(&source, None);
+        assert_eq!(rows.len(), 2, "two allowances require two review rows: {source}");
+        assert!(errors.is_empty(), "{errors:?}");
+        for row in &rows {
+            let single = BTreeSet::from([row.clone()]);
+            let (_, errors) = allowance_fixture(&source, Some(&single));
+            assert_eq!(errors.len(), 1);
+            assert!(errors[0].contains("re-review required"));
+        }
+        assert_eq!(allowance_fixture(&source, Some(&BTreeSet::new())).1.len(), 2);
+        assert!(allowance_fixture(&source, Some(&rows)).1.is_empty());
+    }
+    let missing = format!("#[cfg_attr(true, {first}, allow(warnings))] fn save() {{}}");
+    assert!(
+        allowance_fixture(&missing, None)
+            .1
+            .iter()
+            .any(|error| error.contains("add a reason"))
+    );
+    let plain = format!("#[cfg_attr(true, inline, {first})] fn save() {{}}");
+    assert_eq!(allowance_fixture(&plain, None).0.len(), 1);
+}
+
+#[test]
+fn allowance_review_fails_closed_on_invalid_spans_and_lint_syntax() {
+    let source = format!("{IDENTITY_ALLOWANCE} fn save() {{}}");
+    let mut errors = Vec::new();
+    let mut allows = BTreeSet::new();
+    Policy {
+        file: Path::new("invalid.rs"),
+        source: "",
+        allows: &mut allows,
+        errors: &mut errors,
+        approved: None,
+    }
+    .visit_file(&syn::parse_file(&source).expect("fixture"));
+    assert!(allows.is_empty());
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("invalid.rs:1: invalid allowance source span"))
+    );
+    for source in [
+        "#[allow(warnings, ,)] fn f() {}",
+        "#[cfg_attr(false, allow(warnings, ,))] fn f() {}",
+    ] {
+        let (_, errors) = allowance_fixture(source, None);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("fixture.rs:1: invalid allowance")
+                    && error.contains("restructure")),
+            "{errors:?}"
+        );
+    }
+}
 
 #[test]
 fn allowance_declaration_identity_matrix() {
@@ -6957,23 +7014,10 @@ fn allowance_declaration_identity_matrix() {
 
 #[test]
 fn allowance_identity_binds_kind_item_and_attribute_tokens() {
-    // Same name, same ordinal, even identical attribute tokens: kind is required.
     let function = format!("{IDENTITY_ALLOWANCE} fn same() {{}}");
     let module = format!("{IDENTITY_ALLOWANCE} mod same {{}}");
     let (fn_rows, _) = allowance_fixture(&function, None);
     let (mod_rows, _) = allowance_fixture(&module, None);
-    assert!(
-        fn_rows
-            .first()
-            .expect("fn row")
-            .contains("|fn|file:[0]/fn:same[0]|")
-    );
-    assert!(
-        mod_rows
-            .first()
-            .expect("mod row")
-            .contains("|mod|file:[0]/mod:same[0]|")
-    );
     assert_ne!(fn_rows, mod_rows);
     for changed in [
         function.replace("{}", "{ let _ = 1; }"),
@@ -6992,7 +7036,7 @@ fn allowance_identity_binds_kind_item_and_attribute_tokens() {
         allowance_fixture(&function, Some(&fn_rows)).1,
         Vec::<String>::new()
     );
-    assert_eq!(
+    assert_ne!(
         allowance_fixture(&function.replace("fn same", "fn   same"), Some(&fn_rows)).0,
         fn_rows
     );
@@ -7002,69 +7046,45 @@ fn allowance_identity_binds_kind_item_and_attribute_tokens() {
 fn allowance_identity_covers_initializers_blocks_and_sibling_contexts() {
     let function = format!("{IDENTITY_ALLOWANCE} fn save() {{}}");
     let (approved, _) = allowance_fixture(&function, None);
-    for (name, source, context) in [
-        (
-            "const",
-            format!("const X: () = {{ {function} }};"),
-            "const:X",
-        ),
-        (
-            "static",
-            format!("static X: () = {{ {function} }};"),
-            "static:X",
-        ),
+    for (name, source) in [
+        ("const", format!("const X: () = {{ {function} }};")),
+        ("static", format!("static X: () = {{ {function} }};")),
         (
             "associated-const",
             format!("struct S; impl S {{ const X: () = {{ {function} }}; }}"),
-            "const:X",
         ),
         (
             "trait-const",
             format!("trait S {{ const X: () = {{ {function} }}; }}"),
-            "const:X",
         ),
         (
             "enum-discriminant",
             format!("enum E {{ A = {{ {function} 0 }} }}"),
-            "variant:A",
         ),
         (
             "array-length",
             format!("type A = [u8; {{ {function} 0 }}];"),
-            "type:A",
         ),
         (
             "const-generic",
             format!("struct S<const N: usize>; type A = S<{{ {function} 0 }}>;"),
-            "type:A",
         ),
         (
             "inline-const",
             format!("fn outer() {{ const {{ {function} }}; }}"),
-            "initializer:",
         ),
         (
             "closure",
             format!("fn outer() {{ let _ = || {{ {function} }}; }}"),
-            "closure:",
         ),
         (
             "nested-block",
             format!("fn outer() {{ {{ {{ {function} }} }} }}"),
-            "block:",
         ),
     ] {
         let (rows, errors) = allowance_fixture(&source, Some(&approved));
         assert!(!errors.is_empty(), "{name} requires its own review row");
-        let row = rows.first().expect("nested allowance");
-        assert!(
-            row.contains(context),
-            "{name} missing lexical context: {row}"
-        );
-        assert!(
-            row.contains("/block:"),
-            "{name} missing block context: {row}"
-        );
+        assert_eq!(rows.len(), 1, "{name} nested allowance");
         assert!(
             allowance_fixture(&source, Some(&rows)).1.is_empty(),
             "{name} exact review control"
@@ -7077,7 +7097,7 @@ fn allowance_identity_covers_initializers_blocks_and_sibling_contexts() {
     assert_eq!(
         rows.len(),
         2,
-        "distinct block indices must have distinct declaration identities"
+        "identical helpers in different blocks have distinct byte offsets"
     );
     let one = BTreeSet::from([rows.first().expect("first block").clone()]);
     assert!(!allowance_fixture(&source, Some(&one)).1.is_empty());
@@ -7092,12 +7112,12 @@ fn allowance_review_rows_match_one_to_one() {
     assert!(
         allowance_review_rows(&format!("{row}\n{row}\n"))
             .expect_err("duplicate row")
-            .contains("duplicate declaration identity")
+            .contains("duplicate review row")
     );
     assert!(
         allowance_review_rows("fixture.rs|f")
             .expect_err("old key")
-            .contains("invalid declaration identity")
+            .contains("invalid source hash or byte offset")
     );
     assert!(
         validate_allowance_reviews(&BTreeSet::new(), &rows)
@@ -7114,8 +7134,7 @@ fn allowance_review_rows_match_one_to_one() {
     let mut errors = Vec::new();
     Policy {
         file: Path::new("fixture.rs"),
-        scope: Vec::new(),
-        test: false,
+        source: &source,
         allows: &mut actual,
         errors: &mut errors,
         approved: Some(&rows),
@@ -7127,12 +7146,12 @@ fn allowance_review_rows_match_one_to_one() {
             .any(|e| e.contains("one review row matches multiple allowances")),
         "a repeated allowance must fail even when set membership agrees: {errors:?}"
     );
-    let duplicate = format!("{IDENTITY_ALLOWANCE} {IDENTITY_ALLOWANCE} fn f() {{}}");
+    let duplicate = format!("{source} {source}");
     assert!(
-        allowance_fixture(&duplicate, None)
+        allowance_fixture(&duplicate, Some(&rows))
             .1
             .iter()
-            .any(|e| e.contains("one review row matches multiple allowances"))
+            .any(|error| error.contains("one review row matches multiple allowances"))
     );
 }
 
@@ -7180,11 +7199,6 @@ fn allowance_identity_covers_direct_contexts_and_impl_headers() {
         let (rows, errors) = allowance_fixture(&source, None);
         assert!(errors.is_empty(), "{kind}: {errors:?}");
         assert_eq!(rows.len(), 1);
-        assert!(
-            rows.first()
-                .expect("row")
-                .starts_with(&format!("fixture.rs|{kind}|"))
-        );
         assert!(allowance_fixture(&source, Some(&rows)).1.is_empty());
     }
     let source = format!(
@@ -7198,13 +7212,11 @@ fn allowance_identity_covers_direct_contexts_and_impl_headers() {
             .is_empty(),
         "changed impl bounds revoke a method's declaration identity"
     );
-    // Attributes on parameters cannot borrow the function's review.
-    let source = format!("fn f({IDENTITY_ALLOWANCE} value: u8) {{}}");
-    let (rows, errors) = allowance_fixture(&source, None);
-    assert!(rows.is_empty());
-    assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("unsupported declaration position") && e.contains("restructure"))
-    );
+    let parameter = format!("fn f({IDENTITY_ALLOWANCE} value: u8) {{}}");
+    let outer = format!("{IDENTITY_ALLOWANCE} fn f(value: u8) {{}}");
+    let (approved, _) = allowance_fixture(&outer, None);
+    let (rows, errors) = allowance_fixture(&parameter, Some(&approved));
+    assert!(!errors.is_empty());
+    assert_eq!(rows.len(), 1);
+    assert!(allowance_fixture(&parameter, Some(&rows)).1.is_empty());
 }

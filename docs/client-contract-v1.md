@@ -4060,20 +4060,28 @@ commas without evaluating them. Only a bare parsed `test` flag, without an
 outer comma, is test-only. Every other cfg predicate is treated as production,
 including cfg(false). Every cfg_attr predicate is also treated as production:
 its allowances count as active, including nested and inactive allowances.
-Every allowance review row binds to one declaration: source file, declaration
-kind, full typed lexical path (with child indices, impl headers, initializers,
-closures and blocks), the exact attribute token hash, and the exact declaration
-item token hash. Changing either token sequence revokes its review, including
-plain allowances and crate-level attributes. Whitespace between tokens does not
-change a token hash. A crate-level review hashes the entire file's Rust tokens.
-Duplicate, ambiguous, unmatched and stale review rows fail with a clear diagnostic.
-Multiple identical attributes on one declaration also fail; keep one allowance
-attribute or use separately reviewed declarations. An allowance at a syntax
-position without a supported declaration identity must be restructured.
-Review keys reserve `|` as a separator. A source path or scope containing it
-requires renaming or restructuring into a named scope. Filename components
-containing literal backslashes also require renaming. Native Windows path
-separators are normalized for review rows.
+
+Each lint that can lower the account mutation check needs its own
+[allowance review row](../crates/haider-verify/tests/fixtures/account_mutation_allows.txt).
+This includes repeated lints, every relevant lint in `allow(a, b)`, and every
+allowance inside a `cfg_attr`, even when inactive or nested. Each lowering
+attribute needs its own reason. The row contains, in order, the file, the
+outermost item's SHA-256, the attribute's byte offset, the complete attribute's
+SHA-256 and the lint's byte offset. Both offsets start at the beginning of
+the item. The attribute includes its enclosing `cfg_attr`, if any.
+
+Hashes cover exact source bytes from the shared loader, before removing test
+code. The item extends from its first attribute or token through its final
+delimiter or semicolon. For a method this covers the whole top-level impl or
+trait; for an inline module it covers the whole outermost `mod` block. An
+inner attribute on the crate covers the entire loaded file. Even a comment or
+spacing edit inside that span requires re-review. Changes outside it do not.
+On `re-review required`, inspect the item at the reported file and line before
+replacing its review rows. Duplicate, ambiguous, unmatched and stale rows fail.
+Identical top-level items with indistinguishable allowances must be made
+distinct. Review keys reserve `|` as a separator. Rename paths with that
+character, line breaks or literal backslashes. Native Windows path separators
+are normalized for review rows.
 Unsupported or malformed syntax fails closed with the source file, line,
 construct and an instruction to restructure as `#[cfg(test)]` or add a review
 row using supported syntax. A `*_tests.rs` filename alone grants no exemption;
@@ -4083,8 +4091,8 @@ establishes a test boundary; opaque macro input needs review. Definitions inside
 an exact test boundary are exempt without analyzing calls, imports or aliases.
 
 Test regions use syntax-tree spans converted from character columns to checked
-UTF-8 byte offsets. Unicode anywhere in source preserves definition hashes and
-review-table matching. A parse, span or removal error makes the guard fail closed
+UTF-8 byte offsets. Unicode outside a reviewed span does not change its hash
+or relative offsets. A parse, span or removal error makes the guard fail closed
 with a source diagnostic.
 
 Cargo roots own their directory for ordinary child modules. File-relative
@@ -4106,9 +4114,9 @@ input rules.
 The review table is
 [`account_mutation_macro_reviews.txt`](../crates/haider-verify/tests/fixtures/account_mutation_macro_reviews.txt).
 Each row records the file, macro name, definition hash and review reason. The
-hash is SHA-256 of `proc_macro2::TokenStream::to_string()` for the definition,
-including its name and attached outer attributes. Whitespace and comments do
-not change token text; documentation attributes do. An unreviewed definition,
+hash is SHA-256 of the definition's exact source bytes from the shared loader,
+including its name, attached outer attributes, comments and spacing within
+the definition. An unreviewed definition,
 changed definition hash, duplicate definition or review row, or stale review row
 fails the guard. Identical names in different files need separate reviews.
 Synthetic regression controls have a separate fixture table and are never
