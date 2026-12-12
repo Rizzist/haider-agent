@@ -141,6 +141,28 @@ fn opaque_runs_remain_masked_inside_apparent_source_words() {
             }
         }
     }
+    for base in [
+        "qzxvbnmlkjhgfdspoiuytrewazxcvbnm",
+        "zyxwvutsrqponmlkjihgfedcbazyxwvu",
+    ] {
+        for position in [14, 15] {
+            for ch in ['Α', 'А', 'Ա', 'Ⅰ', 'Ａ'] {
+                let value = format!("{}{ch}{}", &base[..position], &base[position..]);
+                for joiner in ["+", "."] {
+                    for (input, hidden) in spellings(&format!(
+                        "Diagnostic ProviderResponse{joiner}{value}; retry."
+                    ))
+                    .into_iter()
+                    .zip(spellings(&value))
+                    {
+                        for classify in CLASSIFIERS {
+                            assert!(!local(classify, &input).contains(&hidden), "{input}");
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
