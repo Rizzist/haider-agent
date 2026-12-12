@@ -169,9 +169,12 @@ pub fn redact_output_text(input: &str) -> String {
     redact_private_key_lines(input).text
 }
 
-/// A canonical identifier whose original spelling changed under NFKC.
-/// Keep the usual credential and entropy rules without a source exception.
-pub fn redact_unstable_identifier(input: &str) -> String {
+/// Judge a normalization-changed atom without a source exception. The
+/// shorter whole-line rule applies only when the atom really owns the line.
+pub fn redact_unstable_identifier(input: &str, standalone: bool) -> String {
+    if !standalone && !identifier_candidate_regex().is_some_and(|regex| regex.is_match(input)) {
+        return input.to_owned();
+    }
     redact_lines(input, RedactionPolicy::UnstableIdentifier).text
 }
 
@@ -1431,10 +1434,7 @@ fn source_letter_runs_are_readable(segment: &str) -> bool {
     let mut previous = None;
     let readable = |run: &str| !looks_high_entropy(run) || is_dictionary_source_component(run);
     for (offset, ch) in segment.char_indices() {
-        if is_source_mark(ch) {
-            continue;
-        }
-        let letter = ch.is_alphabetic() || unicode_ident::is_xid_start(ch);
+        let letter = ch.is_alphabetic() && !is_source_mark(ch);
         let kind = (ch.script(), ch.is_uppercase(), ch.is_lowercase());
         if !letter || previous.is_some_and(|previous| previous != kind) {
             if !readable(&segment[run_start..offset]) {
@@ -1461,6 +1461,9 @@ fn is_source_decimal_digit(ch: char) -> bool {
 }
 
 fn is_source_mark(ch: char) -> bool {
+    if ch.is_ascii() {
+        return false;
+    }
     static MARK: OnceLock<Option<Regex>> = OnceLock::new();
     MARK.get_or_init(|| Regex::new(r"\A\p{M}\z").ok())
         .as_ref()

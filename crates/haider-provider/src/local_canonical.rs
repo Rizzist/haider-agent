@@ -155,6 +155,9 @@ impl<'a> CanonicalText<'a> {
         static IDENTIFIERS: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"\p{XID_Continue}+").expect("Unicode identifier segments")
         });
+        if !self.nfkc_changed.contains(&true) {
+            return Vec::new();
+        }
         IDENTIFIERS
             .find_iter(&self.text)
             .filter(|found| self.nfkc_changed[found.range()].iter().any(|byte| *byte))

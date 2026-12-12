@@ -820,7 +820,6 @@ fn numbered_field(label: &str, fields: &[&str]) -> bool {
                 return false;
             };
             let start = prefix.len();
-            let prefix = &stem[..start];
             if prefix.is_empty() {
                 return true;
             }
@@ -1789,6 +1788,11 @@ pub(crate) fn shield_benign_uris(
             // Keep every independent exception and stronger scanner. Only a
             // value allowed specifically as source text needs this restriction.
             let atom = diagnostic_atom_span(text, range.start, range.end);
+            // The field's spelling cannot change the status of the value
+            // after '='. That value is considered at its own canonical offset.
+            if range.start < diagnostic_value_start(text, &atom) {
+                continue;
+            }
             let value = &text[atom.clone()];
             let identifier = value.trim_end_matches(['.', ':']);
             let after_identifier = &text[atom.start + identifier.len()..];
@@ -1804,7 +1808,11 @@ pub(crate) fn shield_benign_uris(
             {
                 continue;
             }
-            let masked = haider_tools::redact_unstable_identifier(value);
+            let before = text[..atom.start].trim_end_matches([' ', '\t']);
+            let after = text[atom.end..].trim_start_matches([' ', '\t']);
+            let standalone = (before.is_empty() || before.ends_with('\n'))
+                && (after.is_empty() || after.starts_with('\n'));
+            let masked = haider_tools::redact_unstable_identifier(value, standalone);
             if masked != value {
                 spans.push((atom.start, atom.end, masked));
             }
