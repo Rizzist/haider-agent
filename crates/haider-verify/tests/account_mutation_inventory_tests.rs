@@ -7032,7 +7032,7 @@ fn allowance_scope_only_exempts_exact_test_roots() {
         format!("{test}\n#![{allow}] mod child;"),
         format!("{test}\n{test} mod child;"),
         format!("#![cfg_attr(test, {allow}, {allow})] mod child;"),
-        format!("#![cfg_attr(test, allow(warnings, reason = \"fixture\"))] mod child;"),
+        "#![cfg_attr(test, allow(warnings, reason = \"fixture\"))] mod child;".to_owned(),
         format!("#![cfg_attr(true, cfg_attr(test, {allow}))] mod child;"),
         format!("#[cfg_attr(test, {allow})] mod child;"),
         format!("mod inline {{ {test} mod child; }}"),
