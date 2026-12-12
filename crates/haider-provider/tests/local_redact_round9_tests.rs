@@ -73,13 +73,27 @@ fn source_marks_and_language_separators_are_complete_symbols() {
         "Synthetic.ProviderDiagnostic#handleResponse",
         "synthetic/provider/ConvertResponseToDictionary",
         "ConvertProviderResponseToDictionaryq\u{301}",
-        "ConvertProviderResponseToDictionaryहिन्दी",
-        "ConvertProviderResponseToDictionaryשָׁלוֹם",
-        "ConvertProviderResponseToDictionaryعَرَبِيّ",
     ] {
         for input in spellings(&format!("at {symbol} (provider.swift:42:19)")) {
             for classify in CLASSIFIERS {
                 assert_eq!(local(classify, &input), input);
+            }
+        }
+    }
+    for symbol in [
+        "ConvertProviderResponseToDictionaryहिन्दी",
+        "ConvertProviderResponseToDictionaryשָׁלוֹם",
+        "ConvertProviderResponseToDictionaryعَرَبِيّ",
+    ] {
+        for (input, value) in spellings(&format!("at {symbol} (provider.swift:42:19)"))
+            .into_iter()
+            .zip(spellings(symbol))
+        {
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    input.replace(&value, "[REDACTED:high_entropy]")
+                );
             }
         }
     }

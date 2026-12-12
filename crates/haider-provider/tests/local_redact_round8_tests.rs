@@ -114,6 +114,42 @@ fn round8_scheme_whitespace_and_shape() {
 }
 #[test]
 fn round8_exceptions_own_whole_atoms() {
+    // Decomposed and mixed-script names do not qualify for the source exception.
+    for (prefix, symbol, suffix) in [
+        (
+            "Contact ",
+            "Cafe\u{301}Runtime.NetworkAuthenticationException",
+            " at api.example.com",
+        ),
+        (
+            "Source ",
+            "ΔοκιμήRuntime.NetworkAuthenticationException",
+            " failed.",
+        ),
+        (
+            "Source ",
+            "模块Runtime.NetworkAuthenticationException",
+            " failed.",
+        ),
+        (
+            "Source ",
+            "CaféRuntime.NetworkAuthenticationException१२३४",
+            " failed.",
+        ),
+    ] {
+        for (input, value) in spellings(&format!("{prefix}{symbol}{suffix}"))
+            .into_iter()
+            .zip(spellings(symbol))
+        {
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    input.replace(&value, "[REDACTED:high_entropy]"),
+                    "{input}"
+                );
+            }
+        }
+    }
     for input in [
         "request_id=req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8",
         "request_id:req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8",
@@ -122,17 +158,13 @@ fn round8_exceptions_own_whole_atoms() {
         "at Dispatch (/workspace/packages/@quill-public/client/src/index.ts:12:3)",
         "Request req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8... failed.",
         "Contact CaféRuntime.NetworkAuthenticationException at api.example.com",
-        "Contact Cafe\u{301}Runtime.NetworkAuthenticationException at api.example.com",
         "Source CaféRuntimeNetworkAuthenticationException failed.",
         "Source ÜbersetzungRuntime.NetworkAuthenticationException failed.",
-        "Source ΔοκιμήRuntime.NetworkAuthenticationException failed.",
-        "Source 模块Runtime.NetworkAuthenticationException failed.",
         "Pattern &EffectClass::UsageResetApply is not covered.",
         "Pattern &&EffectClass::UsageResetApply is not covered.",
         "Pattern *EffectClass::UsageResetApply is not covered.",
         "Pattern &**EffectClass::UsageResetApply is not covered.",
         "Pattern &CaféRuntime.NetworkAuthenticationException is not covered.",
-        "Source CaféRuntime.NetworkAuthenticationException१२३४ failed.",
         "Model publishers/anthropic/models/claude-opus-4@20250514 failed.",
         "Package packages/@quill-public/client-runtime-network@next.canary failed.",
         "Package (packages/@quill-public/client-runtime-network@next.canary) failed.",

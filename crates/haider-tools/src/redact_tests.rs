@@ -1029,6 +1029,8 @@ fn public_and_source_exceptions_require_the_whole_atom() {
         "CaféRuntime.NetworkAuthenticationException",
         "CaféRuntimeNetworkAuthenticationException",
         "ÜbersetzungRuntime.NetworkAuthenticationException",
+    ];
+    let mixed_identifiers = [
         "ΔοκιμήRuntime.NetworkAuthenticationException",
         "模块Runtime.NetworkAuthenticationException",
         "CaféRuntime.NetworkAuthenticationException१२३४",
@@ -1050,11 +1052,18 @@ fn public_and_source_exceptions_require_the_whole_atom() {
     ]
     .into_iter()
     .chain(unicode_identifiers)
+    .chain(mixed_identifiers)
     {
+        let mixed = mixed_identifiers.contains(&prefix);
         if !prefix.is_ascii() {
-            assert!(super::is_code_identifier(prefix), "{prefix}");
+            assert_eq!(super::is_code_identifier(prefix), !mixed, "{prefix}");
         }
-        assert_eq!(super::redact_output_text(prefix), prefix);
+        let expected = if mixed {
+            "[REDACTED:high_entropy]"
+        } else {
+            prefix
+        };
+        assert_eq!(super::redact_output_text(prefix), expected, "{prefix}");
         for tail in [
             "\u{301}QvBlue7x",
             "\u{338}QvBlue7x",
@@ -1114,13 +1123,29 @@ fn complete_source_symbols_accept_language_punctuation_and_marks() {
         "convert_provider_response_to_dictionary!",
         "valid_provider_response_dictionary?",
         "convertProviderResponseToDictionaryq\u{301}",
-        "convertProviderResponseToDictionaryहिन्दी",
-        "convertProviderResponseToDictionaryשָׁלוֹם",
-        "convertProviderResponseToDictionaryعَرَبِيّ",
     ] {
         assert!(super::is_code_identifier(symbol), "{symbol}");
         let input = format!("at {symbol} (provider.rs:42:19)");
         assert_eq!(super::redact_output_text(&input), input);
+        let opaque = format!("{symbol}!QvBlue7x");
+        assert!(!super::is_code_identifier(&opaque), "{opaque}");
+        assert!(
+            !super::redact_output_text(&opaque).contains(symbol),
+            "{opaque}"
+        );
+    }
+    // A valid identifier with two scripts cannot supply source evidence.
+    for symbol in [
+        "convertProviderResponseToDictionaryहिन्दी",
+        "convertProviderResponseToDictionaryשָׁלוֹם",
+        "convertProviderResponseToDictionaryعَرَبِيّ",
+    ] {
+        assert!(!super::is_code_identifier(symbol), "{symbol}");
+        let input = format!("at {symbol} (provider.rs:42:19)");
+        assert_eq!(
+            super::redact_output_text(&input),
+            "at [REDACTED:high_entropy] (provider.rs:42:19)"
+        );
         let opaque = format!("{symbol}!QvBlue7x");
         assert!(!super::is_code_identifier(&opaque), "{opaque}");
         assert!(

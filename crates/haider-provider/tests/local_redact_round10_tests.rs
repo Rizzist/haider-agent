@@ -56,19 +56,36 @@ fn uax31_identifiers_include_python_edges_and_nfkc() {
         if starts {
             symbols.push(format!("{ch}convertProviderResponseToDictionary"));
         }
+        // These are valid Python identifiers, but only stable single-script
+        // identifiers qualify for the readable-source rule.
+        let mixed = matches!(
+            ch,
+            '\u{1369}' | '\u{19da}' | '\u{16ee}' | '\u{05b0}' | '\u{093e}'
+        );
         for symbol in symbols {
-            for input in spellings(&format!("at {symbol} (provider.py:42)")) {
-                for classify in CLASSIFIERS {
-                    assert_eq!(local(classify, &input), input);
-                }
-            }
+            use unicode_normalization::UnicodeNormalization;
+            let clean = !mixed && symbol.nfkc().eq(symbol.chars());
+            check_python_symbol(&symbol, clean);
         }
     }
-    for input in spellings(
-        "at ｃｏｎｖｅｒｔＰｒｏｖｉｄｅｒＲｅｓｐｏｎｓｅＴｏＤｉｃｔｉｏｎａｒｙ (provider.py:42)",
-    ) {
+    check_python_symbol(
+        "ｃｏｎｖｅｒｔＰｒｏｖｉｄｅｒＲｅｓｐｏｎｓｅＴｏＤｉｃｔｉｏｎａｒｙ",
+        false,
+    );
+}
+
+fn check_python_symbol(symbol: &str, readable: bool) {
+    for (input, value) in spellings(&format!("at {symbol} (provider.py:42)"))
+        .into_iter()
+        .zip(spellings(symbol))
+    {
+        let expected = if readable {
+            input.clone()
+        } else {
+            input.replace(&value, "[REDACTED:high_entropy]")
+        };
         for classify in CLASSIFIERS {
-            assert_eq!(local(classify, &input), input);
+            assert_eq!(local(classify, &input), expected, "{input}");
         }
     }
 }
