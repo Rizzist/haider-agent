@@ -1799,19 +1799,27 @@ pub(crate) fn shield_benign_uris(
             {
                 continue;
             }
-            // Stronger scanners own their complete value. Replacing a source-
-            // shaped suffix here must not remove their credential context.
+            // Keep every independent exception and stronger scanner. Only a
+            // value allowed specifically as source text needs this restriction.
             let atom = diagnostic_atom_span(text, range.start, range.end);
-            let atom = &text[atom];
-            if haider_tools::redact_known_credentials(atom) != atom
-                || crate::error_detail::contains_jwt_credential(atom)
+            let value = &text[atom.clone()];
+            let identifier = value.trim_end_matches(['.', ':']);
+            let after_identifier = &text[atom.start + identifier.len()..];
+            let public_identifier = context_atom_starts(&text[..atom.start])
+                && ((crate::error_detail::safe_request_id(identifier).is_some()
+                    && !request_id_continues(after_identifier))
+                    || (crate::local_diagnostics::public_model(identifier)
+                        && !context_atom_continues(after_identifier)));
+            if public_identifier
+                || crate::error_detail::contains_jwt_credential(value)
+                || redact_labeled_tokens(value) != value
+                || haider_tools::redact_output_text(value) != value
             {
                 continue;
             }
-            let value = &text[range.clone()];
             let masked = haider_tools::redact_unstable_identifier(value);
             if masked != value {
-                spans.push((range.start, range.end, masked));
+                spans.push((atom.start, atom.end, masked));
             }
         }
     }

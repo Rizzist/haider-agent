@@ -203,6 +203,16 @@ fn compatibility_spelling_cannot_create_a_source_exception() {
 
 #[test]
 fn normalization_preserves_complete_address_and_scheme_context() {
+    for text in [
+        "request_id=req_ProviderResponseToDictionary",
+        "at /workspace/convertProviderResponseToDictionary.rs:42",
+    ] {
+        for input in spellings(text) {
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input);
+            }
+        }
+    }
     let address = "ConvertProviderResponseToDictionary@synthetic.example";
     for (input, encoded) in spellings(&format!("Account {address} rejected"))
         .into_iter()
