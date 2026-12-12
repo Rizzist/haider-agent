@@ -4058,8 +4058,8 @@ do not grant this exemption. The review guard parses flags (including true and
 false), string-valued predicates, all/any/not groups, and optional trailing
 commas without evaluating them. Only a bare parsed `test` flag, without an
 outer comma, is test-only. Every other cfg predicate is treated as production,
-including cfg(false). Every cfg_attr predicate is also treated as production:
-its allowances count as active, including nested and inactive allowances.
+including cfg(false). The inventory counts allowances under every cfg_attr
+predicate, including nested and inactive allowances.
 
 Each lint that can lower the account mutation check needs its own
 [allowance review row](../crates/haider-verify/tests/fixtures/account_mutation_allows.txt).
@@ -4069,6 +4069,23 @@ attribute needs its own reason. The row contains, in order, the file, the
 outermost item's SHA-256, the attribute's byte offset, the complete attribute's
 SHA-256 and the lint's byte offset. Both offsets start at the beginning of
 the item. The attribute includes its enclosing `cfg_attr`, if any.
+
+An allowance scope must stay in the same file. The guard refuses an
+out-of-line module (`mod child;`, including `#[path]`), `include!` or
+`include_str!` anywhere inside the item carrying the allowance. An inner
+attribute at the top of a file covers the entire file. The guard checks
+the first file boundary, including inputs nested in macro arguments, without
+trying to decide whether the included text is code. A review row cannot
+authorize that boundary. Restructure inline, or move the allowance onto
+the items in the other file and review them there.
+
+The five test-only allowances in the library roots of `haider-accounts`,
+`haider-core`, `haider-daemon`, `haider-provider` and `haider-store` may
+cover child modules. Each is a single inner `cfg_attr(test, allow(…))`
+for the account mutation lint. Only the exact `test` predicate enables
+this exception, so the allowance cannot apply in a production build.
+Each still needs its own review row. Other allowances in those files
+and in module files follow the same-file rule.
 
 Hashes cover exact source bytes from the shared loader, before removing test
 code. The item extends from its first attribute or token through its final

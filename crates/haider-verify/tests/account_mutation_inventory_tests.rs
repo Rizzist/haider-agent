@@ -180,13 +180,14 @@ impl syn::parse::Parse for CfgArguments {
 
 struct ConditionalAttributes {
     predicate: proc_macro2::Span,
+    exact_test: bool,
     attributes: syn::punctuated::Punctuated<Meta, syn::Token![,]>,
 }
 
 impl syn::parse::Parse for ConditionalAttributes {
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
         let start = input.span();
-        input.parse::<CfgPredicate>()?;
+        let predicate = input.parse::<CfgPredicate>()?;
         let comma = input.parse::<syn::Token![,]>()?;
         let attributes =
             input.parse_terminated(<Meta as syn::parse::Parse>::parse, syn::Token![,])?;
@@ -195,6 +196,7 @@ impl syn::parse::Parse for ConditionalAttributes {
         }
         Ok(Self {
             predicate: start.join(comma.span).unwrap_or(start),
+            exact_test: predicate.exact_test,
             attributes,
         })
     }
@@ -370,6 +372,8 @@ impl Policy<'_> {
         let mut visitor = AllowanceVisitor {
             policy: self,
             item: None,
+            scope: None,
+            used_test_root: false,
             tests: &tests.spans,
         };
         for attr in &file.attrs {
@@ -384,8 +388,85 @@ impl Policy<'_> {
 
 struct AllowanceVisitor<'a, 'src> {
     policy: &'a mut Policy<'src>,
+    // Hash the outermost item, but check file inputs in the item carrying
+    // the allowance. An inline module's other items are siblings, not inputs.
     item: Option<&'a syn::Item>,
+    scope: Option<proc_macro2::Span>,
+    used_test_root: bool,
     tests: &'a [proc_macro2::Span],
+}
+
+// These five inner attributes still require exact review rows. Only the
+// test build can inherit their allowance through a module declaration.
+const TEST_ALLOWANCE_ROOTS: &[&str] = &[
+    "crates/haider-accounts/src/lib.rs",
+    "crates/haider-core/src/lib.rs",
+    "crates/haider-daemon/src/lib.rs",
+    "crates/haider-provider/src/lib.rs",
+    "crates/haider-store/src/lib.rs",
+];
+
+fn test_root_allowance(file: &str, attr: &Attribute, lint: &str) -> bool {
+    lint == "clippy::disallowed_methods"
+        && TEST_ALLOWANCE_ROOTS.contains(&file)
+        && matches!(attr.style, syn::AttrStyle::Inner(_))
+        && attr.path().is_ident("cfg_attr")
+        && attr
+            .parse_args::<ConditionalAttributes>()
+            .is_ok_and(|args| {
+                args.exact_test
+                    && args.attributes.len() == 1
+                    && args.attributes[0].path().is_ident("allow")
+            })
+}
+
+// Inspect tokens even inside opaque macro arguments, attributes and expression
+// groups. The first file boundary is enough, regardless of what it loads.
+fn allowance_input(stream: TokenStream) -> Option<(usize, String, String)> {
+    let mut module_path = None;
+    let tokens: Vec<_> = stream.into_iter().collect();
+    for (i, token) in tokens.iter().enumerate() {
+        if let TokenTree::Group(group) = token {
+            if let Some(input) = allowance_input(group.stream()) {
+                return Some(input);
+            }
+            if group.delimiter() == proc_macro2::Delimiter::Bracket
+                && let Ok(meta) = syn::parse2::<syn::MetaNameValue>(group.stream())
+                && path_name(&meta.path).as_deref() == Some("path")
+                && let syn::Expr::Lit(literal) = meta.value
+                && let syn::Lit::Str(path) = literal.lit
+            {
+                module_path = Some(path.value());
+            }
+        }
+        let Some(name) = token_name(token) else {
+            continue;
+        };
+        if name == "mod" {
+            let path = module_path.take();
+            if let Some(child) = tokens.get(i + 1).and_then(token_name)
+                && punct(tokens.get(i + 2), ';')
+            {
+                return Some((
+                    token.span().start().line,
+                    format!("mod {child};"),
+                    path.unwrap_or_else(|| format!("{child}.rs or {child}/mod.rs")),
+                ));
+            }
+        }
+        if matches!(name.as_str(), "include" | "include_str") && punct(tokens.get(i + 1), '!') {
+            let path = match tokens.get(i + 2) {
+                Some(TokenTree::Group(args)) => syn::parse2::<syn::LitStr>(args.stream()).ok(),
+                _ => None,
+            };
+            return Some((
+                token.span().start().line,
+                format!("{name}!"),
+                path.map_or_else(|| "the included file".into(), |path| path.value()),
+            ));
+        }
+    }
+    None
 }
 
 impl AllowanceVisitor<'_, '_> {
@@ -413,6 +494,29 @@ impl AllowanceVisitor<'_, '_> {
         }
     }
 
+    fn check_scope(&mut self, file: &str, attr: &Attribute) -> Result<(), &'static str> {
+        let source = self.policy.source;
+        let scope = self.scope.map_or(0..source.len(), |span| span.byte_range());
+        let attribute = attr.span().byte_range();
+        let invalid = "invalid allowance scope; restructure inline in the same file";
+        if scope.start > attribute.start || scope.end < attribute.end {
+            return Err(invalid);
+        }
+        let text = source.get(scope).ok_or(invalid)?;
+        let tokens = text.parse().map_err(|_| invalid)?;
+        if let Some((line, input, target)) = allowance_input(tokens) {
+            // The token stream starts on line one of the scope.
+            let line = self
+                .scope
+                .map_or(line, |span| span.start().line.saturating_sub(1) + line);
+            self.policy.errors.push(format!(
+                "{file}:{line}: {input} in allowance scope at line {}: keep code in the same file; restructure inline, or move the allowance onto the items in {target}",
+                attr.span().start().line
+            ));
+        }
+        Ok(())
+    }
+
     fn review(&mut self, attr: &Attribute, allowances: Vec<Allowance>) -> Result<(), &'static str> {
         let file = self
             .policy
@@ -436,6 +540,18 @@ impl AllowanceVisitor<'_, '_> {
         }
         let item_hash = source_hash(source.get(owner.clone()).ok_or(invalid)?);
         let attr_hash = source_hash(source.get(attribute.clone()).ok_or(invalid)?);
+        let test_root = match allowances.as_slice() {
+            [one] if self.item.is_none() && !self.used_test_root => {
+                let lint = source.get(one.lint.byte_range()).ok_or(invalid)?;
+                test_root_allowance(&file, attr, lint)
+            }
+            _ => false,
+        };
+        if test_root {
+            self.used_test_root = true;
+        } else {
+            self.check_scope(&file, attr)?;
+        }
         let attr_offset = attribute.start - owner.start;
         for allowance in allowances {
             let lint = allowance.lint.byte_range();
@@ -471,6 +587,24 @@ impl AllowanceVisitor<'_, '_> {
 }
 
 impl<'ast> Visit<'ast> for AllowanceVisitor<'_, '_> {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        let parent = self.scope.replace(item.span());
+        visit::visit_item(self, item);
+        self.scope = parent;
+    }
+
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let parent = self.scope.replace(item.span());
+        visit::visit_impl_item(self, item);
+        self.scope = parent;
+    }
+
+    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
+        let parent = self.scope.replace(item.span());
+        visit::visit_trait_item(self, item);
+        self.scope = parent;
+    }
+
     fn visit_macro(&mut self, item: &'ast syn::Macro) {
         if !self.test_only(item.path.span()) && contains_suppression(item.tokens.clone()) {
             self.policy.errors.push(format!(
@@ -1655,8 +1789,8 @@ fn include_import_aliases(
             importing |= starts_import;
             if importing
                 && token_name(&tokens[index]).is_some_and(|name| {
-                    name == "include"
-                        || (data && ["include_str", "include_bytes"].contains(&name.as_str()))
+                    matches!(name.as_str(), "include" | "include_str")
+                        || (data && name == "include_bytes")
                 })
                 && tokens.get(index + 1).and_then(token_name).as_deref() == Some("as")
             {
@@ -4861,6 +4995,7 @@ fn cast_value_source_names_are_not_include_imports() {
         "use std::include as selected;",
         "use std::{r#include as selected};",
         "pub use std::{nested::{include as selected}};",
+        "use std::{r#include_str as contents};",
     ] {
         fs::write(&file, import).expect("include import source");
         let review = review_workspace_macro_definitions(&set);
@@ -4879,7 +5014,7 @@ fn cast_value_source_names_are_not_include_imports() {
             .errors
             .is_empty()
     );
-    println!("CAST-SOURCE controls=2 imports=3 protected=1 wrong=0");
+    println!("CAST-SOURCE controls=2 imports=4 protected=1 wrong=0");
 }
 
 #[test]
@@ -6774,11 +6909,19 @@ fn allowance_fixture(
     source: &str,
     approved: Option<&BTreeSet<String>>,
 ) -> (BTreeSet<String>, Vec<String>) {
+    allowance_fixture_at("fixture.rs", source, approved)
+}
+
+fn allowance_fixture_at(
+    file: &str,
+    source: &str,
+    approved: Option<&BTreeSet<String>>,
+) -> (BTreeSet<String>, Vec<String>) {
     let ast = syn::parse_file(source).expect("allowance fixture syntax");
     let mut allows = BTreeSet::new();
     let mut errors = Vec::new();
     Policy {
-        file: Path::new("fixture.rs"),
+        file: Path::new(file),
         source,
         allows: &mut allows,
         errors: &mut errors,
@@ -6790,6 +6933,135 @@ fn allowance_fixture(
 
 const IDENTITY_ALLOWANCE: &str =
     "#[allow(clippy::disallowed_methods, reason = \"Synthetic declaration identity check.\")]";
+
+fn assert_cross_file_refused(file: &str, source: &str, input: &str) {
+    // Even the exact review row for this declaration must not authorize it.
+    let (review, _) = allowance_fixture_at(file, source, None);
+    assert!(!review.is_empty(), "missing fixture allowance: {source}");
+    let (rows, errors) = allowance_fixture_at(file, source, Some(&review));
+    assert_eq!(rows, review);
+    assert!(
+        errors.iter().any(|message| {
+            message.starts_with(&format!("{file}:"))
+                && message.contains(&format!("{input} in allowance scope"))
+                && message.contains("same file")
+                && message.contains("restructure inline, or move the allowance onto the items in ")
+        }),
+        "cross-file allowance accepted or unclear: {source} {errors:?}"
+    );
+}
+
+#[test]
+fn allowance_scope_refuses_module_files() {
+    for (name, body) in [
+        ("ordinary", "mod ordinary;"),
+        ("directory", "pub mod directory;"),
+        ("path", "#[path = \"custom.rs\"] mod path;"),
+        ("child", "mod inline { pub mod child; }"),
+        ("transitive", "#[path = \"first.rs\"] mod transitive;"),
+        (
+            "type",
+            "fn save() { #[path = \"raw.rs\"] mod /* child */ r#type; }",
+        ),
+        ("nested", "mod inline { wrap! { pub(crate) mod nested; } }"),
+        ("gated", "mod inline { #[cfg(false)] mod gated; }"),
+    ] {
+        let source = format!("{IDENTITY_ALLOWANCE}\n{body}");
+        assert_cross_file_refused("fixture.rs", &source, &format!("mod {name};"));
+    }
+    let inner = IDENTITY_ALLOWANCE.replace("#[", "#![");
+    for source in [
+        format!("{inner}\npub mod leaf;"),
+        format!("mod inline {{ {inner} pub mod leaf; }}"),
+        format!("mod inline {{ {IDENTITY_ALLOWANCE} pub mod leaf; }}"),
+    ] {
+        assert_cross_file_refused("child/mod.rs", &source, "mod leaf;");
+    }
+}
+
+#[test]
+fn allowance_scope_refuses_includes() {
+    for body in [
+        r#"mod items { include!("items.inc"); }"#,
+        r#"fn expression() { include!("expr.inc") }"#,
+        r#"impl S { include!("methods.inc"); }"#,
+        r#"trait T { ::std::r#include! { "methods.inc" } }"#,
+        r#"fn nested() { wrap!(inner!(core::include /* gap */ !["body.inc"])); }"#,
+        r#"const N: u8 = include!(concat!("value", ".inc"));"#,
+        r#"type Value = include!("ty.inc");"#,
+        r#"include!("items.inc");"#,
+    ] {
+        assert_cross_file_refused(
+            "fixture.rs",
+            &format!("{IDENTITY_ALLOWANCE}\n{body}"),
+            "include!",
+        );
+    }
+    for body in [
+        r#"#[doc = include_str!("source.rs")] struct S;"#,
+        r#"fn source() { sink!(std::r#include_str!("source.rs")); }"#,
+    ] {
+        assert_cross_file_refused(
+            "fixture.rs",
+            &format!("{IDENTITY_ALLOWANCE}\n{body}"),
+            "include_str!",
+        );
+    }
+    let source = "#![warn(warnings, reason = \"fixture\")]\ninclude!(\"items.inc\");";
+    assert_cross_file_refused("fixture.rs", source, "include!");
+}
+
+#[test]
+fn allowance_scope_only_exempts_exact_test_roots() {
+    let root = "crates/haider-accounts/src/lib.rs";
+    let allow = r#"allow(clippy::disallowed_methods, reason = "fixture")"#;
+    let test = format!("#![cfg_attr(test, {allow})]");
+    for predicate in [
+        "true",
+        "false",
+        "any(test, unix)",
+        "all(test)",
+        "not(test)",
+        "test = \"yes\"",
+    ] {
+        let source = format!("#![cfg_attr({predicate}, {allow})]\nmod child;");
+        assert_cross_file_refused(root, &source, "mod child;");
+    }
+    for source in [
+        format!("#![{allow}] mod child;"),
+        format!("{test}\n#![{allow}] mod child;"),
+        format!("{test}\n{test} mod child;"),
+        format!("#![cfg_attr(test, {allow}, {allow})] mod child;"),
+        format!("#![cfg_attr(test, allow(warnings, reason = \"fixture\"))] mod child;"),
+        format!("#![cfg_attr(true, cfg_attr(test, {allow}))] mod child;"),
+        format!("#[cfg_attr(test, {allow})] mod child;"),
+        format!("mod inline {{ {test} mod child; }}"),
+    ] {
+        assert_cross_file_refused(root, &source, "mod child;");
+    }
+    for path in ["child/mod.rs", "crates/demo/src/lib.rs"] {
+        assert_cross_file_refused(path, &format!("{test} mod child;"), "mod child;");
+    }
+}
+
+#[test]
+fn allowance_scope_keeps_inline_code_and_siblings() {
+    for body in [
+        r#"mod sibling; @ mod inline { pub fn save() {} }"#,
+        r#"impl S { @ fn save() {} include!("other.inc"); }"#,
+        r#"trait T { include!("other.inc"); @ fn save(); }"#,
+        r#"mod inline { @ fn save() {} pub mod sibling; }"#,
+        r#"@ fn save() { /* mod child; */ let _ = "include!(...)"; } include!("outside.inc");"#,
+        r#"mod inline { @ fn save() {} include!("outside.inc"); }"#,
+        r#"@ fn save() { mod child { pub fn inline() {} } }"#,
+    ] {
+        let source = body.replace('@', IDENTITY_ALLOWANCE);
+        let (review, errors) = allowance_fixture(&source, None);
+        assert!(errors.is_empty(), "{source}: {errors:?}");
+        assert_eq!(review.len(), 1);
+        assert_eq!(allowance_fixture(&source, Some(&review)), (review, vec![]));
+    }
+}
 
 fn assert_review_revoked(before: &str, after: &str, label: &str) {
     let (review, errors) = allowance_fixture(before, None);
