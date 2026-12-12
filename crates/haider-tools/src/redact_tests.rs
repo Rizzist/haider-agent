@@ -1165,3 +1165,50 @@ fn emitted_markers_survive_entropy_scanning_without_protecting_opaque_text() {
         assert!(!super::redact_output_text(&unknown).contains(opaque));
     }
 }
+
+#[test]
+fn source_exceptions_require_clean_single_script_identifiers() {
+    for ch in ['Α', 'Ο', 'А', 'Ӑ', 'О', 'Ա', 'Օ', 'Ⅰ', 'K', 'Ａ', 'Ｐ'] {
+        for symbol in [
+            format!("convertProvider{ch}ResponseToDictionary"),
+            format!("{ch}convertProviderResponseToDictionary"),
+            format!("qzxvbnmlkjhgfdspoiuytrewazxcvbnm{ch}Handler"),
+        ] {
+            assert!(!super::is_code_identifier(&symbol), "{symbol}");
+        }
+    }
+    for symbol in [
+        "convertProviderResponseToDictionary",
+        "convert_provider_response_to_dictionary",
+        "convertProviderResponseToDictionaryé",
+        "convertProviderResponseToDictionary‿handler",
+        "convertProviderResponseToDictionaryq\u{301}",
+        "Δοκιμή_Χειριστής",
+        "Тест_Обработчик",
+        "Փորձ_Մշակիչ",
+        "Δοκιμή.convertProviderResponseToDictionary",
+    ] {
+        assert!(super::is_code_identifier(symbol), "{symbol}");
+    }
+}
+
+#[test]
+fn each_source_letter_run_must_pass_the_opaque_check() {
+    for run in [
+        "qzxvbnmlkjhgfdsp",
+        "qzxvbnmlkjhgfdspoiuy",
+        "qzxvbnmlkjhgfdspoiuytrewazxcvbnm",
+        "zyxwvutsrqponmlkjihgfedcbazyxwvu",
+    ] {
+        assert!(super::looks_high_entropy(run));
+        for word in [
+            format!("{run}ResponseHandler"),
+            format!("Provider{run}ResponseHandler"),
+            format!("ProviderResponse.{run}ResponseHandler"),
+            format!("ProviderResponse+{run}ResponseHandler"),
+        ] {
+            assert!(!super::is_code_identifier(&word), "{word}");
+            assert!(!super::redact_output_text(&word).contains(run), "{word}");
+        }
+    }
+}

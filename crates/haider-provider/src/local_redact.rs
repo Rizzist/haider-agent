@@ -810,11 +810,10 @@ const ID_FIELDS: &[&str] = &[
     "socialsecuritynumbers",
 ];
 
-/// Field names use word/namespace boundaries and CamelCase boundaries. A
-/// number-suffixed phone namespace also retains the existing compact spelling
-/// (`clientmobileNumbers`). Mere suffixes in words like `grid` are not fields.
-fn numbered_field(label: &str, fields: &[&str], phone_namespace: bool) -> bool {
-    let matches = |stem: &str, namespace: bool| {
+/// Field names require whole words or an explicit namespace/CamelCase
+/// boundary. An ordinary word ending in a field name is still a list label.
+fn numbered_field(label: &str, fields: &[&str]) -> bool {
+    let matches = |stem: &str| {
         let lower = stem.to_ascii_lowercase();
         fields.iter().any(|field| {
             let Some(prefix) = lower.strip_suffix(*field) else {
@@ -822,12 +821,18 @@ fn numbered_field(label: &str, fields: &[&str], phone_namespace: bool) -> bool {
             };
             let start = prefix.len();
             let prefix = &stem[..start];
-            if prefix.is_empty() || namespace {
+            if prefix.is_empty() {
                 return true;
             }
-            let previous = prefix.chars().next_back();
-            if previous
-                .is_some_and(|ch| !unicode_ident::is_xid_continue(ch) || source_word_joiner(ch))
+            #[allow(clippy::expect_used)]
+            static WORD_BOUNDARY: LazyLock<Regex> =
+                LazyLock::new(|| Regex::new(r"\b").expect("Unicode field word boundary"));
+            // Namespace separators were canonicalized to underscores above.
+            // Use spaces in this word view without changing byte offsets.
+            let words = stem.replace('_', " ");
+            if WORD_BOUNDARY
+                .find_at(&words, start)
+                .is_some_and(|boundary| boundary.start() == start)
             {
                 return true;
             }
@@ -843,7 +848,7 @@ fn numbered_field(label: &str, fields: &[&str], phone_namespace: bool) -> bool {
                 || suffix.next().is_some_and(char::is_lowercase)
         })
     };
-    if matches(label, false) {
+    if matches(label) {
         return true;
     }
     let lower = label.to_ascii_lowercase();
@@ -852,10 +857,7 @@ fn numbered_field(label: &str, fields: &[&str], phone_namespace: bool) -> bool {
     ] {
         if let Some(prefix) = lower.strip_suffix(suffix) {
             let stem = label[..prefix.len()].trim_end_matches('_');
-            return matches(
-                stem,
-                phone_namespace && matches!(suffix, "numbers" | "number"),
-            );
+            return matches(stem);
         }
     }
     false
@@ -886,8 +888,8 @@ fn number_context(before: &str) -> NumberContext {
     });
     NumberContext {
         list: delimiter.ends_with([':', '=']),
-        phone: numbered_field(label, PHONE_FIELDS, true),
-        personal_id: numbered_field(label, ID_FIELDS, false),
+        phone: numbered_field(label, PHONE_FIELDS),
+        personal_id: numbered_field(label, ID_FIELDS),
     }
 }
 
@@ -1780,6 +1782,24 @@ pub(crate) fn shield_benign_uris(
         // in a filename. DNS authorities are protected by the URL parser.
         if host.parse::<std::net::IpAddr>().is_ok() {
             spans.push((found.start(), found.start() + value.len(), value.to_owned()));
+        }
+    }
+    // Normalization may turn a compatibility character into a capital or a
+    // word joiner. That cannot create a readable-source exception. Public
+    // routes and other independently validated URI spans retain precedence.
+    if let Some(view) = canonical {
+        for range in view.unstable_identifier_spans() {
+            if spans
+                .iter()
+                .any(|(start, end, _)| range.start < *end && *start < range.end)
+            {
+                continue;
+            }
+            let value = &text[range.clone()];
+            let masked = haider_tools::redact_unstable_identifier(value);
+            if masked != value {
+                spans.push((range.start, range.end, masked));
+            }
         }
     }
     spans.sort_unstable();

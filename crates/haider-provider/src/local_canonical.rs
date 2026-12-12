@@ -24,6 +24,8 @@ pub(crate) struct CanonicalText<'a> {
     // Successful escape decoding, distinct from literal encoding markers and
     // Unicode normalization. Kept per byte alongside the source ranges.
     decoded: Vec<bool>,
+    // Normalization must not create evidence for a readable-source exception.
+    nfkc_changed: Vec<bool>,
 }
 
 impl<'a> CanonicalText<'a> {
@@ -32,6 +34,7 @@ impl<'a> CanonicalText<'a> {
             original,
             text: original.to_owned(),
             decoded: vec![false; original.len()],
+            nfkc_changed: vec![false; original.len()],
             source: original
                 .char_indices()
                 .flat_map(|(start, ch)| {
@@ -115,11 +118,19 @@ impl<'a> CanonicalText<'a> {
         let mut text = String::with_capacity(self.text.len());
         let mut provenance = Vec::with_capacity(self.source.len());
         let mut decoded = Vec::with_capacity(self.decoded.len());
+        let mut nfkc_changed = Vec::with_capacity(self.nfkc_changed.len());
         let mut cursor = 0;
         for (range, value) in edits {
             text.push_str(&self.text[cursor..range.start]);
             provenance.extend_from_slice(&self.source[cursor..range.start]);
             decoded.extend_from_slice(&self.decoded[cursor..range.start]);
+            nfkc_changed.extend_from_slice(&self.nfkc_changed[cursor..range.start]);
+            let changed = self.nfkc_changed[range.clone()].iter().any(|byte| *byte)
+                || (!decoding
+                    && !self.text[range.clone()]
+                        .nfkc()
+                        .eq(self.text[range.clone()].chars()));
+            nfkc_changed.extend(std::iter::repeat_n(changed, value.len()));
             let source = self.source[range.start].start..self.source[range.end - 1].end;
             provenance.extend(std::iter::repeat_n(source, value.len()));
             let escaped = decoding || self.decoded[range.clone()].iter().all(|byte| *byte);
@@ -130,9 +141,25 @@ impl<'a> CanonicalText<'a> {
         text.push_str(&self.text[cursor..]);
         provenance.extend_from_slice(&self.source[cursor..]);
         decoded.extend_from_slice(&self.decoded[cursor..]);
+        nfkc_changed.extend_from_slice(&self.nfkc_changed[cursor..]);
         self.text = text;
         self.source = provenance;
         self.decoded = decoded;
+        self.nfkc_changed = nfkc_changed;
+    }
+
+    /// Identifier segments whose decoded spelling changed under NFKC. Keep
+    /// canonical offsets so URI protection and final projection stay exact.
+    pub(crate) fn unstable_identifier_spans(&self) -> Vec<Range<usize>> {
+        #[allow(clippy::expect_used)]
+        static IDENTIFIERS: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"\p{XID_Continue}+").expect("Unicode identifier segments")
+        });
+        IDENTIFIERS
+            .find_iter(&self.text)
+            .filter(|found| self.nfkc_changed[found.range()].iter().any(|byte| *byte))
+            .map(|found| found.range())
+            .collect()
     }
 
     /// Percent/C/HTML-encoded whitespace or quotes belong to the original

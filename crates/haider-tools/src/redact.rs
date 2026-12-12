@@ -11,6 +11,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::{LazyLock, OnceLock};
 use unicode_normalization::UnicodeNormalization;
+use unicode_script::{Script, UnicodeScript};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RedactedText {
@@ -137,6 +138,7 @@ pub fn redact_lockdown_text(input: &str) -> String {
 enum RedactionPolicy {
     Standard,
     KnownCredentials,
+    UnstableIdentifier,
     ExplicitPath,
     Lockdown,
 }
@@ -165,6 +167,12 @@ impl<'a> ExplicitReadPaths<'a> {
 /// page and chunk boundaries must never split a secret before classification.
 pub fn redact_output_text(input: &str) -> String {
     redact_private_key_lines(input).text
+}
+
+/// A canonical identifier whose original spelling changed under NFKC.
+/// Keep the usual credential and entropy rules without a source exception.
+pub fn redact_unstable_identifier(input: &str) -> String {
+    redact_lines(input, RedactionPolicy::UnstableIdentifier).text
 }
 
 /// Recognized credential formats, without assignment or entropy rules. Run this
@@ -1170,7 +1178,10 @@ fn identifier_candidate_regex() -> Option<&'static Regex> {
 
 fn is_non_secret_carrier(value: &str, policy: RedactionPolicy) -> bool {
     let value = value.trim_end_matches(['.', ':']);
-    if is_identifier(value) || is_code_identifier(value) || is_file_path(value) {
+    if is_identifier(value)
+        || (policy != RedactionPolicy::UnstableIdentifier && is_code_identifier(value))
+        || is_file_path(value)
+    {
         return true;
     }
     // The exact explicit pointer additionally permits conventional tagged
@@ -1313,12 +1324,11 @@ fn is_code_identifier(value: &str) -> bool {
     let value = value.strip_prefix(['@', '#']).unwrap_or(value);
     let value = value.trim_start_matches('$');
     let value = value.strip_suffix(['!', '?']).unwrap_or(value);
-    let normalized: String = value.nfkc().collect();
-    if normalized.len() > 128 || normalized.contains("://") {
+    if !value.nfkc().eq(value.chars()) || value.contains("://") {
         return false;
     }
     let mut words = 0usize;
-    for segment in normalized.split(['.', ':', '$', '#', '/', '+', '-', '@']) {
+    for segment in value.split(['.', ':', '$', '#', '/', '+', '-', '@']) {
         // Repeated language joiners and generated lambda/line indices are
         // syntax outside identifiers. They never contribute word evidence.
         if segment.is_empty()
@@ -1329,6 +1339,9 @@ fn is_code_identifier(value: &str) -> bool {
         let Some(shape) = code_identifier_shape(segment) else {
             return false;
         };
+        if !source_letter_runs_are_readable(segment) {
+            return false;
+        }
         let mut segment_words = 0usize;
         for word in shape.split('_').filter(|word| !word.is_empty()) {
             let bytes = word.as_bytes();
@@ -1363,8 +1376,9 @@ fn is_code_identifier(value: &str) -> bool {
     words >= 2
 }
 
-/// UAX #31 after NFKC defines identifier membership. The ASCII shape is used
-/// only for the existing word/entropy judgment, never for character validity.
+/// UAX #31 defines identifier membership. Source exceptions require one
+/// script, plus Common/Inherited characters. The ASCII shape supplies only
+/// word evidence; it never determines Unicode validity or script membership.
 fn code_identifier_shape(segment: &str) -> Option<Cow<'_, str>> {
     let mut chars = segment.chars();
     let first = chars.next()?;
@@ -1372,6 +1386,17 @@ fn code_identifier_shape(segment: &str) -> Option<Cow<'_, str>> {
         || !chars.all(unicode_ident::is_xid_continue)
     {
         return None;
+    }
+    let mut script = None;
+    for ch in segment.chars() {
+        let current = ch.script();
+        if matches!(current, Script::Common | Script::Inherited) {
+            continue;
+        }
+        if script.is_some_and(|previous| previous != current) {
+            return None;
+        }
+        script = Some(current);
     }
     if segment.is_ascii() {
         return Some(Cow::Borrowed(segment));
@@ -1397,6 +1422,36 @@ fn code_identifier_shape(segment: &str) -> Option<Cow<'_, str>> {
             })
             .collect(),
     ))
+}
+
+/// Check each maximal letter run before combining source-word evidence.
+/// A case or script change ends a run, as does a non-letter continuation.
+fn source_letter_runs_are_readable(segment: &str) -> bool {
+    let mut run_start = 0;
+    let mut previous = None;
+    let readable = |run: &str| {
+        run.len() < 16 || !looks_high_entropy(run) || is_dictionary_source_component(run)
+    };
+    for (offset, ch) in segment.char_indices() {
+        if is_source_mark(ch) {
+            continue;
+        }
+        let letter = ch.is_alphabetic() || unicode_ident::is_xid_start(ch);
+        let kind = (ch.script(), ch.is_uppercase(), ch.is_lowercase());
+        if !letter || previous.is_some_and(|previous| previous != kind) {
+            if !readable(&segment[run_start..offset]) {
+                return false;
+            }
+            run_start = offset;
+        }
+        if letter {
+            previous = Some(kind);
+        } else {
+            run_start = offset + ch.len_utf8();
+            previous = None;
+        }
+    }
+    readable(&segment[run_start..])
 }
 
 fn is_source_decimal_digit(ch: char) -> bool {
