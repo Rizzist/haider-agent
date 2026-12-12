@@ -1792,6 +1792,19 @@ pub(crate) fn shield_benign_uris(
             if spans
                 .iter()
                 .any(|(start, end, _)| range.start < *end && *start < range.end)
+                || mailboxes
+                    .iter()
+                    .chain(&scheme_values)
+                    .any(|span| range.start < span.end && span.start < range.end)
+            {
+                continue;
+            }
+            // Stronger scanners own their complete value. Replacing a source-
+            // shaped suffix here must not remove their credential context.
+            let atom = diagnostic_atom_span(text, range.start, range.end);
+            let atom = &text[atom];
+            if haider_tools::redact_known_credentials(atom) != atom
+                || crate::error_detail::contains_jwt_credential(atom)
             {
                 continue;
             }

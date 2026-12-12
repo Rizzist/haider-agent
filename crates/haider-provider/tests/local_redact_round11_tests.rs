@@ -200,3 +200,26 @@ fn compatibility_spelling_cannot_create_a_source_exception() {
         }
     }
 }
+
+#[test]
+fn normalization_preserves_complete_address_and_scheme_context() {
+    let address = "ConvertProviderResponseToDictionary@synthetic.example";
+    for (input, encoded) in spellings(&format!("Account {address} rejected"))
+        .into_iter()
+        .zip(spellings(address))
+    {
+        let expected = input.replace(&encoded, "[email redacted]");
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, &input), expected, "{input}");
+        }
+    }
+    let value = "MyAppConvertToDictionaryValue";
+    for (input, encoded) in spellings(&format!("Bearer  {value}"))
+        .into_iter()
+        .zip(spellings(value))
+    {
+        for classify in CLASSIFIERS {
+            assert!(!local(classify, &input).contains(&encoded), "{input}");
+        }
+    }
+}
