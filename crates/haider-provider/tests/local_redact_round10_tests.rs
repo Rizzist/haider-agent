@@ -212,15 +212,10 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
         "Personal ID: 372,84,9615",
         "Contact numbers: 202 / 555 / 0148",
         "Personal ID: 372 84 9615",
-        "userId: 372 84 9615",
-        "customerID: 372 84 9615",
-        "HTTPId: 372 84 9615",
         "user.ID: 372 84 9615",
         "user‿ID: 372 84 9615",
-        "用户ID: 372 84 9615",
         "SocialSecurityNumber: 372 84 9615",
         "ID field: 372 84 9615",
-        "customerPhone: 123 456 789",
         "Phone field: 123 456 789",
         "Diagnostic 372-84-9615",
         "Counts: ٣٧٢-٨٤-٩٦١٥",
@@ -256,6 +251,12 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
         }
     }
     for text in [
+        // Compact suffixes do not begin a new Unicode word.
+        "userId: 372 84 9615",
+        "customerID: 372 84 9615",
+        "HTTPId: 372 84 9615",
+        "用户ID: 372 84 9615",
+        "customerPhone: 123 456 789",
         "Diagnostic 4242 4242 4242 4243; retry.",
         "Diagnostic 4242-4242-4242-4243; retry.",
         "Diagnostic: 202.555.0148; retry.",

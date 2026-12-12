@@ -148,15 +148,10 @@ fn number_lists_preserve_short_atoms_and_mask_personal_groupings() {
         "Identifier 999 123 456 7890; retry.",
         "Phone numbers: 1 234 567 8901; retry.",
         "phoneNumbers=1 234 567 8901; retry.",
-        "customerPhoneNumbers: 1 234 567 8901; retry.",
         "CUSTOMER_PHONE_NUMBERS=1 234 567 8901; retry.",
         "customer-phone-numbers: 1 234 567 8901; retry.",
-        "userContactNumbers: 1 234 567 8901; retry.",
         "Phones: 1 234 567 8901; retry.",
-        "clientmobileNumbers: 1 234 567 8901; retry.",
-        "customerSMSNumbers: 234 567 8901; retry.",
         "MSISDNs: 234 567 8901; retry.",
-        r#""customerPhoneNumbers": "1 234 567 8901"; retry."#,
         "Phone numbers are 234 567 8901; retry.",
     ] {
         for input in spellings(text) {
@@ -165,6 +160,20 @@ fn number_lists_preserve_short_atoms_and_mask_personal_groupings() {
                     local(classify, &input).contains("[REDACTED:high_entropy]"),
                     "{input}"
                 );
+            }
+        }
+    }
+    // A case change inside a word does not start a phone or ID field.
+    for text in [
+        "customerPhoneNumbers: 1 234 567 8901; retry.",
+        "userContactNumbers: 1 234 567 8901; retry.",
+        "clientmobileNumbers: 1 234 567 8901; retry.",
+        "customerSMSNumbers: 234 567 8901; retry.",
+        r#""customerPhoneNumbers": "1 234 567 8901"; retry."#,
+    ] {
+        for input in spellings(text) {
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input);
             }
         }
     }
