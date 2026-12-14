@@ -65,6 +65,13 @@ use zeroize::Zeroizing;
 use crate::accounts::AccountsSnapshot;
 use crate::oauth::CredentialBroker;
 
+#[path = "usage_attribution.rs"]
+mod attribution;
+
+#[cfg(test)]
+#[path = "usage_attribution_tests.rs"]
+mod usage_attribution_tests;
+
 /// Injected token seam: how the service obtains a bearer token for one
 /// OAuth descriptor. Production is the SAME [`CredentialBroker`] that
 /// provider construction uses (its refresh single-flight paces token work);
@@ -762,7 +769,8 @@ impl UsageReportService {
         &self,
         store: &haider_core::SqliteStoreHandle,
     ) -> Result<UsageReportV1, haider_protocol::error::HaiderError> {
-        let local = collect_local_stats(store).await?;
+        let mut origins = attribution::DeviceOrigins::default();
+        let local = collect_local_stats(store, &mut origins).await?;
         let generated_at_ms = (self.clock)();
         let mut journal_resets = collect_device_reset_history(store, generated_at_ms).await?;
         let haider_code_plans = self.haider_code_plans.lock().await.clone();
@@ -857,6 +865,7 @@ impl UsageReportService {
             merge_orchestration_usage(&mut orchestration, &account.local.orchestration);
         }
         Ok(UsageReportV1 {
+            attribution: origins.finish(),
             generated_at_ms,
             accounts,
             orchestration,
@@ -1267,6 +1276,8 @@ impl TokenTotals {
 
 #[derive(serde::Serialize, Deserialize)]
 struct UsagePayload {
+    #[serde(default, deserialize_with = "attribution::usage_source")]
+    source: Option<haider_protocol::provider::UsageSource>,
     #[serde(default)]
     input: u64,
     #[serde(default)]
@@ -1291,6 +1302,8 @@ struct UsagePayload {
 
 #[derive(serde::Serialize, Deserialize)]
 struct UsageAccountPayload {
+    #[serde(default, deserialize_with = "attribution::usage_source")]
+    source: Option<haider_protocol::provider::UsageSource>,
     account: CredentialAlias,
     #[serde(default)]
     input: u64,
@@ -2736,6 +2749,7 @@ const SCAN_PAGE_BYTES: usize = 512 * 1024;
 /// Scans every durable session and folds per-account local stats.
 async fn collect_local_stats(
     store: &haider_core::SqliteStoreHandle,
+    origins: &mut attribution::DeviceOrigins,
 ) -> Result<HashMap<CredentialAlias, LocalUsageStatsV1>, haider_protocol::error::HaiderError> {
     let mut totals = HashMap::new();
     for session_id in store.session_ids().await? {
@@ -2749,6 +2763,7 @@ async fn collect_local_stats(
             .map(|metadata| metadata.created_at_ms)
             .unwrap_or(0);
         let mut folder = SessionFolder::new(&initial_model);
+        let mut context = attribution::SessionContext::default();
         let mut since_seq = 0;
         loop {
             let page = store
@@ -2771,9 +2786,14 @@ async fn collect_local_stats(
                     .unwrap_or(0);
             }
             for envelope in &page {
+                context.observe(envelope);
                 folder.push(envelope);
             }
         }
+        let autonomous = metadata
+            .as_ref()
+            .is_some_and(|meta| !meta.interaction_mode.is_interactive());
+        origins.include(&folder, &context, &session_id, autonomous);
         let stats = folder.finish();
         if !stats.tokens.is_empty() || stats.lines_added > 0 || stats.lines_removed > 0 {
             attribute_session(&mut totals, created_at_ms, stats);

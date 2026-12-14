@@ -63,6 +63,7 @@ fn fixture_report() -> UsageReportV1 {
         retry_at_ms: None,
     };
     let mut report = UsageReportV1 {
+        attribution: Vec::new(),
         generated_at_ms: 1_790_182_800_000,
         accounts: vec![
             account(

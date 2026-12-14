@@ -635,6 +635,7 @@ fn sessions_row_activation_switches_to_the_selected_session() {
 
 fn usage_report() -> UsageReportV1 {
     UsageReportV1 {
+        attribution: Vec::new(),
         generated_at_ms: 1_726_000_000_000,
         accounts: vec![
             AccountUsageReportV1 {

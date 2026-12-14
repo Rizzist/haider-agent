@@ -120,6 +120,7 @@ fn idle_oauth_stats() -> LocalUsageStatsV1 {
 /// (metered + unavailable), an API-key local-only provider.
 fn report() -> UsageReportV1 {
     UsageReportV1 {
+        attribution: Vec::new(),
         generated_at_ms: GENERATED_AT_MS,
         accounts: vec![
             AccountUsageReportV1 {

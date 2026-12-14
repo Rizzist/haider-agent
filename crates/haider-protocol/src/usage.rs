@@ -308,6 +308,111 @@ pub struct UsageReportV1 {
         skip_serializing_if = "crate::orchestration::OrchestrationUsageV1::is_empty"
     )]
     pub orchestration: crate::orchestration::OrchestrationUsageV1,
+    /// Device-wide, exclusive provider usage, including requests without a
+    /// configured account. An older daemon omits this projection.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attribution: Vec<UsageAttributionV1>,
+}
+
+/// One provider's share of the journal. Rows partition its usage. Neither
+/// cache reads nor reasoning included in output are extra tokens.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageAttributionV1 {
+    pub provider: String,
+    pub origins: Vec<UsageOriginRowV1>,
+    pub cache: PromptCacheSummaryV1,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum UsageOriginV1 {
+    Main,
+    Compaction,
+    Subagent {
+        id: String,
+    },
+    /// Request context following a successful SKILL.md read. This does
+    /// not measure the cost of the file itself.
+    SkillRead {
+        name: String,
+    },
+    Workflow {
+        id: String,
+    },
+    Monitor {
+        id: String,
+    },
+    Automation {
+        id: String,
+    },
+    #[serde(other)]
+    Unattributed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageOriginRowV1 {
+    pub origin: UsageOriginV1,
+    pub tokens: OriginTokensV1,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OriginTokensV1 {
+    pub input: u64,
+    pub output: u64,
+    pub additional_reasoning: u64,
+}
+
+impl OriginTokensV1 {
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        self.input
+            .saturating_add(self.output)
+            .saturating_add(self.additional_reasoning)
+    }
+
+    pub fn add(&mut self, other: &Self) {
+        self.input = self.input.saturating_add(other.input);
+        self.output = self.output.saturating_add(other.output);
+        self.additional_reasoning = self
+            .additional_reasoning
+            .saturating_add(other.additional_reasoning);
+    }
+}
+
+/// Counts cover response-local, provider-reported requests only. A complete
+/// rate requires positive covered input and no uncovered input. TTL buckets
+/// compare a recorded gap to the preceding cache lifetime, never a clock
+/// prediction of provider-side residency.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptCacheSummaryV1 {
+    pub covered_input: u64,
+    pub read_input: u64,
+    pub unavailable: u64,
+    pub hits: u64,
+    pub misses: std::collections::BTreeMap<CacheMissReasonV1, u64>,
+    pub warm: u64,
+    pub cold: u64,
+    /// Records excluded from the provider total, e.g. local estimates.
+    pub non_provider: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum CacheMissReasonV1 {
+    ModelSwitch,
+    Compaction,
+    ToolList,
+    Configuration,
+    System,
+    History,
+    TtlElapsed,
+    WithinTtl,
+    BelowMinimum,
+    NoControl,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Per-account entry: descriptor coordinates (never secrets), the provider

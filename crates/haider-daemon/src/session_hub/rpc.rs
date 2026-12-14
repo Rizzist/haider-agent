@@ -17791,6 +17791,7 @@ impl HubConnection {
                 request_id,
                 body: ResponseBody::UsageReport {
                     report: haider_protocol::usage::UsageReportV1 {
+                        attribution: Vec::new(),
                         generated_at_ms: 0,
                         accounts: Vec::new(),
                         orchestration: Default::default(),

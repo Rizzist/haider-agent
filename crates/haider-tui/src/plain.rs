@@ -910,6 +910,16 @@ pub fn usage_plain(model: &crate::app::AppModel) -> String {
         }
         return out;
     };
+    if usage.scope == crate::app::UsageScope::Origins {
+        for row in crate::usage_origins::rows(report, usage.filter.as_deref(), &model.chips, 120) {
+            out.push_str(&row.text);
+            out.push('\n');
+        }
+        return out;
+    }
+    if !report.attribution.is_empty() {
+        out.push_str("o origins — token breakdown and prompt cache\n");
+    }
     if report.accounts.is_empty() {
         out.push_str("no accounts known — /login adds one\n");
         return out;

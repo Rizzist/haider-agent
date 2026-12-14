@@ -92,7 +92,7 @@ pub const HELP_TEXT: &[&str] = &[
     "  /ssh [scope …]       saved remote machines — remote output is untrusted",
     "  /shells           local + SSH terminal registry — close from the list",
     "  /monitors          existing session monitor details",
-    "  /usage [history|models|calendar|global|accounts] [provider] — cross-provider usage; s cycles scopes",
+    "  /usage [history|models|calendar|global|accounts|origins] [provider] — s cycles scopes, o shows origins",
     "  /accounts          provider credentials — OAuth / API / HuggingFace / OpenCode Zen+Go / custom, pick the active",
     "  /account <alias>   switch the active account for its provider (tab-completes aliases)",
     "  /login <prov> <oauth|api>  add a provider account (OAuth loopback, API key, or custom URL) — /login google signs in through Google's own Antigravity agent",

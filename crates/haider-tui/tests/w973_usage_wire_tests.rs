@@ -290,6 +290,7 @@ fn live_calendar() -> AppModel {
     let mut a = account();
     a.reset_credits = Some(credits());
     model.usage.apply_report(UsageReportV1 {
+        attribution: Vec::new(),
         generated_at_ms: NOW,
         accounts: vec![a],
         orchestration: Default::default(),

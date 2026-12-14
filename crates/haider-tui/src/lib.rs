@@ -53,6 +53,7 @@ pub mod toolfold;
 pub mod toolview;
 pub mod usage_apply;
 pub mod usage_detail;
+mod usage_origins;
 pub mod usage_time;
 pub mod wordmark;
 
