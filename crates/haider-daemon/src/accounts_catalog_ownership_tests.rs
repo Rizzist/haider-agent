@@ -107,19 +107,29 @@ impl Fixture {
     }
 
     pub(super) async fn public_credentials() -> Self {
-        let names = std::collections::BTreeSet::from([HAIDER_CODE_PROVIDER_NAME.to_owned()]);
-        let profiles = initial_provider_profiles(&names, INITIAL_MODEL);
+        Self::builtin_credentials(
+            HAIDER_CODE_PROVIDER_NAME,
+            vec![Ok(catalog(16384)), Ok(catalog(8192))],
+        )
+        .await
+    }
+
+    pub(super) async fn builtin_credentials(
+        provider: &'static str,
+        listings: Vec<Result<DiscoveredCatalog, CatalogError>>,
+    ) -> Self {
+        let names = std::collections::BTreeSet::from([provider.to_owned()]);
         let providers = ProviderRegistry::new(
             Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
-            profiles,
+            initial_provider_profiles(&names, INITIAL_MODEL),
             Arc::new(CachedProviderModelSource::default()),
         )
-        .expect("public credentialed registry");
+        .expect("built-in credentialed registry");
         Self::start(
-            vec![Ok(catalog(16384)), Ok(catalog(8192))],
+            listings,
             None,
             false,
-            HAIDER_CODE_PROVIDER_NAME,
+            provider,
             AuthMethod::ApiKey,
             providers,
             None,
@@ -4204,7 +4214,12 @@ async fn quota_catalog_descriptor_and_endpoint_changes_cannot_reuse_admitted_fac
             .hub
             .validate_quota_resolved_catalog(&metadata, Some(actual_alias))
             .expect_err("resolved account must own admitted catalog");
-        assert!(error.message.contains("quota wait resolved account"));
+        let reason = if variant == "retirement" {
+            "no matching account"
+        } else {
+            "no longer matches"
+        };
+        assert!(error.message.contains(reason), "{variant}: {error:?}");
         let scoped = f
             .hub
             .restore_quota_account_catalog(&mut view, &metadata)
@@ -4549,7 +4564,8 @@ async fn quota_catalog_owned_listing_failure_never_drops_the_admitted_ceiling() 
                             assert!(closure.iter().any(|payload| matches!(payload,
                                 EventPayload::RunFailed { presentation: Some(presentation), .. }
                                     if presentation.detail.contains("account catalog")
-                                        && presentation.detail.contains("refresh")
+                                        && presentation.detail.contains("unsupported at this endpoint")
+                                        && presentation.detail.contains("Choose an account that can list models")
                                         && presentation.subcode.as_str() != "run-recovery-interrupted"
                             )), "restart must show the catalog refusal, not a generic interruption: {closure:?}");
                             let owner_only = HaiderError::new(

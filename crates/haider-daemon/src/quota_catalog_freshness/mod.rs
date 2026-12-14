@@ -253,52 +253,75 @@ fn refreshed_custom_listings(update: Update) -> Vec<Result<DiscoveredCatalog, Ca
 #[tokio::test]
 async fn quota_dispatch_missing_limits_respects_each_bound_and_ignores_the_default_account() {
     use haider_protocol::output_budget::SessionOutputBudgetSourceV1;
-    for (source, fields, expected) in [
-        (CatalogSource::DeepSeekApi, serde_json::json!({}), 12000),
+    for (provider, source, fields, expected) in [
         (
+            DEEPSEEK_PROVIDER_NAME,
+            CatalogSource::DeepSeekApi,
+            serde_json::json!({}),
+            12000,
+        ),
+        (
+            HAIDER_CODE_PROVIDER_NAME,
             CatalogSource::HaiderCodeApi,
             serde_json::json!({"max_output_tokens": 777}),
             777,
         ),
         (
+            XAI_PROVIDER_NAME,
             CatalogSource::XaiApi,
             serde_json::json!({"context_window": 2048}),
             1024,
         ),
     ] {
-        let mut entry = fields;
-        entry["id"] = MODEL.into();
-        let models = haider_provider::parse_catalog(source, &serde_json::json!({"data": [entry]}))
+        let listing = |mut entry: serde_json::Value| {
+            entry["id"] = MODEL.into();
+            let models = haider_provider::parse_catalog(
+                source.clone(),
+                &serde_json::json!({"data": [entry]}),
+            )
             .expect("built-in model listing");
-        let (f, lease, initial) = fixture_mode_catalogs(
+            Ok(DiscoveredCatalog { models, etag: None })
+        };
+        let f = Fixture::builtin_credentials(
+            provider,
             vec![
-                Ok(catalog(128)),
-                Ok(catalog(16384)),
-                Ok(DiscoveredCatalog { models, etag: None }),
-                Ok(catalog(128)),
+                listing(fields),
+                listing(serde_json::json!({"max_output_tokens": 128})),
             ],
-            false,
-            false,
-            BoundaryMode::Native,
         )
         .await;
-        let resolver = quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
-        resolver.revalidate_resume().await.expect("admit B");
-        resolver
-            .refresh(&initial.model, "{}")
-            .await
-            .expect("resolve B");
-        let pair = f
+        publish_b(&f).await;
+        let mut route = f
             .hub
-            .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+            .session_metadata(&f.session)
             .await
             .expect("read")
-            .expect("pair");
-        let mut route = initial;
-        pair.restore_metadata(&mut route).expect("route");
+            .expect("metadata");
+        route.model = MODEL.into();
+        route.account_alias = Some("b".into());
+        route.max_tokens = 12000;
         route.max_tokens_source = Some(SessionOutputBudgetSourceV1::UserSet { requested: 16000 });
-        publish_b(&f).await;
-        f.publish_a().await;
+        let mut view = f
+            .hub
+            .accounts()
+            .expect("facade")
+            .expect("accounts")
+            .management
+            .read()
+            .expect("B listing");
+        view.scope_catalog_for_account(provider, Some("b"));
+        let authority =
+            crate::model_select::ModelSelectionAuthority::new(None, Some(view.providers));
+        route.model_catalog_key = Some(
+            authority
+                .quota_account_catalog_key(provider, MODEL)
+                .expect("B owns this listing"),
+        );
+        // Public model listings are shared. A private refresh on A must
+        // never supply a limit missing from B's listing.
+        if provider != HAIDER_CODE_PROVIDER_NAME {
+            f.publish_a().await;
+        }
         assert_eq!(
             f.hub
                 .quota_dispatch_budget(&route, Some("b"), 12000, 0)
@@ -315,7 +338,7 @@ async fn quota_dispatch_missing_limits_respects_each_bound_and_ignores_the_defau
                 47
             );
         }
-        let pending = catalog_scope(&f, PROVIDER);
+        let pending = catalog_scope(&f, provider);
         f.store
             .begin_account_lifecycle_change_blocking(&pending)
             .expect("pending change");
@@ -325,7 +348,6 @@ async fn quota_dispatch_missing_limits_respects_each_bound_and_ignores_the_defau
             .await
             .expect_err("pending account must refuse");
         assert!(error.message.contains("pending"), "{error:?}");
-        drop(lease);
         f.close().await;
     }
 }
