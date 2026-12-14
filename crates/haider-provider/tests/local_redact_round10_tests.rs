@@ -1,23 +1,8 @@
 #![allow(clippy::expect_used)]
 //! Standard identifier membership and independent source/number judgments.
-use haider_provider::{
-    ProviderError, replay_anthropic_http_error, replay_gemini_http_error, replay_openai_http_error,
-};
+mod corpus;
 
-type Classifier = fn(u16, Option<&str>, &[u8]) -> ProviderError;
-const CLASSIFIERS: [Classifier; 3] = [
-    replay_anthropic_http_error,
-    replay_gemini_http_error,
-    replay_openai_http_error,
-];
-
-fn local(classify: Classifier, input: &str) -> String {
-    let body = serde_json::json!({"error":{"type":"permission_error","message":input}}).to_string();
-    let error = classify(403, None, body.as_bytes());
-    error
-        .provider_raw_detail
-        .unwrap_or(error.presentation.detail)
-}
+use corpus::{CLASSIFIERS, local, source_masks};
 
 fn spellings(value: &str) -> [String; 3] {
     [
@@ -309,6 +294,7 @@ fn explicit_phone_id_and_long_number_formats_remain_masked() {
 
 #[test]
 fn astra_round10_identifier_and_number_list_corpora() {
+    let masks = source_masks();
     for corpus in [
         include_str!("corpus/astra_round10/round3-corpus.jsonl"),
         include_str!("corpus/astra_round10/supplement-corpus.jsonl"),
@@ -331,8 +317,10 @@ fn astra_round10_identifier_and_number_list_corpora() {
             for classify in CLASSIFIERS {
                 let actual = local(classify, input);
                 if let Some(expected) = row["expected"].as_str() {
+                    let id = row["id"].as_str().expect("id");
+                    let expected = masks.get(id).map_or(expected, String::as_str);
                     let expected = haider_protocol::error::neutralize_local_text(expected);
-                    assert_eq!(actual, expected, "{}", row["id"]);
+                    assert_eq!(actual, expected, "{id}");
                 } else {
                     let hidden = row["secret"].as_str().expect("secret");
                     assert!(!actual.contains(hidden), "{}: {actual}", row["id"]);

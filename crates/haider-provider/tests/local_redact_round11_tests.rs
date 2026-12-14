@@ -1,23 +1,8 @@
 #![allow(clippy::expect_used)]
 //! Bounded source exceptions and whole-word phone/ID labels.
-use haider_provider::{
-    ProviderError, replay_anthropic_http_error, replay_gemini_http_error, replay_openai_http_error,
-};
+mod corpus;
 
-type Classifier = fn(u16, Option<&str>, &[u8]) -> ProviderError;
-const CLASSIFIERS: [Classifier; 3] = [
-    replay_anthropic_http_error,
-    replay_gemini_http_error,
-    replay_openai_http_error,
-];
-
-fn local(classify: Classifier, input: &str) -> String {
-    let body = serde_json::json!({"error":{"type":"permission_error","message":input}}).to_string();
-    let error = classify(403, None, body.as_bytes());
-    error
-        .provider_raw_detail
-        .unwrap_or(error.presentation.detail)
-}
+use corpus::{CLASSIFIERS, local, source_masks};
 
 fn spellings(value: &str) -> [String; 4] {
     [
@@ -284,4 +269,74 @@ fn normalization_preserves_complete_address_and_scheme_context() {
             assert!(!local(classify, &input).contains(&encoded), "{input}");
         }
     }
+}
+
+#[test]
+fn ordinary_source_names_and_frames_stay_readable() {
+    let mut masks = source_masks();
+    // Exact text catches both new and wider masks. The original matrix groups
+    // file names with other readable controls, so check that entire group.
+    for (corpus, readable, masked) in [
+        (include_str!("fixtures/astra_round8/corpus.jsonl"), 200, 0),
+        (
+            include_str!("corpus/astra_round9/fresh-corpus.jsonl"),
+            325,
+            0,
+        ),
+        (
+            include_str!("corpus/astra_round9/source-siblings.jsonl"),
+            195,
+            36,
+        ),
+        (
+            include_str!("corpus/astra_round10/round3-corpus.jsonl"),
+            273,
+            33,
+        ),
+        (
+            include_str!("corpus/astra_round10/supplement-corpus.jsonl"),
+            60,
+            96,
+        ),
+        (
+            include_str!("corpus/astra_round11/round4-corpus.jsonl"),
+            158,
+            67,
+        ),
+    ] {
+        let mut counts = (0, 0);
+        for line in corpus.lines() {
+            let row: serde_json::Value = serde_json::from_str(line).expect("fixture");
+            if !matches!(
+                row["group"].as_str().expect("group"),
+                "control"
+                    | "source-expression"
+                    | "language-frames"
+                    | "frame-time-prose"
+                    | "source-grammar"
+                    | "python-frame"
+                    | "source-keep"
+                    | "source-r2-derived"
+                    | "source-valid"
+                    | "source-control"
+            ) {
+                continue;
+            }
+            let id = row["id"].as_str().expect("id");
+            let input = row["input"].as_str().expect("input");
+            assert_eq!(row["expected"], input.trim(), "{id}");
+            let expected = if let Some(mask) = masks.remove(id) {
+                counts.1 += 1;
+                mask
+            } else {
+                counts.0 += 1;
+                haider_protocol::error::neutralize_local_text(input.trim())
+            };
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, input), expected, "{id}");
+            }
+        }
+        assert_eq!(counts, (readable, masked));
+    }
+    assert!(masks.is_empty(), "unmatched source names: {masks:?}");
 }

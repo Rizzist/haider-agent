@@ -1,23 +1,8 @@
 #![allow(clippy::expect_used)]
 //! Stack frames and number lists, including Astra's unchanged synthetic inputs.
-use haider_provider::{
-    ProviderError, replay_anthropic_http_error, replay_gemini_http_error, replay_openai_http_error,
-};
+mod corpus;
 
-type Classifier = fn(u16, Option<&str>, &[u8]) -> ProviderError;
-const CLASSIFIERS: [Classifier; 3] = [
-    replay_anthropic_http_error,
-    replay_gemini_http_error,
-    replay_openai_http_error,
-];
-
-fn local(classify: Classifier, input: &str) -> String {
-    let body = serde_json::json!({"error":{"type":"permission_error","message":input}}).to_string();
-    let error = classify(403, None, body.as_bytes());
-    error
-        .provider_raw_detail
-        .unwrap_or(error.presentation.detail)
-}
+use corpus::{CLASSIFIERS, local, source_masks};
 
 fn spellings(value: &str) -> [String; 3] {
     [
@@ -32,6 +17,7 @@ fn spellings(value: &str) -> [String; 3] {
 
 #[test]
 fn astra_round9_source_and_number_controls() {
+    let masks = source_masks();
     for corpus in [
         include_str!("corpus/astra_round9/fresh-corpus.jsonl"),
         include_str!("corpus/astra_round9/source-siblings.jsonl"),
@@ -51,9 +37,11 @@ fn astra_round9_source_and_number_controls() {
                 continue;
             }
             let input = row["input"].as_str().expect("input");
+            let id = row["id"].as_str().expect("id");
             let expected = row["expected"].as_str().expect("expected");
+            let expected = masks.get(id).map_or(expected, String::as_str);
             for classify in CLASSIFIERS {
-                assert_eq!(local(classify, input), expected, "{}", row["id"]);
+                assert_eq!(local(classify, input), expected, "{id}");
             }
         }
     }
