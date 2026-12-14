@@ -377,7 +377,15 @@ impl ManagementSnapshot {
                 evidence
                     .facts
                     .insert(scope.clone(), AccountCatalogFacts::Updating);
-                return Err(updating());
+                // A private account change can share the listing's scope.
+                // Refreshing models cannot finish the account change.
+                return Err(
+                    if lifecycle_changes.iter().any(|change| change.scope == scope) {
+                        lifecycle::pending_error()
+                    } else {
+                        updating()
+                    },
+                );
             }
             let generation = {
                 let evidence = context

@@ -347,7 +347,10 @@ async fn quota_dispatch_missing_limits_respects_each_bound_and_ignores_the_defau
             .quota_dispatch_budget(&route, Some("b"), 12000, 0)
             .await
             .expect_err("pending account must refuse");
-        assert!(error.message.contains("pending"), "{error:?}");
+        assert!(
+            error.message.contains("pending account change"),
+            "{error:?}"
+        );
         f.close().await;
     }
 }
