@@ -1044,6 +1044,10 @@ pub(crate) struct ActiveRunOutputPairSnapshot {
     pub latest_rebind_seq: u64,
     pub quota_budget_owned: bool,
     pub quota_resume_pending: bool,
+    /// Producer of the last resolved adapter. This observation belongs to
+    /// the run, even when an explicit budget left the session unscoped.
+    #[serde(default)]
+    pub served_catalog_key: Option<String>,
     quota_budget_ceiling: Option<u64>,
     pub run_id: RunId,
     pub provider: String,
@@ -1130,6 +1134,8 @@ enum RunOutputPairChange {
         provider: Option<String>,
         model: Option<String>,
         route: haider_protocol::session::RunOutputRouteSnapshotV1,
+        #[serde(default)]
+        served_catalog_key: Option<String>,
         quota_selection: Option<haider_protocol::session::RunOutputQuotaSelectionV1>,
     },
 }
@@ -9303,8 +9309,24 @@ impl HubStoreHandle {
         metadata: &haider_protocol::session::SessionMetadataV1,
         alias: Option<&str>,
     ) -> Result<u64, HaiderError> {
-        self.commit_run_resolved_route(run_id, metadata, alias, None)
+        self.commit_run_resolved_route(run_id, metadata, alias, None, None)
             .await
+    }
+
+    pub(crate) async fn commit_turn_provider_route(
+        &self,
+        run_id: &RunId,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        resolved: &crate::worker::ResolvedTurnProvider,
+    ) -> Result<u64, HaiderError> {
+        self.commit_run_resolved_route(
+            run_id,
+            metadata,
+            resolved.account_alias.as_deref(),
+            resolved.model_catalog_key.clone(),
+            None,
+        )
+        .await
     }
 
     pub(crate) async fn commit_quota_resolved_route(
@@ -9319,6 +9341,7 @@ impl HubStoreHandle {
             run_id,
             metadata,
             alias,
+            None,
             Some(haider_protocol::session::RunOutputQuotaSelectionV1 {
                 resolved_model: metadata.resolved_model.clone(),
                 model_catalog_key: metadata.model_catalog_key.clone(),
@@ -9341,6 +9364,7 @@ impl HubStoreHandle {
         run_id: &RunId,
         metadata: &haider_protocol::session::SessionMetadataV1,
         alias: Option<&str>,
+        served_catalog_key: Option<String>,
         quota_selection: Option<haider_protocol::session::RunOutputQuotaSelectionV1>,
     ) -> Result<u64, HaiderError> {
         let mut route = haider_protocol::session::RunOutputRouteSnapshotV1::capture(metadata);
@@ -9364,17 +9388,18 @@ impl HubStoreHandle {
         } else {
             None
         };
-        if quota_selection.is_none()
-            && route.resolved_seen
-            && route.resolved_alias.as_deref() == alias
-        {
+        let same_account = route.resolved_seen && route.resolved_alias.as_deref() == alias;
+        // A session observation cannot stand in for this run's producer.
+        if quota_selection.is_none() && served_catalog_key.is_none() && same_account {
             return Ok(session_epoch.unwrap_or(current));
         }
         // An accepted session commit owns its epoch, and a run's first
         // resolution keeps its current epoch. Any other served-account change
         // (a refused or diverged session commit) takes a fresh epoch that the
         // session actor allocates atomically with the append below.
-        let fixed_epoch = session_epoch.or((!route.resolved_seen).then_some(current));
+        let fixed_epoch = session_epoch.or((!route.resolved_seen
+            || (quota_selection.is_none() && same_account))
+            .then_some(current));
         route.resolved_alias = alias.map(str::to_owned);
         route.resolved_seen = true;
         let branch_id = self
@@ -9420,6 +9445,9 @@ impl HubStoreHandle {
                             })?;
                             data["provider"] = serde_json::Value::String(route_provider);
                             data["model"] = serde_json::Value::String(route_model);
+                            if let Some(key) = served_catalog_key {
+                                data["served_catalog_key"] = serde_json::Value::String(key);
+                            }
                             if let Some(quota) = quota_selection {
                                 data["quota_selection"] =
                                     serde_json::to_value(quota).map_err(|error| {

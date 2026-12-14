@@ -1614,7 +1614,6 @@ async fn custom_reset_routes() {
                         "ordinary explicit budget needs no catalog provenance"
                     );
                     let run = RunId::new("rebind-test-run");
-                    astra_park_owned(&lease, provider, INITIAL_MODEL, "b").await;
                     let policy = f
                         .hub
                         .provider_lockdown_policy_for_active(provider, false)
@@ -1634,7 +1633,14 @@ async fn custom_reset_routes() {
                         .await
                         .expect("actual account resolution");
                     let producer = built.model_catalog_key.clone().expect("actual B producer");
+                    if pin.is_some() {
+                        lease
+                            .commit_turn_provider_route(&run, &initial, &built)
+                            .await
+                            .expect("record the serving account");
+                    }
                     drop(built);
+                    astra_park_owned(&lease, provider, INITIAL_MODEL, "b").await;
                     if restart {
                         assert!(
                         crate::worker::worker_limit_wait_tests::resume_quota_choice_with_factory(
@@ -1756,6 +1762,106 @@ async fn custom_reset_routes() {
     }
     assert_eq!(rows, 24);
     println!("QUOTA-DISPATCH same-model-reset rows={rows}");
+}
+
+#[tokio::test]
+async fn quota_first_wait_rejects_replaced_or_removed_custom_account_before_resolution() {
+    use crate::worker::ProviderFactory as _;
+    for removed in [false, true] {
+        let mut f = Fixture::custom_with_recovery(
+            vec![Ok(compatible_listing(
+                ProviderApiFamilyWire::OpenAiChatCompletions,
+                INITIAL_MODEL,
+                false,
+            ))],
+            None,
+            false,
+        )
+        .await;
+        publish_b(&f).await;
+        astra_start_owned(
+            &f.hub,
+            &f.session,
+            f.store.worker_generation(),
+            BoundaryMode::Native,
+        )
+        .await;
+        let lease = f
+            .hub
+            .acquire_worker_lease(f.session.clone())
+            .await
+            .expect("lease");
+        let mut initial = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("read")
+            .expect("metadata");
+        assert!(initial.model_catalog_key.is_none());
+        let run = RunId::new("rebind-test-run");
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let factory = AccountsProviderFactory::new_with_management(
+            facade.snapshot.clone(),
+            facade.management.clone(),
+            VaultProvision::Available(facade.vault.clone().expect("synthetic vault")),
+            TuningRecordingBuilder::new(),
+        );
+        let built = factory.resolve_for_turn(&initial).await.expect("resolve");
+        assert_eq!(built.account_alias.as_deref(), Some("b"));
+        assert!(built.model_catalog_key.is_some());
+        // A previous turn may already have observed the same default alias.
+        initial.resolved_route_seen = true;
+        initial.resolved_route_alias = built.account_alias.clone();
+        lease
+            .commit_turn_provider_route(&run, &initial, &built)
+            .await
+            .expect("record the serving account");
+        astra_park_owned(&lease, CUSTOM, INITIAL_MODEL, "b").await;
+
+        f.actor.shutdown().await;
+        let mut view = facade.management.read().expect("snapshot");
+        if removed {
+            view.descriptors.retain(|d| d.alias.as_str() != "b");
+        } else {
+            view.descriptors
+                .iter_mut()
+                .find(|d| d.alias.as_str() == "b")
+                .expect("B")
+                .incarnation += 1;
+        }
+        facade
+            .management
+            .publish_accounts(view.revision + 1, view.descriptors);
+        let recovered = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("read")
+            .expect("metadata");
+        assert!(recovered.model_catalog_key.is_none());
+        let resolver = crate::worker::provider_rebind::DaemonProviderRebindResolver::new(
+            lease.clone(),
+            run,
+            Arc::new(factory),
+            recovered,
+            crate::worker::WebCapabilityDegrade::default(),
+        );
+        let error = resolver
+            .revalidate_resume()
+            .await
+            .expect_err("the first wait owns the original account");
+        drop(resolver);
+        assert!(
+            error.message.contains(if removed {
+                "no matching account"
+            } else {
+                "no longer matches"
+            }),
+            "{error:?}"
+        );
+        drop(lease);
+        f.close().await;
+    }
 }
 
 #[tokio::test]

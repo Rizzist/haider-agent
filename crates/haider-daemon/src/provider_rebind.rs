@@ -94,6 +94,16 @@ pub(super) async fn capture_quota_catalog_coordinate(
                 )
             })?;
         if !pair.quota_budget_owned {
+            // An eligible rotation may serve another alias. A replacement
+            // under the same name must still match the original adapter.
+            if pair.provider == metadata.provider
+                && pair.model_coordinate() == metadata.model_coordinate()
+                && metadata.resolved_route_alias == resolved.account_alias
+                && let Some(expected) = &pair.served_catalog_key
+                && resolved.model_catalog_key.as_ref() != Some(expected)
+            {
+                return Err(crate::accounts::catalog_facts::account_changed());
+            }
             metadata
                 .model_catalog_key
                 .clone_from(&resolved.model_catalog_key);
@@ -256,6 +266,21 @@ pub(super) async fn budget_recovered_quota_selection(
     );
     metadata.max_tokens_source = Some(source);
     let ceiling = pair.budget_ceiling();
+    // Check an ordinary first request's observed producer before resolving
+    // again. Keep it separate from selection so a real rotation is still
+    // possible and a new quota choice can supply its own catalog.
+    if metadata.model_catalog_key.is_none()
+        && !pair.quota_budget_owned
+        && pair.provider == metadata.provider
+        && pair.model_coordinate() == metadata.model_coordinate()
+        && let Some(key) = pair.served_catalog_key.as_ref()
+    {
+        let mut served = metadata.clone();
+        served.model_catalog_key = Some(key.clone());
+        store
+            .hub()
+            .validate_quota_resolved_catalog(&served, served.resolved_route_alias.as_deref())?;
+    }
     if pair.provider != metadata.provider || pair.model != metadata.model || pair.quota_budget_owned
     {
         store
@@ -960,11 +985,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 .await?
         } else {
             self.store
-                .commit_turn_resolved_route(
-                    &self.run_id,
-                    &metadata,
-                    resolved.account_alias.as_deref(),
-                )
+                .commit_turn_provider_route(&self.run_id, &metadata, &resolved)
                 .await?
         };
         metadata.selection_epoch = Some(epoch);

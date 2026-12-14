@@ -10386,11 +10386,7 @@ async fn start_turn(
     )
     .with_event_ids(Arc::clone(&event_ids));
     let route_epoch = lease
-        .commit_turn_resolved_route(
-            &accepted.run_id,
-            metadata,
-            resolved.account_alias.as_deref(),
-        )
+        .commit_turn_provider_route(&accepted.run_id, metadata, &resolved)
         .await?;
     config.selection_epoch = Some(route_epoch);
     let mut route_selection = metadata.clone();

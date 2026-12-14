@@ -693,6 +693,7 @@ impl SessionHub {
                     ActiveRunOutputPairSnapshot {
                         quota_budget_owned: false,
                         quota_resume_pending: false,
+                        served_catalog_key: None,
                         quota_budget_ceiling: None,
                         branch_id: branches.get(run_id).cloned().flatten(),
                         durably_pinned: false,
@@ -748,6 +749,7 @@ impl SessionHub {
                         pair.provider.clone_from(&provider);
                         pair.model.clone_from(&model);
                         pair.resolved_model = None;
+                        pair.served_catalog_key = None;
                         pair.model_catalog_key = model_catalog_key;
                         if let Some(budget) = output_budget {
                             pair.max_tokens = budget.max_tokens;
@@ -815,6 +817,7 @@ impl SessionHub {
                         pair.provider = provider;
                         pair.model = model;
                         pair.resolved_model = None;
+                        pair.served_catalog_key = None;
                         pair.model_catalog_key = model_catalog_key;
                         if let Some(budget) = output_budget {
                             pair.max_tokens = budget.max_tokens;
@@ -829,6 +832,7 @@ impl SessionHub {
                     provider,
                     model,
                     route,
+                    served_catalog_key,
                     quota_selection,
                 } => {
                     if let Some(quota) = quota_selection {
@@ -868,6 +872,7 @@ impl SessionHub {
                                 pair.provider = provider;
                                 pair.model = model;
                                 pair.resolved_model = quota.resolved_model;
+                                pair.served_catalog_key = None;
                                 pair.model_catalog_key = quota.model_catalog_key;
                                 // Legacy max_tokens is only a compatibility field.
                                 // Recovery retains the admitted ceiling, never a saved clamp.
@@ -909,6 +914,7 @@ impl SessionHub {
                             && !pair.route_snapshot.epoch_matches(route.selection_epoch);
                         if !borrowed_epoch {
                             let unscoped_legacy = provider.is_none() || model.is_none();
+                            pair.served_catalog_key = served_catalog_key;
                             pair.route_snapshot.record_resolution(
                                 route,
                                 legacy_checkpoint_tainted && unscoped_legacy,
@@ -944,6 +950,7 @@ impl SessionHub {
                             continue;
                         }
                         last_active_rebind = seq;
+                        pair.served_catalog_key = None;
                         pair.provider.clone_from(&rebound.provider);
                         pair.route_snapshot = route.clone();
                         legacy_checkpoint_tainted = false;
@@ -1317,6 +1324,7 @@ impl SessionHub {
                                 ActiveRunOutputPairSnapshot {
                                     quota_budget_owned: false,
                                     quota_resume_pending: false,
+                                    served_catalog_key: None,
                                     quota_budget_ceiling: None,
                                     branch_id: event.branch_id.clone(),
                                     durably_pinned: true,
@@ -1347,6 +1355,10 @@ impl SessionHub {
                         == haider_protocol::session::RunOutputProviderRouteV1::RESOLVED_KIND
                         || kind == haider_protocol::session::RunOutputRouteSnapshotV1::RESOLVED_KIND
                     {
+                        let served_catalog_key = data
+                            .get("served_catalog_key")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned);
                         let quota_selection = data
                             .get("quota_selection")
                             .cloned()
@@ -1394,6 +1406,7 @@ impl SessionHub {
                                 provider,
                                 model,
                                 route,
+                                served_catalog_key,
                                 quota_selection,
                             },
                         ));

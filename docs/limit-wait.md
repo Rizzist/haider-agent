@@ -85,6 +85,10 @@ current limits; a later catalog refresh can neither restore the previous account
 nor raise the run ceiling. Older private switch records without an admitted
 catalog refuse and require a new explicit provider or model choice.
 
+The first request records the serving account with the run, including when a
+user budget needs no model limits. Replacing the credential under the same
+account name during a wait requires a new selection.
+
 If another account publishes a catalog, dispatch uses the selected account's
 matching durable catalog. Current refusals take priority over older cached models.
 A listed model can omit either or both limits. At reset, Haider uses the same
