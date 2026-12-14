@@ -2,7 +2,7 @@
 use super::*;
 use crate::provider_registry::{AccountCatalogFacts, ProviderInventory};
 
-fn unavailable() -> HaiderError {
+pub(crate) fn unavailable() -> HaiderError {
     HaiderError::new(
         ErrorCode::ProviderError,
         "quota wait account catalog is unavailable; refresh models for the selected account",
@@ -13,7 +13,7 @@ fn unavailable() -> HaiderError {
 fn updating() -> HaiderError {
     HaiderError::new(
         ErrorCode::ProviderError,
-        "quota wait account catalog is being refreshed; refresh or reselect the account",
+        "quota wait account catalog update is pending. Finish the update or refresh models for this account",
         true,
     )
 }
@@ -55,24 +55,26 @@ pub(crate) enum AccountCatalogRead {
     Declared(Box<ProviderSummaryWire>, u64),
 }
 
-pub(crate) fn unavailable_catalog_limits() -> HaiderError {
+pub(crate) fn refusal(reason: &str) -> HaiderError {
     HaiderError::new(
         ErrorCode::ProviderError,
-        "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
+        format!("quota wait account catalog {reason}"),
         false,
     )
 }
 
-pub(crate) fn catalog_has_model_limits(
-    models: &[haider_provider::DiscoveredModel],
-    selected: &str,
-) -> bool {
-    models.iter().any(|model| {
-        model.slug == selected
-            && model.visible
-            && model.max_output_tokens.is_some_and(|maximum| maximum > 0)
-            && model.context_window.is_some_and(|window| window > 1)
-    })
+pub(crate) fn model_unlisted() -> HaiderError {
+    refusal("no longer lists the selected model. Choose a listed model for this account")
+}
+
+pub(crate) fn account_missing() -> HaiderError {
+    refusal("has no matching account. Select an available account and model")
+}
+
+pub(crate) fn account_changed() -> HaiderError {
+    refusal(
+        "changed because the account, credential or endpoint no longer matches. Select the current account and model again",
+    )
 }
 
 impl ManagementSnapshot {
@@ -101,20 +103,31 @@ impl ManagementSnapshot {
                     .providers
                     .iter_mut()
                     .find(|row| row.provider == *provider)
-                    .ok_or_else(unavailable_catalog_limits)? = *summary;
+                    .ok_or_else(unavailable)? = *summary;
                 return Ok(());
             }
         };
         view.catalog_generation = Some(generation);
         let models = match &inventory {
-            crate::provider_registry::ProviderInventory::Fetched { models, .. }
-            | crate::provider_registry::ProviderInventory::Stale { models, .. } => models,
-            _ => return Err(unavailable_catalog_limits()),
+            ProviderInventory::Fetched { models, .. } | ProviderInventory::Stale { models, .. } => {
+                models
+            }
+            ProviderInventory::Rejected { .. } => {
+                return Err(refusal(
+                    "request was rejected. Check account access and refresh models",
+                ));
+            }
+            ProviderInventory::Unsupported { .. } => {
+                return Err(refusal(
+                    "is unsupported at this endpoint. Choose an account that can list models",
+                ));
+            }
+            _ => return Err(unavailable()),
         };
         let profile = view
             .catalog_profiles
             .get(provider)
-            .ok_or_else(unavailable_catalog_limits)?;
+            .ok_or_else(unavailable)?;
         let descriptor = view.descriptors.iter().find(|row| {
             row.provider == *provider
                 && alias.map_or(row.active, |alias| row.alias.as_str() == alias)
@@ -129,15 +142,26 @@ impl ManagementSnapshot {
         let mut summary =
             crate::provider_registry::project_inventory_summary(profile, inventory.clone(), ready);
         let selected = summary.canonical_model_selector(metadata.model_coordinate());
-        if !catalog_has_model_limits(models, selected) {
-            return Err(unavailable_catalog_limits());
+        // The summary may also contain maintained or configured models. Only
+        // the serving account's raw listing proves remote membership. Missing
+        // fields use ordinary model selection defaults, just as on the first turn.
+        let model = models
+            .iter()
+            .find(|row| row.slug == selected && row.visible)
+            .ok_or_else(model_unlisted)?;
+        if model.max_output_tokens == Some(0)
+            || model.context_window.is_some_and(|window| window <= 1)
+        {
+            return Err(refusal(
+                "reports no usable output or context space. Choose a model with a larger budget",
+            ));
         }
         summary.catalog_scope = crate::accounts::catalog_scope_for_descriptor(profile, descriptor);
         *view
             .providers
             .iter_mut()
             .find(|row| row.provider == *provider)
-            .ok_or_else(unavailable_catalog_limits)? = summary;
+            .ok_or_else(unavailable)? = summary;
         Ok(())
     }
 
@@ -308,7 +332,7 @@ impl ManagementSnapshot {
                 None => (published.clone(), None),
             };
             if current != published {
-                return Err(lifecycle::pending_error());
+                return Err(account_changed());
             }
             let pending_scopes = store.pending_account_catalog_updates().await?;
             let lifecycle_changes = store.pending_account_lifecycle_change_states().await?;

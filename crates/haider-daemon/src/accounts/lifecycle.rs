@@ -9,7 +9,7 @@ use crate::provider_registry::{CatalogEvidenceCache, ProviderRegistryDocumentV1}
 pub(super) fn pending_error() -> HaiderError {
     HaiderError::new(
         ErrorCode::ProviderError,
-        "quota wait account catalog is unavailable or its account has a lifecycle change pending; finish the change or reselect the account and model",
+        "quota wait account catalog has a pending account change. Finish the change or select another account",
         true,
     )
 }
@@ -137,7 +137,11 @@ impl Authority {
             .profiles
             .get(provider)
             .filter(|p| p.enabled)
-            .ok_or_else(pending_error)?;
+            .ok_or_else(|| {
+                catalog_facts::refusal(
+                    "provider was removed or disabled. Choose an enabled provider",
+                )
+            })?;
         let descriptor = current.descriptors.iter().find(|row| {
             row.provider == provider
                 && alias.map_or(row.active, |alias| row.alias.as_str() == alias)
@@ -146,20 +150,24 @@ impl Authority {
         // unnamed route needs no stored account; named routes and lifecycle
         // fences below still require their ordinary account evidence.
         let injected_keyless = self.injected_route_without_account(provider, alias, descriptor);
-        if descriptor.is_some_and(|row| !usable(&row.status))
-            || (matches!(
-                profile.auth_requirement,
-                ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
-            ) && descriptor.is_none()
-                && !injected_keyless)
+        if descriptor.is_some_and(|row| !usable(&row.status)) {
+            return Err(catalog_facts::refusal(
+                "account is unavailable. Restore account access or select another account",
+            ));
+        }
+        if matches!(
+            profile.auth_requirement,
+            ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
+        ) && descriptor.is_none()
+            && !injected_keyless
         {
-            return Err(pending_error());
+            return Err(catalog_facts::account_missing());
         }
         if !same_dispatch_profile(profile, published_profile)
             || descriptor.map(|row| ProviderModelCacheKey::for_account(provider, row))
                 != published_descriptor.map(|row| ProviderModelCacheKey::for_account(provider, row))
         {
-            return Err(pending_error());
+            return Err(catalog_facts::account_changed());
         }
         let producer = catalog_producer_for_profile(&self.profile, profile, descriptor);
         let scope = self.scope(profile, descriptor);

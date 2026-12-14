@@ -439,7 +439,7 @@ async fn lifecycle_changes_refuse_stale_ready_facts_for_all_request_routes() {
             };
             let (mut f, lease, initial) = if selected_provider == CUSTOM {
                 let f = Fixture::custom_with_recovery(
-                    vec![Ok(catalog(16384)), Ok(catalog(8192))],
+                    custom_listings(),
                     None,
                     change.starts_with("optional auth "),
                 )
@@ -1114,12 +1114,9 @@ async fn lifecycle_delegated_cross_provider_and_private_catalog_refuse_pending_a
     for path in ["delegated", "cross-provider", "private-catalog"] {
         for update in [Update::Same, Update::Grow] {
             let (f, lease, initial) = if path == "private-catalog" {
-                let f = Fixture::custom_with_recovery(
-                    vec![Ok(catalog(16384)), Ok(catalog(8192)), update.catalog()],
-                    None,
-                    false,
-                )
-                .await;
+                let f =
+                    Fixture::custom_with_recovery(refreshed_custom_listings(update), None, false)
+                        .await;
                 admit_fixture(f, false, false, BoundaryMode::Native).await
             } else {
                 fixture(update, path == "cross-provider", true).await
@@ -2004,7 +2001,7 @@ async fn lifecycle_keyless_provider_recreation_retires_the_admitted_source() {
         BoundaryMode::Legacy,
     ] {
         let (mut f, lease, initial) = admit_fixture(
-            Fixture::keyless_custom(vec![Ok(catalog(16384)), Ok(catalog(8192))]).await,
+            Fixture::keyless_custom(custom_listings()).await,
             false,
             false,
             mode,
@@ -2122,7 +2119,7 @@ async fn lifecycle_keyless_provider_recreation_retires_the_admitted_source() {
             .configure(input)
             .expect("recreate provider with different source family");
         assert_ne!(old.api_family, new.api_family);
-        let models = catalog(8192).models;
+        let models = compatible_listing(new.api_family, MODEL, true).models;
         let inventory = ProviderInventory::Fetched {
             owner: Some(ProviderModelCacheKey::public(CUSTOM)),
             models: models.clone(),
@@ -2140,7 +2137,7 @@ async fn lifecycle_keyless_provider_recreation_retires_the_admitted_source() {
             .expect("current public facts");
         let producer =
             catalog_producer_for_profile(&context.profile, &new, None).expect("public source");
-        // Supply valid, identical limits after the completed replacement. A
+        // Supply the same model listing after the completed replacement. A
         // stale adapter must still fail its admitted source coordinate.
         context.cache.lock().expect("evidence").facts.insert(
             catalog_evidence_scope(&producer),
@@ -2286,12 +2283,7 @@ async fn lifecycle_credential_intake_fences_before_failed_vault_writes() {
         ] {
             let (mut f, lease, initial) = if intake == "api-key" {
                 admit_fixture(
-                    Fixture::custom_with_recovery(
-                        vec![Ok(catalog(16384)), Ok(catalog(8192))],
-                        None,
-                        false,
-                    )
-                    .await,
+                    Fixture::custom_with_recovery(custom_listings(), None, false).await,
                     false,
                     false,
                     mode,
@@ -2685,8 +2677,7 @@ async fn lifecycle_oauth_staging_cleanup_failure_keeps_the_record_after_receipt_
 #[tokio::test]
 async fn lifecycle_recovery_publication_failure_keeps_pending_until_a_successful_retry() {
     let (mut f, lease, initial) = admit_fixture(
-        Fixture::custom_with_recovery(vec![Ok(catalog(16384)), Ok(catalog(8192))], None, true)
-            .await,
+        Fixture::custom_with_recovery(custom_listings(), None, true).await,
         false,
         false,
         BoundaryMode::Native,
@@ -2835,8 +2826,7 @@ async fn lifecycle_optional_auth_stored_account_removal_refuses_the_retained_ada
         BoundaryMode::Legacy,
     ] {
         let (f, lease, initial) = admit_fixture(
-            Fixture::custom_with_recovery(vec![Ok(catalog(16384)), Ok(catalog(8192))], None, true)
-                .await,
+            Fixture::custom_with_recovery(custom_listings(), None, true).await,
             false,
             false,
             mode,
@@ -2930,7 +2920,11 @@ async fn lifecycle_optional_auth_stored_account_removal_refuses_the_retained_ada
             .results
             .lock()
             .expect("A catalog response")
-            .push_back(ModelDiscoveryFixture::Return(Ok(catalog(8192))));
+            .push_back(ModelDiscoveryFixture::Return(Ok(compatible_listing(
+                ProviderApiFamilyWire::OpenAiChatCompletions,
+                MODEL,
+                true,
+            ))));
         f.publish_a().await;
         let mut next_turn = metadata.clone();
         next_turn.model_catalog_key = None;
@@ -3060,7 +3054,7 @@ async fn lifecycle_optional_auth_stored_account_removal_refuses_the_retained_ada
 async fn lifecycle_keyless_retained_route_ignores_new_defaults_and_unrelated_account_removal() {
     use crate::worker::ProviderFactory as _;
     let (mut f, lease, initial) = admit_fixture(
-        Fixture::keyless_custom(vec![Ok(catalog(16384)), Ok(catalog(8192))]).await,
+        Fixture::keyless_custom(custom_listings()).await,
         false,
         false,
         BoundaryMode::Native,
@@ -3390,12 +3384,7 @@ async fn lifecycle_failed_persistence_retains_current_target_across_restart() {
             BoundaryMode::Legacy,
         ] {
             let (mut f, lease, initial) = admit_fixture(
-                Fixture::custom_with_recovery(
-                    vec![Ok(catalog(16384)), Ok(catalog(8192))],
-                    None,
-                    true,
-                )
-                .await,
+                Fixture::custom_with_recovery(custom_listings(), None, true).await,
                 false,
                 false,
                 mode,

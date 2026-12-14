@@ -2564,6 +2564,11 @@ impl From<SessionHubError> for DaemonError {
 
 // ──────────── hub: append seam, attachment lifecycle, shutdown ──────────────
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static QUOTA_RESUME_TASK: ();
+}
+
 impl SessionHub {
     pub(crate) fn limit_wait_settings(&self) -> (bool, Option<u64>) {
         (
@@ -3618,6 +3623,11 @@ impl SessionHub {
         session_id: &SessionId,
     ) -> Result<Option<(String, crate::auto_hermetic::ProviderLockdownPolicy)>, SessionHubError>
     {
+        #[cfg(test)]
+        assert!(
+            QUOTA_RESUME_TASK.try_with(|_| ()).is_err(),
+            "quota resume must read lockdown on the blocking pool"
+        );
         match crate::lockdown::global() {
             Ok(manager) => {
                 let profile_id = self.inner.store.cached_profile_installation_id();

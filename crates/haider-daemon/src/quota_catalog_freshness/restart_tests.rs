@@ -301,7 +301,7 @@ async fn reopen_with_lifecycle(
                 .as_ref()
                 .expect_err("pending restart refuses")
                 .message
-                .contains("account catalog is being refreshed; refresh or reselect")
+                .contains("account catalog update is pending")
         );
         tokio::time::timeout(
             haider_platform::TEST_WAIT_TIMEOUT,
@@ -596,9 +596,7 @@ async fn cold_reader_refuses_pending_catalog_even_when_positive_cache_is_empty()
         .await
         .expect_err("old positive cannot hydrate while pending");
     assert!(
-        error
-            .message
-            .contains("account catalog is being refreshed; refresh or reselect"),
+        error.message.contains("account catalog update is pending"),
         "{error:?}"
     );
     drop(resolver);
@@ -643,7 +641,7 @@ async fn not_modified_update_failure_remains_pending_after_restart() {
         actual
             .expect_err("pending NotModified refuses")
             .message
-            .contains("account catalog is being refreshed")
+            .contains("account catalog update is pending")
     );
     assert!(sent.is_empty());
 }
@@ -664,11 +662,7 @@ async fn failed_negative_writes_for_empty_private_catalog_and_credentials_surviv
                 CUSTOM,
                 AuthMethod::ApiKey,
                 Fixture::custom_registry(false),
-                vec![
-                    Ok(catalog(16384)),
-                    Ok(catalog(8192)),
-                    Err(CatalogError::Empty),
-                ],
+                custom_listings_with(Err(CatalogError::Empty)),
             )
         };
         let registry = ProviderRegistry::new(
@@ -728,7 +722,7 @@ async fn failed_negative_writes_for_empty_private_catalog_and_credentials_surviv
             actual
                 .expect_err("pending negative update refuses")
                 .message
-                .contains("account catalog is being refreshed")
+                .contains("account catalog update is pending")
         );
         assert!(sent.is_empty());
     }
@@ -828,12 +822,9 @@ async fn quota_primary_delegated_cross_provider_and_private_catalog_refuse_while
     for path in ["delegated", "cross-provider", "private-catalog"] {
         for update in [Update::Same, Update::Grow] {
             let (f, lease, initial) = if path == "private-catalog" {
-                let f = Fixture::custom_with_recovery(
-                    vec![Ok(catalog(16384)), Ok(catalog(8192)), update.catalog()],
-                    None,
-                    false,
-                )
-                .await;
+                let f =
+                    Fixture::custom_with_recovery(refreshed_custom_listings(update), None, false)
+                        .await;
                 admit_fixture(f, false, false, BoundaryMode::Native).await
             } else {
                 fixture(update, path == "cross-provider", true).await
@@ -976,7 +967,7 @@ async fn failed_management_publication_keeps_pending_after_restart() {
         actual
             .expect_err("unpublished update refuses after restart")
             .message
-            .contains("account catalog is being refreshed")
+            .contains("account catalog update is pending")
     );
     assert!(sent.is_empty());
 }

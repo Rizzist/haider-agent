@@ -1046,7 +1046,7 @@ fn permanent_ids_do_not_inherit_their_remote_default_settings_as_unowned_configu
 }
 
 #[test]
-fn quota_account_catalog_ownership_keeps_advisory_literals_unowned() {
+fn quota_account_catalog_ownership_tracks_listed_advisory_models() {
     use haider_protocol::credential::AuthMethod;
     use haider_protocol::output_budget::SessionOutputBudgetSourceV1;
     use haider_rpc::{ModelDetailSourceWire, ModelOutputLimitSourceWire, ProviderCatalogKindWire};
@@ -1098,14 +1098,18 @@ fn quota_account_catalog_ownership_keeps_advisory_literals_unowned() {
         Some("account-b"),
         "existing derived-budget ownership is preserved"
     );
+    assert_eq!(
+        selected.quota_account_catalog_key("custom", "unlisted"),
+        None
+    );
     for (label, strict, context, limit_source, private, owned) in [
         (
-            "advisory literal",
+            "listed advisory model",
             false,
             None,
             Some(ModelOutputLimitSourceWire::Fallback),
             true,
-            false,
+            true,
         ),
         (
             "authoritative membership",

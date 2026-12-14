@@ -181,12 +181,18 @@ impl Fixture {
     pub(super) fn custom_registry(
         public: bool,
     ) -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
+        Self::compatible_registry(public, ProviderApiFamilyWire::OpenAiChatCompletions)
+    }
+
+    pub(super) fn compatible_registry(
+        public: bool,
+        api_family: ProviderApiFamilyWire,
+    ) -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
         let profile = ProviderProfileV1 {
             catalog_selection_key: None,
-
             provider_id: CUSTOM.into(),
             display_name: "Fixture custom catalog".into(),
-            api_family: ProviderApiFamilyWire::OpenAiChatCompletions,
+            api_family,
             base_url: Some("http://127.0.0.1:32113".into()),
             response_open_timeout_ms: None,
             chunk_idle_timeout_ms: None,

@@ -1,14 +1,11 @@
 //! Select the route owned by this quota wait, never today's next-turn intent.
 use super::*;
+use crate::accounts::catalog_facts;
 
 struct QuotaCatalogSelection {
     model: crate::model_select::ValidatedModelSelection,
     publication: crate::accounts::ManagementPublication,
     account_scoped: bool,
-}
-
-fn unavailable_catalog_limits() -> HaiderError {
-    crate::accounts::catalog_facts::unavailable_catalog_limits()
 }
 
 /// Only admission bound to this particular quota wait may change its route.
@@ -26,7 +23,7 @@ impl SessionHub {
         let accounts = self
             .accounts()
             .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?
-            .ok_or_else(unavailable_catalog_limits)?;
+            .ok_or_else(catalog_facts::unavailable)?;
         accounts
             .management
             .project_quota_catalog(view, metadata, &self.inner.store)
@@ -49,13 +46,22 @@ impl SessionHub {
         else {
             return Ok(());
         };
-        let mut view = accounts.management.read().ok_or_else(|| {
-            HaiderError::new(
-                ErrorCode::ProviderError,
-                "quota wait account catalog is unavailable",
-                true,
-            )
-        })?;
+        let mut view = accounts
+            .management
+            .read()
+            .ok_or_else(catalog_facts::unavailable)?;
+        let account_missing =
+            view.catalog_profiles
+                .get(&metadata.provider)
+                .is_some_and(|profile| {
+                    profile.auth_requirement != haider_rpc::ProviderAuthRequirementWire::None
+                })
+                && resolved_alias.is_some_and(|alias| {
+                    !view
+                        .descriptors
+                        .iter()
+                        .any(|row| row.provider == metadata.provider && row.alias.as_str() == alias)
+                });
         view.scope_catalog_for_account(&metadata.provider, resolved_alias);
         let authority =
             crate::model_select::ModelSelectionAuthority::new(None, Some(view.providers))
@@ -65,11 +71,11 @@ impl SessionHub {
                     resolved_alias,
                 );
         if !authority.catalog_key_is_current(&metadata.provider, expected) {
-            return Err(HaiderError::new(
-                ErrorCode::ProviderError,
-                "quota wait resolved account catalog changed; refresh models and reselect the model",
-                false,
-            ));
+            return Err(if account_missing {
+                catalog_facts::account_missing()
+            } else {
+                catalog_facts::account_changed()
+            });
         }
         Ok(())
     }
@@ -86,11 +92,7 @@ impl SessionHub {
             .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?
         else {
             if metadata.model_catalog_key.is_some() {
-                return Err(HaiderError::new(
-                    ErrorCode::ProviderError,
-                    "quota wait account catalog is unavailable; refresh models and reselect",
-                    true,
-                ));
+                return Err(catalog_facts::unavailable());
             }
             return Ok(None);
         };
@@ -98,13 +100,10 @@ impl SessionHub {
         route.account_alias = resolved_alias.map(str::to_owned);
         loop {
             self.validate_quota_resolved_catalog(&route, resolved_alias)?;
-            let mut view = accounts.management.read().ok_or_else(|| {
-                HaiderError::new(
-                    ErrorCode::ProviderError,
-                    "quota wait account catalog is unavailable",
-                    true,
-                )
-            })?;
+            let mut view = accounts
+                .management
+                .read()
+                .ok_or_else(catalog_facts::unavailable)?;
             let restored = self.restore_quota_account_catalog(&mut view, &route).await;
             // Also discard errors from superseded evidence. An unrelated or
             // growing catalog refresh must not cause a spurious refusal.
@@ -123,10 +122,8 @@ impl SessionHub {
                         && !provider.catalog_is_account_scoped()
                 })
             {
-                return Err(HaiderError::new(
-                    ErrorCode::ProviderError,
-                    "quota wait account catalog source is unavailable; refresh models and reselect",
-                    false,
+                return Err(catalog_facts::refusal(
+                    "source was not saved for this run. Select the account and model again",
                 ));
             }
             let account_scoped = view.providers.iter().any(|provider| {
@@ -145,22 +142,15 @@ impl SessionHub {
                 Some(view.providers),
             )
             .scoped_to_session_route(&route, &route.provider);
-            if !authority.quota_catalog_has_limits(&route.provider, route.model_coordinate()) {
-                return Err(unavailable_catalog_limits());
+            let model = route.model_coordinate();
+            if !authority.quota_catalog_lists_model(&route.provider, model) {
+                return Err(catalog_facts::model_unlisted());
             }
             if let Some(key) = route.model_catalog_key.as_deref()
                 && (!authority.catalog_key_is_current(&route.provider, key)
-                    || !authority.quota_catalog_facts_match(
-                        &route.provider,
-                        route.model_coordinate(),
-                        key,
-                    ))
+                    || !authority.quota_catalog_facts_match(&route.provider, model, key))
             {
-                return Err(HaiderError::new(
-                    ErrorCode::ProviderError,
-                    "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
-                    false,
-                ));
+                return Err(catalog_facts::account_changed());
             }
             let selection = authority
                 .validate_selection_with_status(
@@ -210,11 +200,7 @@ impl SessionHub {
             .quota_catalog_selection(metadata, resolved_alias)
             .await?
         else {
-            return Err(HaiderError::new(
-                ErrorCode::ProviderError,
-                "quota wait account catalog is unavailable; refresh models and reselect",
-                true,
-            ));
+            return Err(catalog_facts::unavailable());
         };
         // A private catalog needs both the serving account and its admitted
         // producer. An old record without that coordinate cannot authorize a
@@ -222,10 +208,8 @@ impl SessionHub {
         if checked.account_scoped
             && (resolved_alias.is_none() || metadata.model_catalog_key.is_none())
         {
-            return Err(HaiderError::new(
-                ErrorCode::ProviderError,
-                "quota wait account catalog is unavailable; refresh models and reselect",
-                false,
+            return Err(catalog_facts::refusal(
+                "has no saved account for this run. Select the account and model again",
             ));
         }
         let selection = checked.model;

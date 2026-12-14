@@ -87,11 +87,13 @@ catalog refuse and require a new explicit provider or model choice.
 
 If another account publishes a catalog, dispatch uses the selected account's
 matching durable catalog. Current refusals take priority over older cached models.
-Missing or invalid limits, unsupported or rejected listing, removed or hidden
-models, and changed account identity or endpoint refuse dispatch with a refresh
-and reselect remedy. A maintained model name alone cannot replace admitted private
-limits. Keyless custom providers also need current declared output and context
-limits before a quota resume. An unlisted model or a missing limit refuses dispatch.
+A listed model can omit either or both limits. At reset, Haider uses the same
+budget rule as a fresh request on that account, capped by the original run
+ceiling. Any known output limit and remaining context still apply. Custom
+endpoints, including keyless ones, supply model IDs only. A removed or hidden
+model, unusable limit, rejected or unsupported listing, changed account or
+endpoint, or pending account change still blocks resume. A maintained name
+alone cannot replace a private listing.
 If raw limits change before their model summary is published, dispatch honors the
 smaller bounds and keeps the summary's membership refusals. Refusals keep the same
 explanation after a restart. A growing or unchanged catalog cannot raise the original run ceiling. The separate next-turn choice

@@ -454,9 +454,8 @@ impl ModelSelectionAuthority {
         self.remote_model_settings_catalog_key(provider, model)
     }
 
-    /// Retain account-owned membership or budget facts for quota resume.
-    /// An advisory literal with only a local fallback remains unowned, so an
-    /// ordinary provider switch can keep using that literal.
+    /// Retain the serving account for listed models even if a custom
+    /// endpoint supplies only IDs. Unlisted advisory literals have no owner.
     pub(crate) fn quota_account_catalog_key(&self, provider: &str, model: &str) -> Option<String> {
         let model = self.canonical_model(provider, model);
         let summary = self
@@ -481,55 +480,20 @@ impl ModelSelectionAuthority {
                 .as_ref()
                 .map(|scope| scope.key.clone());
         }
-        let remote_budget = summary.model_details.iter().any(|row| {
-            row.name == model
-                && row.source == Some(haider_rpc::ModelDetailSourceWire::Remote)
-                && (row.context_window.is_some()
-                    || (row.max_output_tokens.is_some()
-                        && matches!(
-                            row.max_output_tokens_source,
-                            None | Some(
-                                haider_rpc::ModelOutputLimitSourceWire::Declared
-                                    | haider_rpc::ModelOutputLimitSourceWire::Unknown
-                            )
-                        )))
-        });
-        if summary.inventory_authority != ModelInventoryAuthorityWire::Authoritative
-            && !remote_budget
-        {
-            return None;
-        }
         self.model_catalog_key(provider, model)
             .or_else(|| self.remote_model_settings_catalog_key(provider, model))
     }
 
-    /// Quota dispatch needs current limits after endpoint/account scoping.
-    /// Explicit passthrough permission alone cannot supply a request budget.
-    pub(crate) fn quota_catalog_has_limits(&self, provider: &str, model: &str) -> bool {
+    /// Selection can permit advisory passthrough. Resume still requires
+    /// membership after scoping the listing to the serving route.
+    pub(crate) fn quota_catalog_lists_model(&self, provider: &str, model: &str) -> bool {
         let model = self.canonical_model(provider, model);
-        self.summaries
-            .iter()
-            .find(|summary| summary.provider == provider)
-            .is_some_and(|summary| {
-                summary.models.iter().any(|row| row == model)
-                    && summary.model_details.iter().any(|row| {
-                        row.name == model
-                            && row.max_output_tokens.is_some_and(|maximum| maximum > 0)
-                            && row.context_window.is_some_and(|window| window > 1)
-                            && matches!(
-                                row.max_output_tokens_source,
-                                None | Some(
-                                    haider_rpc::ModelOutputLimitSourceWire::Declared
-                                        | haider_rpc::ModelOutputLimitSourceWire::Static
-                                        | haider_rpc::ModelOutputLimitSourceWire::Unknown
-                                )
-                            )
-                    })
-            })
+        self.summaries.iter().any(|summary| {
+            summary.provider == provider && summary.models.iter().any(|row| row == model)
+        })
     }
 
-    /// A maintained name can survive unsupported discovery while its private
-    /// limits disappear. It cannot replace facts owned by an admitted account.
+    /// A maintained name alone cannot replace a private listing.
     pub(crate) fn quota_catalog_facts_match(&self, provider: &str, model: &str, key: &str) -> bool {
         self.summaries
             .iter()

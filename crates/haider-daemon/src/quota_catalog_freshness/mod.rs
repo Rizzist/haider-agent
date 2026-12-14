@@ -2,7 +2,7 @@
 //! Current account facts at the resume, cache and durable-read boundaries.
 use super::accounts_tests::{ModelDiscoveryFixture, TuningRecordingBuilder};
 use super::catalog_ownership::{
-    CUSTOM, Fixture, INITIAL_MODEL, MODEL, PROVIDER, catalog, other_catalog, response_for,
+    CUSTOM, Fixture, INITIAL_MODEL, MODEL, PROVIDER, catalog, response_for,
 };
 use super::*;
 use crate::session_hub::HubStoreHandle;
@@ -65,7 +65,11 @@ impl Update {
     fn expected(self) -> Option<u64> {
         match self {
             Self::Smaller | Self::Context => Some(128),
-            Self::Grow | Self::Same => Some(4096),
+            Self::Grow
+            | Self::Same
+            | Self::MissingOutput
+            | Self::MissingContext
+            | Self::MissingLimits => Some(4096),
             _ => None,
         }
     }
@@ -152,7 +156,7 @@ async fn admit_fixture(
             haider_provider::ProviderCatalogDefinition::Public { .. }
         ) {
         // Custom advisory catalogs permit configured literals immediately.
-        // Publish B explicitly so this test admits B's own declared budget.
+        // Publish B explicitly so this test admits B's own model listing.
         publish_b(&f).await;
         f.connection
             .request(haider_rpc::RequestId::new("admit"), request)
@@ -192,25 +196,165 @@ async fn refresh_b_with(
     refresh.await.expect("B completion")
 }
 
+// Use the discovery parser even when the endpoint advertises token limits.
+// A custom endpoint supplies model IDs only, including for configured models.
+fn compatible_listing(
+    family: ProviderApiFamilyWire,
+    model: &str,
+    limits: bool,
+) -> DiscoveredCatalog {
+    let origin = "http://127.0.0.1:32113".to_owned();
+    let source = match family {
+        ProviderApiFamilyWire::OpenAiChatCompletions => CatalogSource::OpenAiCompatible { origin },
+        ProviderApiFamilyWire::AnthropicMessages => CatalogSource::AnthropicCompatible { origin },
+        _ => panic!("expected a custom endpoint"),
+    };
+    let mut entry = serde_json::json!({"id": model});
+    if limits {
+        entry["context_window"] = 256.into();
+        entry["max_output_tokens"] = 128.into();
+    }
+    let models = haider_provider::parse_catalog(source, &serde_json::json!({"data": [entry]}))
+        .expect("custom model listing");
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].context_window, None);
+    assert_eq!(models[0].max_output_tokens, None);
+    DiscoveredCatalog { models, etag: None }
+}
+
+fn custom_listings() -> Vec<Result<DiscoveredCatalog, CatalogError>> {
+    [false, true]
+        .map(|limits| {
+            Ok(compatible_listing(
+                ProviderApiFamilyWire::OpenAiChatCompletions,
+                MODEL,
+                limits,
+            ))
+        })
+        .into()
+}
+
+fn custom_listings_with(
+    update: Result<DiscoveredCatalog, CatalogError>,
+) -> Vec<Result<DiscoveredCatalog, CatalogError>> {
+    let mut listings = custom_listings();
+    listings.push(update);
+    listings
+}
+
+fn refreshed_custom_listings(update: Update) -> Vec<Result<DiscoveredCatalog, CatalogError>> {
+    custom_listings_with(Ok(compatible_listing(
+        ProviderApiFamilyWire::OpenAiChatCompletions,
+        MODEL,
+        matches!(update, Update::Grow),
+    )))
+}
+
 #[tokio::test]
-async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
+async fn quota_dispatch_missing_limits_respects_each_bound_and_ignores_the_default_account() {
+    use haider_protocol::output_budget::SessionOutputBudgetSourceV1;
+    for (source, fields, expected) in [
+        (CatalogSource::DeepSeekApi, serde_json::json!({}), 12000),
+        (
+            CatalogSource::HaiderCodeApi,
+            serde_json::json!({"max_output_tokens": 777}),
+            777,
+        ),
+        (
+            CatalogSource::XaiApi,
+            serde_json::json!({"context_window": 2048}),
+            1024,
+        ),
+    ] {
+        let mut entry = fields;
+        entry["id"] = MODEL.into();
+        let models = haider_provider::parse_catalog(source, &serde_json::json!({"data": [entry]}))
+            .expect("built-in model listing");
+        let (f, lease, initial) = fixture_mode_catalogs(
+            vec![
+                Ok(catalog(128)),
+                Ok(catalog(16384)),
+                Ok(DiscoveredCatalog { models, etag: None }),
+                Ok(catalog(128)),
+            ],
+            false,
+            false,
+            BoundaryMode::Native,
+        )
+        .await;
+        let resolver = quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
+        resolver.revalidate_resume().await.expect("admit B");
+        resolver
+            .refresh(&initial.model, "{}")
+            .await
+            .expect("resolve B");
+        let pair = f
+            .hub
+            .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+            .await
+            .expect("read")
+            .expect("pair");
+        let mut route = initial;
+        pair.restore_metadata(&mut route).expect("route");
+        route.max_tokens_source = Some(SessionOutputBudgetSourceV1::UserSet { requested: 16000 });
+        publish_b(&f).await;
+        f.publish_a().await;
+        assert_eq!(
+            f.hub
+                .quota_dispatch_budget(&route, Some("b"), 12000, 0)
+                .await
+                .expect("current B budget"),
+            expected
+        );
+        if expected == 1024 {
+            assert_eq!(
+                f.hub
+                    .quota_dispatch_budget(&route, Some("b"), 12000, 2000)
+                    .await
+                    .expect("remaining context"),
+                47
+            );
+        }
+        let pending = catalog_scope(&f, PROVIDER);
+        f.store
+            .begin_account_lifecycle_change_blocking(&pending)
+            .expect("pending change");
+        let error = f
+            .hub
+            .quota_dispatch_budget(&route, Some("b"), 12000, 0)
+            .await
+            .expect_err("pending account must refuse");
+        assert!(error.message.contains("pending"), "{error:?}");
+        drop(lease);
+        f.close().await;
+    }
+}
+
+#[tokio::test]
+async fn quota_dispatch_keyless_custom_uses_the_run_budget_for_listed_models() {
     let mut rows = 0;
     let mut admission = None;
-    for update in [
-        Update::MissingContext,
-        Update::MissingOutput,
-        Update::MissingLimits,
-        Update::Missing,
-        Update::Hidden,
-        Update::Rejected,
-        Update::Unsupported,
-        Update::ZeroOutput,
-        Update::ZeroContext,
-        Update::Smaller,
-        Update::Grow,
-        Update::Same,
+    let family = ProviderApiFamilyWire::OpenAiChatCompletions;
+    for (label, listing, listed) in [
+        (
+            "no limits",
+            Ok(compatible_listing(family, MODEL, false)),
+            true,
+        ),
+        (
+            "ignored limits",
+            Ok(compatible_listing(family, MODEL, true)),
+            true,
+        ),
+        (
+            "unlisted",
+            Ok(compatible_listing(family, "another-model", false)),
+            false,
+        ),
+        ("rejected", Update::Rejected.catalog(), false),
+        ("unsupported", Update::Unsupported.catalog(), false),
     ] {
-        let mut f = Fixture::keyless_custom(vec![update.catalog()]).await;
+        let f = Fixture::keyless_custom(vec![listing]).await;
         let refresh = f.begin_refresh_for("not-a-public-account").await;
         f.discoverer.release.notify_one();
         let _ = refresh.await.expect("current public catalog completion");
@@ -246,48 +390,28 @@ async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
                 .provenance,
             crate::provider_registry::ProviderProvenance::Custom
         );
-        println!(
-            "KEYLESS-CATALOG {update:?} catalog={:?} raw={:?}",
-            summary.catalog,
-            facade.management.catalog_inventory(CUSTOM)
-        );
-        if matches!(update, Update::Smaller) {
-            f.actor.shutdown().await;
-            let mut projected = facade.management.read().expect("published view");
-            let row = projected
-                .providers
-                .iter_mut()
-                .find(|row| row.provider == CUSTOM)
-                .expect("provider")
-                .model_details
-                .iter_mut()
-                .find(|row| row.name == MODEL)
-                .expect("limits");
-            row.max_output_tokens = Some(8192);
-            facade.management.publish(
-                projected.revision,
-                projected.descriptors,
-                projected.providers,
-                projected.catalog_owners,
-                projected.catalog_profiles,
-            );
-        }
         let result = f.hub.quota_dispatch_budget(&metadata, None, 4096, 0).await;
-        match update.expected() {
-            Some(budget) => assert_eq!(
-                result.expect("current declared budget"),
-                budget,
-                "{update:?}"
-            ),
-            None => assert!(
-                result
-                    .expect_err("missing keyless facts must refuse before inference")
-                    .message
-                    .contains("catalog"),
-                "{update:?}"
-            ),
-        }
-        if matches!(update, Update::Same) {
+        if !listed {
+            let error = result.expect_err("negative listing must refuse");
+            assert!(error.message.contains("catalog"), "{label}: {error:?}");
+            if label == "unlisted" {
+                assert!(error.message.contains("no longer lists"), "{error:?}");
+            }
+        } else {
+            assert_eq!(result.expect("listed model"), 4096, "{label}");
+            let mut explicit = metadata.clone();
+            explicit.max_tokens_source = Some(
+                haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet {
+                    requested: 16000,
+                },
+            );
+            assert_eq!(
+                f.hub
+                    .quota_dispatch_budget(&explicit, None, 12000, 0)
+                    .await
+                    .expect("explicit budget above the local fallback"),
+                12000
+            );
             let mut legacy = metadata.clone();
             legacy.model_catalog_key = None;
             assert!(
@@ -303,7 +427,7 @@ async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
                 f.hub
                     .quota_dispatch_budget(&alias, None, 4096, 0)
                     .await
-                    .expect("canonical shared model alias keeps its declared budget"),
+                    .expect("canonical shared model alias keeps its run budget"),
                 4096
             );
             let mut other_endpoint = metadata.clone();
@@ -321,7 +445,7 @@ async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
         rows += 1;
         f.close().await;
     }
-    assert_eq!(rows, 12);
+    assert_eq!(rows, 5);
     let root = tempfile::tempdir().expect("unavailable catalog root");
     let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
         .await
@@ -336,9 +460,7 @@ async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
     );
     hub.shutdown().await.expect("shutdown unavailable hub");
     store.close().await.expect("close unavailable store");
-    println!(
-        "QUOTA-DISPATCH keyless-custom rows={rows} no-authority=1 endpoint=1 alias=1 raw-gap=1"
-    );
+    println!("QUOTA-DISPATCH keyless-custom rows={rows} no-authority=1 endpoint=2 alias=2");
 }
 
 #[tokio::test]
@@ -1147,7 +1269,7 @@ async fn quota_dispatch_rechecks_current_facts_for_every_saved_route() {
             }
         }
     }
-    assert_eq!(negative_publication_gaps, 216);
+    assert_eq!(negative_publication_gaps, 144);
     println!(
         "QUOTA-DISPATCH negative-publication-gap rows={negative_publication_gaps} checks={}",
         negative_publication_gaps * 2
@@ -1288,6 +1410,15 @@ async fn quota_dispatch_refuses_changed_account_identity_and_route() {
             )
             .await;
         assert!(result.is_err(), "{change} must refuse dispatch: {result:?}");
+        if matches!(change, "removed" | "endpoint" | "incarnation" | "identity") {
+            let error = result.expect_err("changed account");
+            let reason = if change == "removed" {
+                "no matching account"
+            } else {
+                "no longer matches"
+            };
+            assert!(error.message.contains(reason), "{change}: {error:?}");
+        }
         if change == "missing-coordinate" {
             assert!(
                 quota_pair_dispatch(&lease, &initial).await.is_err(),
@@ -1300,7 +1431,7 @@ async fn quota_dispatch_refuses_changed_account_identity_and_route() {
 }
 
 #[tokio::test]
-async fn quota_dispatch_rejects_a_missing_private_context_even_with_a_static_fallback() {
+async fn quota_dispatch_uses_the_same_static_context_as_fresh_selection() {
     const STATIC_MODEL: &str = "gpt-5.6-sol";
     let static_context = haider_provider::static_model_limits(PROVIDER, STATIC_MODEL)
         .context_window
@@ -1399,19 +1530,7 @@ async fn quota_dispatch_rejects_a_missing_private_context_even_with_a_static_fal
                 .await;
             let restarted = quota_pair_dispatch(&lease, &initial).await;
             for result in [cached, restarted] {
-                if missing {
-                    assert!(
-                        result
-                            .expect_err("a static fallback is not B's missing declaration")
-                            .message
-                            .contains("catalog")
-                    );
-                } else {
-                    assert_eq!(
-                        result.expect("a real declaration equal to the static value stays valid"),
-                        4096
-                    );
-                }
+                assert_eq!(result.expect("listed model with maintained context"), 4096);
             }
             drop(lease);
             f.close().await;
@@ -1419,9 +1538,15 @@ async fn quota_dispatch_rejects_a_missing_private_context_even_with_a_static_fal
     }
 }
 
-#[tokio::test]
-async fn quota_dispatch_same_model_reset_captures_the_resolved_catalog_without_retagging_old_admission()
- {
+#[tokio::test(flavor = "current_thread")]
+async fn quota_dispatch_custom_reset_uses_the_blocking_pool_and_preserves_the_run() {
+    // The marker follows this async task, but never a spawn_blocking closure.
+    crate::session_hub::QUOTA_RESUME_TASK
+        .scope((), custom_reset_routes())
+        .await;
+}
+
+async fn custom_reset_routes() {
     use crate::worker::ProviderFactory as _;
     use crate::worker::provider_rebind::DaemonProviderRebindResolver;
     let provider = CUSTOM;
@@ -1432,60 +1557,64 @@ async fn quota_dispatch_same_model_reset_captures_the_resolved_catalog_without_r
         BoundaryMode::Legacy,
     ] {
         for restart in [false, true] {
-            for pin in [None, Some("b")] {
-                // The private custom profile has a numeric loopback endpoint;
-                // its account factory builds only the in-process fake adapter.
-                let f = Fixture::start(
-                    vec![Ok(other_catalog())],
-                    pin,
-                    false,
-                    provider,
-                    AuthMethod::ApiKey,
-                    Fixture::custom_registry(false),
-                    None,
-                )
-                .await;
-                publish_b(&f).await;
-                astra_start_owned(&f.hub, &f.session, f.store.worker_generation(), mode).await;
-                let lease = f
-                    .hub
-                    .acquire_worker_lease(f.session.clone())
-                    .await
-                    .expect("lease");
-                let initial = f
-                    .hub
-                    .session_metadata(&f.session)
-                    .await
-                    .expect("read")
-                    .expect("metadata");
-                assert!(
-                    initial.model_catalog_key.is_none(),
-                    "ordinary explicit budget needs no catalog provenance"
-                );
-                let run = RunId::new("rebind-test-run");
-                astra_park_owned(&lease, provider, INITIAL_MODEL, "b").await;
-                let policy = f
-                    .hub
-                    .provider_lockdown_policy_for_active(provider, false)
-                    .expect("policy");
-                f.hub
-                    .bind_lockdown_turn(&f.session, &run, provider, policy)
-                    .expect("frozen policy");
-                let facade = f.hub.accounts().expect("facade").expect("accounts");
-                let factory = Arc::new(AccountsProviderFactory::new_with_management(
-                    facade.snapshot.clone(),
-                    facade.management.clone(),
-                    VaultProvision::Available(facade.vault.clone().expect("synthetic vault")),
-                    TuningRecordingBuilder::new(),
-                ));
-                let built = factory
-                    .resolve_for_turn(&initial)
-                    .await
-                    .expect("actual account resolution");
-                let producer = built.model_catalog_key.clone().expect("actual B producer");
-                drop(built);
-                if restart {
+            for family in [
+                ProviderApiFamilyWire::OpenAiChatCompletions,
+                ProviderApiFamilyWire::AnthropicMessages,
+            ] {
+                for pin in [None, Some("b")] {
+                    // The private custom profile has a numeric loopback endpoint;
+                    // its account factory builds only the in-process fake adapter.
+                    let f = Fixture::start(
+                        vec![Ok(compatible_listing(family, INITIAL_MODEL, pin.is_some()))],
+                        pin,
+                        false,
+                        provider,
+                        AuthMethod::ApiKey,
+                        Fixture::compatible_registry(false, family),
+                        None,
+                    )
+                    .await;
+                    publish_b(&f).await;
+                    astra_start_owned(&f.hub, &f.session, f.store.worker_generation(), mode).await;
+                    let lease = f
+                        .hub
+                        .acquire_worker_lease(f.session.clone())
+                        .await
+                        .expect("lease");
+                    let initial = f
+                        .hub
+                        .session_metadata(&f.session)
+                        .await
+                        .expect("read")
+                        .expect("metadata");
                     assert!(
+                        initial.model_catalog_key.is_none(),
+                        "ordinary explicit budget needs no catalog provenance"
+                    );
+                    let run = RunId::new("rebind-test-run");
+                    astra_park_owned(&lease, provider, INITIAL_MODEL, "b").await;
+                    let policy = f
+                        .hub
+                        .provider_lockdown_policy_for_active(provider, false)
+                        .expect("policy");
+                    f.hub
+                        .bind_lockdown_turn(&f.session, &run, provider, policy)
+                        .expect("frozen policy");
+                    let facade = f.hub.accounts().expect("facade").expect("accounts");
+                    let factory = Arc::new(AccountsProviderFactory::new_with_management(
+                        facade.snapshot.clone(),
+                        facade.management.clone(),
+                        VaultProvision::Available(facade.vault.clone().expect("synthetic vault")),
+                        TuningRecordingBuilder::new(),
+                    ));
+                    let built = factory
+                        .resolve_for_turn(&initial)
+                        .await
+                        .expect("actual account resolution");
+                    let producer = built.model_catalog_key.clone().expect("actual B producer");
+                    drop(built);
+                    if restart {
+                        assert!(
                         crate::worker::worker_limit_wait_tests::resume_quota_choice_with_factory(
                             &lease,
                             &run,
@@ -1501,108 +1630,109 @@ async fn quota_dispatch_same_model_reset_captures_the_resolved_catalog_without_r
                         .await
                         .expect("reset after startup")
                     );
-                } else {
-                    let resolver = DaemonProviderRebindResolver::new(
+                    } else {
+                        let resolver = DaemonProviderRebindResolver::new(
+                            lease.clone(),
+                            run.clone(),
+                            factory.clone(),
+                            initial.clone(),
+                            crate::worker::WebCapabilityDegrade::default(),
+                        );
+                        resolver.revalidate_resume().await.expect("reset admission");
+                        resolver
+                            .refresh(INITIAL_MODEL, "{}")
+                            .await
+                            .expect("cached route")
+                            .expect("target");
+                        assert_eq!(
+                            resolver
+                                .dispatch_budget(
+                                    provider,
+                                    INITIAL_MODEL,
+                                    Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                                    4096,
+                                    0
+                                )
+                                .await
+                                .expect("cached dispatch"),
+                            4096
+                        );
+                    }
+                    let pair = f
+                        .hub
+                        .run_output_pair(&f.session, &run)
+                        .await
+                        .expect("read")
+                        .expect("pair");
+                    assert!(pair.quota_budget_owned);
+                    assert_eq!(pair.model_catalog_key.as_deref(), Some(producer.as_str()));
+                    assert_eq!(pair.max_tokens, 4096, "save the original ceiling");
+                    assert_eq!(
+                        quota_pair_dispatch(&lease, &initial)
+                            .await
+                            .expect("second resolver dispatch"),
+                        4096
+                    );
+                    assert!(
+                        f.hub
+                            .session_metadata(&f.session)
+                            .await
+                            .expect("read")
+                            .expect("metadata")
+                            .model_catalog_key
+                            .is_none(),
+                        "run admission must preserve the next-turn choice"
+                    );
+                    // A previously admitted private record without a producer still refuses.
+                    let mut old = initial.clone();
+                    pair.restore_metadata(&mut old).expect("restore");
+                    old.model_catalog_key = None;
+                    lease
+                        .commit_quota_resolved_route(
+                            &run,
+                            &old,
+                            Some("b"),
+                            pair.latest_rebind_seq,
+                            4096,
+                        )
+                        .await
+                        .expect("old admission");
+                    let old_resolver = DaemonProviderRebindResolver::new(
                         lease.clone(),
                         run.clone(),
                         factory.clone(),
                         initial.clone(),
                         crate::worker::WebCapabilityDegrade::default(),
                     );
-                    resolver.revalidate_resume().await.expect("reset admission");
-                    resolver
+                    old_resolver
+                        .parked_account_resume_cause(
+                            Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                            None,
+                        )
+                        .await
+                        .expect("old reset");
+                    old_resolver
+                        .revalidate_resume()
+                        .await
+                        .expect("old admission");
+                    old_resolver
                         .refresh(INITIAL_MODEL, "{}")
                         .await
-                        .expect("cached route")
-                        .expect("target");
-                    assert_eq!(
-                        resolver
-                            .dispatch_budget(
-                                provider,
-                                INITIAL_MODEL,
-                                Some(&haider_protocol::ids::CredentialAlias::new("b")),
-                                4096,
-                                0
-                            )
-                            .await
-                            .expect("cached dispatch"),
-                        4096
+                        .expect("old route");
+                    assert!(
+                        quota_pair_dispatch(&lease, &initial).await.is_err(),
+                        "a fresh resolution cannot retag a prior quota admission"
                     );
+                    drop(old_resolver);
+                    drop(factory);
+                    rows += 1;
+                    drop(lease);
+                    f.close().await;
                 }
-                let pair = f
-                    .hub
-                    .run_output_pair(&f.session, &run)
-                    .await
-                    .expect("read")
-                    .expect("pair");
-                assert!(pair.quota_budget_owned);
-                assert_eq!(pair.model_catalog_key.as_deref(), Some(producer.as_str()));
-                assert_eq!(pair.max_tokens, 4096, "save the original ceiling");
-                assert_eq!(
-                    quota_pair_dispatch(&lease, &initial)
-                        .await
-                        .expect("second resolver dispatch"),
-                    4096
-                );
-                assert!(
-                    f.hub
-                        .session_metadata(&f.session)
-                        .await
-                        .expect("read")
-                        .expect("metadata")
-                        .model_catalog_key
-                        .is_none(),
-                    "run admission must preserve the next-turn choice"
-                );
-                // A previously admitted private record without a producer still refuses.
-                let mut old = initial.clone();
-                pair.restore_metadata(&mut old).expect("restore");
-                old.model_catalog_key = None;
-                lease
-                    .commit_quota_resolved_route(
-                        &run,
-                        &old,
-                        Some("b"),
-                        pair.latest_rebind_seq,
-                        4096,
-                    )
-                    .await
-                    .expect("old admission");
-                let old_resolver = DaemonProviderRebindResolver::new(
-                    lease.clone(),
-                    run.clone(),
-                    factory.clone(),
-                    initial.clone(),
-                    crate::worker::WebCapabilityDegrade::default(),
-                );
-                old_resolver
-                    .parked_account_resume_cause(
-                        Some(&haider_protocol::ids::CredentialAlias::new("b")),
-                        None,
-                    )
-                    .await
-                    .expect("old reset");
-                old_resolver
-                    .revalidate_resume()
-                    .await
-                    .expect("old admission");
-                old_resolver
-                    .refresh(INITIAL_MODEL, "{}")
-                    .await
-                    .expect("old route");
-                assert!(
-                    quota_pair_dispatch(&lease, &initial).await.is_err(),
-                    "a fresh resolution cannot retag a prior quota admission"
-                );
-                drop(old_resolver);
-                drop(factory);
-                rows += 1;
-                drop(lease);
-                f.close().await;
             }
         }
     }
-    assert_eq!(rows, 12);
+    assert_eq!(rows, 24);
     println!("QUOTA-DISPATCH same-model-reset rows={rows}");
 }
 
@@ -1730,7 +1860,10 @@ async fn quota_dispatch_restores_cleared_catalog_only_from_owned_facts() {
                 )
                 .await;
             let fresh = quota_pair_dispatch(&lease, &initial).await;
-            if matches!(label, "owned-cache" | "larger-cache") {
+            if matches!(
+                label,
+                "owned-cache" | "larger-cache" | "context-missing" | "output-missing"
+            ) {
                 assert_eq!(
                     cached.expect("current owned cache"),
                     4096,
@@ -2120,12 +2253,7 @@ async fn quota_dispatch_private_catalog_rejection_forms_before_publication() {
             }),
         ),
     ] {
-        let f = Fixture::custom_with_recovery(
-            vec![Ok(catalog(16384)), Ok(catalog(8192)), result],
-            None,
-            false,
-        )
-        .await;
+        let f = Fixture::custom_with_recovery(custom_listings_with(result), None, false).await;
         let (f, lease, initial) = admit_fixture(f, false, false, BoundaryMode::Native).await;
         let resolver = quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
         resolver.revalidate_resume().await.expect("admit");
@@ -2317,7 +2445,7 @@ async fn quota_primary_delegated_cross_provider_and_private_catalog_refuse_befor
         for update in [Update::Unsupported, Update::Rejected] {
             let (f, lease, initial) = if path == "private-catalog" {
                 let f = Fixture::custom_with_recovery(
-                    vec![Ok(catalog(16384)), Ok(catalog(8192)), update.catalog()],
+                    custom_listings_with(update.catalog()),
                     None,
                     false,
                 )
