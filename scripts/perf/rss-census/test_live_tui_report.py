@@ -85,12 +85,26 @@ class LiveTuiReportTests(unittest.TestCase):
                 self.assertEqual(cpu, "unit unknown (n=2)")
             self.assertIn("28.00 ± 0.00 ms", cells["r11-973"][1])
 
+    def test_clock_endpoints_and_cpu_use_independent_records(self):
+        tagged = observation()
+        start, end = tagged["tui"]["samples"]
+        start.update(monotonic_ns=10_000, time_fields={
+            "monotonic_ns": time_record("microseconds", "converted clock")})
+        self.write("r9-971", [tagged])
+        end["time_fields"].pop("monotonic_ns")
+        self.write("r11-971", [tagged])
+        for cells in self.render():
+            self.assertIn("28.00 ± 0.00 ms", cells["r9-971"][1])
+            self.assertEqual(cells["r11-971"][1], "unit unknown (n=1)")
+            self.assertIn("200.00 ± 0.00 ms", cells["r11-971"][0])
+
     def test_legacy_ticks_require_a_valid_saved_ratio(self):
         self.write("r9-971", [observation(legacy=True)])
         self.write("r11-972", [observation(legacy=True, key="cpu_ns")])
         self.write("r9-973", [observation(200_000_000, ratio=ONE)])
         for ratio in (None, [], {}, {"mach_timebase_numer": 125}, {**RATIO, "mach_timebase_denom": 0},
-                      {**RATIO, "mach_timebase_denom": True}, {**RATIO, "mach_timebase_numer": "125"}, RATIO):
+                      {**RATIO, "mach_timebase_denom": True}, {**RATIO, "mach_timebase_numer": "125"},
+                      {**RATIO, "mach_timebase_numer": 2**32}, RATIO):
             if ratio is not None:
                 self.sidecar.write_text(json.dumps(ratio))
             with self.subTest(ratio=ratio):

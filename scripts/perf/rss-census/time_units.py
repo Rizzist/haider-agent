@@ -1,5 +1,7 @@
 """Explicit units for saved process counters; never infer units from a key."""
 
+from __future__ import annotations
+
 import ctypes
 import math
 
@@ -34,15 +36,21 @@ def time_ms(sample: dict, key: str) -> float | None:
     if not isinstance(record, dict) or not isinstance(record.get("source"), str) or not record["source"].strip():
         return None
     value = sample.get(key)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if type(value) not in (int, float):
         return None
     unit = record.get("unit")
     if not isinstance(unit, str):
         return None
-    if unit == "mach_ticks":
-        numer, denom = (record.get(f"mach_timebase_{part}") for part in ("numer", "denom"))
-        if any(type(part) is not int or part <= 0 for part in (numer, denom)):
+    try:
+        if not math.isfinite(value):
             return None
-        return value * numer / denom / 1e6
-    divisor = {"nanoseconds": 1e6, "microseconds": 1e3, "milliseconds": 1, "seconds": .001}.get(unit)
-    return value / divisor if divisor is not None else None
+        if unit == "mach_ticks":
+            numer, denom = (record.get(f"mach_timebase_{part}") for part in ("numer", "denom"))
+            # The numerator and denominator are unsigned 32-bit integers.
+            if any(type(part) is not int or part <= 0 or part > 0xFFFFFFFF for part in (numer, denom)):
+                return None
+            return value * numer / denom / 1e6
+        divisor = {"nanoseconds": 1e6, "microseconds": 1e3, "milliseconds": 1, "seconds": .001}.get(unit)
+        return value / divisor if divisor is not None else None
+    except OverflowError:
+        return None

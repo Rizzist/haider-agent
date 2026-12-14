@@ -1,5 +1,7 @@
 """Validate Darwin region snapshots and select the in-window daemon peak."""
 
+from __future__ import annotations
+
 from pathlib import Path
 import re
 import shutil
