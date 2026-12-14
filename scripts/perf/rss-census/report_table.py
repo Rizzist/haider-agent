@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+from functools import cache
 import json
+import math
 from pathlib import Path
 import statistics
 
@@ -13,13 +15,29 @@ from time_units import time_ms, time_record
 MIB = 1 << 20
 
 
+def read_json(path: Path) -> object:
+    """Treat an unreadable optional input as missing data for this row only."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def records(path: Path, key: str) -> list[dict]:
+    document = read_json(path)
+    rows = document.get(key) if isinstance(document, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return []
+    return rows
+
+
 def sum_known(values: list[float | None]) -> float | None:
     return sum(values) if all(value is not None for value in values) else None
 
 
 def snapshot_cpu_ms(snapshot: dict, legacy_timebase: dict | None = None) -> float | None:
     usage = snapshot["rusage_v6"]
-    if not usage.get("time_fields") and legacy_timebase:
+    if usage.get("time_fields", {}) == {} and isinstance(legacy_timebase, dict):
         # The explicit legacy option and the saved source-host timebase are
         # provenance for old helper output, never for the R10 collector.
         usage = {**usage, "time_fields": {
@@ -34,7 +52,11 @@ def snapshot_cpu_ms(snapshot: dict, legacy_timebase: dict | None = None) -> floa
 def replay_wall_ms(summary: dict) -> list[float | None]:
     result = []
     for sample in summary["samples"]:
-        stream = json.loads(Path(sample["rss_census_samples_path"]).read_text())
+        path = sample.get("rss_census_samples_path")
+        stream = read_json(Path(path)) if isinstance(path, str) else None
+        if not isinstance(stream, list) or not stream:
+            result.append(None)
+            continue
         result.append(difference(time_ms(stream[-1], "monotonic_ns"),
                                  time_ms(stream[0], "monotonic_ns")))
     return result
@@ -53,12 +75,34 @@ def main() -> None:
     document = json.loads(args.cells.read_text())
     cells = {cell["id"]: cell for cell in document["cells"]}
     raw = args.cells.parent
-    timebase_path = raw / "helper-timebase-correction.json"
-    timebase = json.loads(timebase_path.read_text()) if timebase_path.exists() else None
-    legacy_timebase = {key: timebase.get(key) for key in ("mach_timebase_numer", "mach_timebase_denom")} if args.legacy_helper_ticks and timebase else None
+
+    @cache
+    def saved_timebase() -> dict:
+        data = read_json(raw / "helper-timebase-correction.json")
+        if not isinstance(data, dict):
+            return {}
+        return {key: data.get(key) for key in ("mach_timebase_numer", "mach_timebase_denom")}
+
+    def helper_cpu(snapshot: dict) -> float | None:
+        return snapshot_cpu_ms(snapshot, saved_timebase() if args.legacy_helper_ticks else None)
+
+    def tui_ms(sample: dict, key: str) -> float | None:
+        if not isinstance(sample, dict):
+            return None
+        if "time_fields" not in sample:
+            # The old live TUI sampler used time.monotonic_ns and stored raw
+            # proc_pid_rusage ticks under either CPU key. Only that format
+            # can borrow the saved source-host ratio.
+            if key == "monotonic_ns":
+                record = time_record("nanoseconds", "legacy time.monotonic_ns")
+            else:
+                record = time_record("mach_ticks", "legacy proc_pid_rusage", **saved_timebase())
+            sample = {**sample, "time_fields": {key: record}}
+        return time_ms(sample, key)
 
     def timing(values: list[float | None], unit: str) -> str:
-        if not values or any(value is None for value in values):
+        if not values or any(type(value) not in (int, float) or not math.isfinite(value)
+                             for value in values):
             return f"unit unknown (n={len(values)})"
         median = statistics.median(values)
         mad = statistics.median(abs(value - median) for value in values)
@@ -79,23 +123,33 @@ def main() -> None:
         if full_timing_pair.exists():
             paired = full_timing_pair
         if paired.exists():
-            paired_runs = json.loads(paired.read_text())["rows"]
-            if all("workload_timing" in run for run in paired_runs):
-                return (timing([run["workload_timing"]["product_cpu_ms"] for run in paired_runs],
+            runs = records(paired, "rows")
+            paired_times = [run.get("workload_timing") for run in runs]
+            if paired_times and all(
+                isinstance(t, dict) and "product_cpu_ms" in t and "wall_ms" in t
+                for t in paired_times
+            ):
+                return (timing([t["product_cpu_ms"] for t in paired_times],
                                "ms turn CLIs/reaped children + TUI/daemon through settle"),
-                        timing([run["workload_timing"]["wall_ms"] for run in paired_runs],
+                        timing([t["wall_ms"] for t in paired_times],
                                "ms first turn through TUI settle"))
-        if not path.exists() or not timebase:
+        if not path.exists() and not paired.exists():
             return None
-        runs = json.loads(path.read_text())["rows"]
-        clocks = [run["tui"]["samples"] for run in runs]
-        cpu = timing([
-            samples[-1].get("cpu_mach_ticks", samples[-1].get("cpu_ns"))
-            * timebase["mach_timebase_numer"] / timebase["mach_timebase_denom"] / 1e6
-            for samples in clocks], "ms TUI-only through settle")
-        wall = timing([(samples[-1]["monotonic_ns"] - samples[0]["monotonic_ns"]) / 1e6
-                       for samples in clocks], "ms TUI paint+2s settle")
-        return cpu, wall
+        cpu, wall = [], []
+        for run in records(path, "rows"):
+            tui = run.get("tui")
+            samples = tui.get("samples") if isinstance(tui, dict) else None
+            if not isinstance(samples, list) or not samples or not isinstance(samples[-1], dict):
+                cpu.append(None)
+                wall.append(None)
+                continue
+            last = samples[-1]
+            key = "cpu_mach_ticks" if "cpu_mach_ticks" in last else "cpu_ns"
+            cpu.append(tui_ms(last, key))
+            wall.append(difference(tui_ms(last, "monotonic_ns"),
+                                   tui_ms(samples[0], "monotonic_ns")))
+        return (timing(cpu, "ms TUI-only through settle"),
+                timing(wall, "ms TUI paint+2s settle"))
 
     print("| Row | Contender | RSS peak | RSS settled | Physical footprint | CPU | Wall |")
     print("|---|---|---|---|---|---|---|")
@@ -109,8 +163,8 @@ def main() -> None:
                 footprint = value(f"R1-{version}-daemon-10s-footprint_bytes")
                 path = raw / f"r1-{version}-n5/report.json"
                 if path.exists():
-                    runs = json.loads(path.read_text())["runs"]
-                    cpu = timing([snapshot_cpu_ms(run["snapshots"]["10s"], legacy_timebase)
+                    runs = records(path, "runs")
+                    cpu = timing([helper_cpu(run["snapshots"]["10s"])
                                   for run in runs], "ms daemon lifetime at +10s")
                     wall = timing([difference(time_ms(run["samples"][-1], "monotonic_ns"),
                                               time_ms(run["samples"][0], "monotonic_ns"))
@@ -119,14 +173,14 @@ def main() -> None:
                 peak = value(f"R2-{version}-combined-rss_peak_bytes", " simultaneous client+daemon")
                 path = raw / f"r2-{version}.json"
                 if path.exists():
-                    report = json.loads(path.read_text())
-                    cpu = timing([sample["process_tree_cpu_ms"] for sample in report["samples"]], "ms")
-                    wall = timing([sample["wall_ms"] for sample in report["samples"]], "ms")
+                    runs = records(path, "samples")
+                    cpu = timing([sample["process_tree_cpu_ms"] for sample in runs], "ms")
+                    wall = timing([sample["wall_ms"] for sample in runs], "ms")
             elif row == "R3":
                 peak = value(f"R3-{version}-client-rss_peak_bytes", " reaped launch tree; owner unresolved")
                 path = raw / f"conformance-{version}-good/report.json"
                 if path.exists():
-                    rounds = json.loads(path.read_text())["rounds"]
+                    rounds = records(path, "rounds")
                     cpu = timing([r["large_reply"]["evidence"]["cpu_total_ms"] for r in rounds], "ms")
                     wall = timing([r["large_reply"]["evidence"]["harness_wall_ms"] for r in rounds], "ms")
             elif row == "R4":
@@ -138,21 +192,21 @@ def main() -> None:
                 footprint = value(f"R4-{version}-daemon-0s-footprint_bytes")
                 path = raw / f"warm-{version}-n5/report.json"
                 if path.exists():
-                    report = json.loads(path.read_text())
-                    wall = timing([run["burst_duration_s"] * 1000 for run in report["rows"]],
+                    runs = records(path, "rows")
+                    wall = timing([run["burst_duration_s"] * 1000 for run in runs],
                                   "ms burst")
-                    cpu = timing([sum_known([snapshot_cpu_ms(run["snapshots"]["0"], legacy_timebase),
+                    cpu = timing([sum_known([helper_cpu(run["snapshots"]["0"]),
                                             sum(turn["client_cpu_ms"] for turn in run["turns"])])
-                                  for run in report["rows"]], "ms CLI/reaped children + daemon lifetime")
+                                  for run in runs], "ms CLI/reaped children + daemon lifetime")
             elif row in {"R5", "R6", "R7"}:
                 offset = {"R5": "5", "R6": "15", "R7": "60"}[row]
                 settled = value(f"{row}-{version}-daemon-{offset}s-rss_settled_bytes")
                 footprint = value(f"{row}-{version}-daemon-{offset}s-footprint_bytes")
                 path = raw / f"warm-{version}-n5/report.json"
                 if path.exists():
-                    runs = json.loads(path.read_text())["rows"]
-                    cpu = timing([difference(snapshot_cpu_ms(run["snapshots"][offset], legacy_timebase),
-                                             snapshot_cpu_ms(run["snapshots"]["0"], legacy_timebase))
+                    runs = records(path, "rows")
+                    cpu = timing([difference(helper_cpu(run["snapshots"][offset]),
+                                             helper_cpu(run["snapshots"]["0"]))
                                   for run in runs], "ms daemon idle interval")
                     wall = timing([difference(time_ms(run["snapshots"][offset]["rusage_v6"], "capture_wall_ns"),
                                               time_ms(run["snapshots"]["0"]["rusage_v6"], "capture_wall_ns"))
@@ -166,13 +220,13 @@ def main() -> None:
                                       for w in (1, 2, 4, 8))
                 path = raw / f"r8-{version}-n5/report.json"
                 if path.exists():
-                    report = json.loads(path.read_text())
-                    if all("turn_cpu_ms" in run for run in report["runs"]):
+                    runs = records(path, "runs")
+                    if all("turn_cpu_ms" in run for run in runs):
                         cpu = "; ".join(
-                            f"w{w}: {timing([run['turn_cpu_ms'] for run in report['runs'] if run['width'] == w], 'ms process+reaped children')}"
+                            f"w{w}: {timing([run['turn_cpu_ms'] for run in runs if run['width'] == w], 'ms process+reaped children')}"
                             for w in (1, 2, 4, 8))
                     wall = "; ".join(
-                        f"w{w}: {timing([run['turn_wall_ns']/1e6 for run in report['runs'] if run['width'] == w], 'ms turns')}"
+                        f"w{w}: {timing([run['turn_wall_ns']/1e6 for run in runs if run['width'] == w], 'ms turns')}"
                         for w in (1, 2, 4, 8))
             elif row == "R9":
                 peak = value(f"R9-{version}-tui-live-rss_peak_bytes")
@@ -192,13 +246,14 @@ def main() -> None:
                                     for n in (1000, 50000))
                 footprint = "; ".join(f"{n} rows: {value(f'R10-{version}-tui-{n}-rows-footprint_bytes')}"
                                       for n in (1000, 50000))
-                summaries = {n: raw / f"tui-{version}-{n}/summary.json" for n in (1000, 50000)}
-                if all(path.exists() for path in summaries.values()):
+                paths = {n: raw / f"tui-{version}-{n}/summary.json" for n in (1000, 50000)}
+                if all(path.exists() for path in paths.values()):
+                    summaries = {n: {"samples": records(path, "samples")} for n, path in paths.items()}
                     cpu = "; ".join(
-                        f"{n} rows: {timing([time_ms(sample, 'cpu_total_us') for sample in json.loads(summaries[n].read_text())['samples']], 'ms TUI process')}"
+                        f"{n} rows: {timing([time_ms(sample, 'cpu_total_us') for sample in summaries[n]['samples']], 'ms TUI process')}"
                         for n in (1000, 50000))
                     wall = "; ".join(
-                        f"{n} rows: {timing(replay_wall_ms(json.loads(summaries[n].read_text())), 'ms replay sampling window')}"
+                        f"{n} rows: {timing(replay_wall_ms(summaries[n]), 'ms replay sampling window')}"
                         for n in (1000, 50000))
             elif row == "R11":
                 peak = value(f"R11-{version}-tui-image-rss_peak_bytes")

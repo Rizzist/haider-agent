@@ -27,6 +27,8 @@ def time_ms(sample: dict, key: str) -> float | None:
     A timebase attached to a nanosecond record documents its producer only.
     It must not be applied again. The current host's timebase is never used.
     """
+    if not isinstance(sample, dict):
+        return None
     fields = sample.get("time_fields")
     record = fields.get(key) if isinstance(fields, dict) else None
     if not isinstance(record, dict) or not isinstance(record.get("source"), str) or not record["source"].strip():

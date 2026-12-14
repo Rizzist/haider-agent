@@ -33,8 +33,21 @@ records that unit, source and timebase; `snapshot.py` preserves those records.
 The report does not apply the timebase again, even with
 `--legacy-helper-ticks`. That option applies only to old helper output without
 records and requires its saved source-host timebase to produce CPU time.
-R2/R3/R8 millisecond inputs and the R9/R11 timing paths retain their existing
-conversions.
+R2, R3 and R8 use their existing millisecond inputs.
+
+R9 and R11 prefer complete paired workload timings. For TUI-only measurements,
+the report converts each run's final CPU counter and both clock readings
+using their own records before calculating the median and spread. A malformed
+record leaves the affected cell unknown. Only historical live TUI samples
+without `time_fields` use the saved source-host timebase from
+`helper-timebase-correction.json`. Both historical CPU keys stored ticks.
+The historical wall clock came from `time.monotonic_ns` and needs no ratio.
+
+The standard and census peak memory commands use the same region validator
+as the sampler. Each capture must name the sampled daemon, include the six
+original counters and have complete region rows. The trigger and capture
+must both fall between the completed message and 30 ms later, inclusive.
+The selector ranks eligible captures by measured RSS and then capture time.
 
 Earlier versions of the census report divided R10 raw ticks by 1,000 and called
 the result milliseconds. Those CPU columns are invalid: on a 125/3 timebase
@@ -46,7 +59,8 @@ timebase are recorded. No measured R10 CPU table is committed in this lane.
 Run the report controls with:
 
 ```sh
-python3 -B -m unittest discover -s scripts/perf/rss-census -p test_report_table.py -v
+python3 -B -m unittest discover -s scripts/perf/rss-census -v
+python3 -B -m unittest discover -s scripts/perf -v
 ```
 
 They exercise the report CLI in both modes for 971/972/973 and both replay
