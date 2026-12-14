@@ -2225,17 +2225,19 @@ pub(crate) async fn exercise_confirmed_account_alternate(
         })
         .expect("preflight park");
     assert_eq!(parked.until_ms.is_some(), known_reset);
+    // Only the run store restarts. Keep the same account service, including
+    // the fake transport's observation of the original serving account.
+    let accounts = hub
+        .accounts()
+        .expect("accounts")
+        .expect("installed service");
     first.shutdown().await.expect("shutdown");
     hub.shutdown().await.expect("hub shutdown");
     store.close().await.expect("close");
     let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("recovered hub");
-    if let Some(catalog) = &catalog {
-        hub.install_accounts(catalog.clone())
-            .expect("recovered quota catalog");
-    } else {
-        install_declared_quota_test_catalog(&hub, &[provider_name], &[model]);
-    }
+    hub.install_accounts(accounts)
+        .expect("recovered quota catalog");
     let second_factory = if catalog.is_some() {
         factory.clone()
     } else {
