@@ -409,6 +409,22 @@ pub enum CredentialStatus {
     /// Rate-limited until the given epoch-ms (rotation ladder input).
     Limited {
         until_ms: u64,
+        /// A provider-declared model window, such as `weekly_opus`. Omitted
+        /// for account-wide limits and for descriptors written before this
+        /// field existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<String>,
+        /// `until_ms` is the next local re-probe when the upstream reset was
+        /// absent. Old descriptors predate this marker and retain their
+        /// original meaning of a known deadline.
+        #[serde(default, skip_serializing_if = "is_false")]
+        reset_unknown: bool,
+        /// Other simultaneous provider windows on this alias. A weekly
+        /// model limit may coexist with another model or a session window;
+        /// retaining them prevents a later failure from erasing an earlier
+        /// preflight restriction after restart.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        additional_windows: Vec<LimitedWindowV1>,
     },
     Expired,
     Revoked,
@@ -418,6 +434,20 @@ pub enum CredentialStatus {
     NeedsAttention {
         reason: CredentialAttentionReason,
     },
+}
+
+/// One additional active quota window for a credential alias.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitedWindowV1 {
+    pub until_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reset_unknown: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Actionable external-owner failures carried by an account row. This is

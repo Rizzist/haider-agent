@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."
+)]
 //! v0.0.969 upstream-retry regression: the production daemon and real
 //! OpenAI-compatible HTTP adapter must terminalize a bounded 429 ladder before
 //! the caller's absolute deadline.
@@ -134,12 +139,14 @@ impl ProviderFactory for RoutingFactory {
             )
         })?;
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(provider),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: Some("upstretry-fixture-account".into()),
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: true,
             initial_rotation: None,
             rotation_budget_consumed: false,

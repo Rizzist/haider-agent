@@ -809,6 +809,14 @@ fn is_screen_control_item(item: &TurnItem) -> bool {
 }
 
 impl SessionProjection {
+    pub(crate) fn limit_wait_reason(&self) -> Option<&WaitReason> {
+        match self.run.as_ref()? {
+            RunState::Waiting {
+                reason: reason @ WaitReason::UsageLimit { .. },
+            } => Some(reason),
+            _ => None,
+        }
+    }
     /// The active or most recently completed turn's explicitly pinned cap.
     #[must_use]
     pub fn request_budget(&self) -> Option<haider_protocol::request_budget::RequestBudgetV1> {
@@ -1537,6 +1545,9 @@ impl SessionProjection {
             // must not turn it into another transcript message.
             EventPayload::PeerOutbox(_) => {}
             EventPayload::PeerDelivery(receipt) => self.apply_peer_receipt(receipt),
+            // The following lifecycle events are represented by their paired
+            // RunState transitions in this projection.
+            EventPayload::RunParked(_) | EventPayload::RunResumed(_) => {}
         }
     }
 
@@ -3284,6 +3295,37 @@ fn wait_reason_label(reason: &WaitReason) -> String {
         WaitReason::NetworkUnavailable => "network unavailable".to_owned(),
         WaitReason::ProviderBackoff => "provider backoff".to_owned(),
         WaitReason::RateLimit => "rate limit".to_owned(),
+        WaitReason::UsageLimit {
+            until_ms,
+            source,
+            credit_offer: _,
+            ..
+        } => {
+            let reset = until_ms.map_or_else(
+                || "reset time unknown".to_owned(),
+                |until| {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |elapsed| {
+                            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+                        });
+                    crate::format::fmt_reset_in(until.saturating_sub(now))
+                },
+            );
+            let estimate = if until_ms.is_some()
+                && matches!(
+                    source,
+                    haider_protocol::state::LimitResetSource::RetryAfter
+                        | haider_protocol::state::LimitResetSource::UsageMeter
+                        | haider_protocol::state::LimitResetSource::MessageParse
+                        | haider_protocol::state::LimitResetSource::Unknown
+                ) {
+                " estimated"
+            } else {
+                ""
+            };
+            format!("usage limit · {reset}{estimate} · Esc stop")
+        }
         WaitReason::RemoteChild => "unsupported remote wait — local-only".to_owned(),
         WaitReason::LocalChild => "subagent".to_owned(),
         WaitReason::DeviceUnreachable => "unsupported device wait — local-only".to_owned(),
@@ -3336,5 +3378,29 @@ fn graph_block_reason(reason: haider_protocol::graph::GraphBlockReason) -> &'sta
         GraphBlockReason::RoundsExhausted => "attempts exhausted",
         GraphBlockReason::NoProgress => "no progress (repeated failure)",
         GraphBlockReason::HumanHold => "held for review",
+    }
+}
+
+#[cfg(test)]
+mod usage_wait_hint_tests {
+    #[test]
+    fn usage_wait_badge_preserves_stop_without_advertising_credit_approval() {
+        for credit_offer in [false, true] {
+            for until_ms in [None, Some(u64::MAX)] {
+                let label =
+                    super::wait_reason_label(&haider_protocol::state::WaitReason::UsageLimit {
+                        until_ms,
+                        window: "weekly".into(),
+                        provider: "synthetic".into(),
+                        account: "saved-account".into(),
+                        source: haider_protocol::state::LimitResetSource::Unknown,
+                        credit_offer,
+                    });
+                assert!(label.contains("usage limit"));
+                assert!(label.contains("Esc stop"));
+                assert!(!label.contains("/usage"));
+                assert!(!label.contains("credit"));
+            }
+        }
     }
 }

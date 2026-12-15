@@ -42,6 +42,7 @@ pub use haider_client::fleet::{
 };
 
 use haider_protocol::ids::{AgentId, SessionId};
+use haider_protocol::state::{LimitResetSource, WaitReason};
 use haider_rpc::{
     FLEET_MAX_DEPTH, FLEET_MAX_NODES, FleetAgentStateWire, FleetMetricsTotalsWire, FleetNodeWire,
     FleetRollupWire, FleetStateCountsWire, SessionFleetSnapshot,
@@ -252,6 +253,62 @@ pub fn node_identity_cell(node: &FleetNodeWire, width: usize) -> Option<String> 
     Some(cut)
 }
 
+/// The child run's typed usage reset, carried by the additive fleet field.
+/// Generic `Waiting` nodes retain their existing task and metric display.
+#[must_use]
+pub fn node_limit_wait(node: &FleetNodeWire, now_ms: u64) -> Option<String> {
+    let Some(WaitReason::UsageLimit {
+        until_ms,
+        window,
+        provider,
+        account,
+        source,
+        credit_offer: _,
+    }) = node.limit_wait.as_ref()
+    else {
+        return None;
+    };
+    let reset = until_ms.map_or_else(
+        || "reset time unknown".to_owned(),
+        |until| {
+            format!(
+                "reset {} · {}",
+                crate::render::local_reset_instant(until),
+                crate::format::fmt_reset_in(until.saturating_sub(now_ms))
+            )
+        },
+    );
+    let estimate = if matches!(
+        source,
+        LimitResetSource::RetryAfter
+            | LimitResetSource::UsageMeter
+            | LimitResetSource::MessageParse
+    ) {
+        " · estimated"
+    } else {
+        ""
+    };
+    Some(format!("{provider}/{account} {window} · {reset}{estimate}"))
+}
+
+#[must_use]
+pub fn node_limit_wait_short(node: &FleetNodeWire, now_ms: u64) -> Option<String> {
+    let Some(WaitReason::UsageLimit {
+        until_ms,
+        window,
+        account,
+        ..
+    }) = node.limit_wait.as_ref()
+    else {
+        return None;
+    };
+    let countdown = until_ms.map_or_else(
+        || "reset unknown".to_owned(),
+        |until| crate::format::fmt_reset_in(until.saturating_sub(now_ms)),
+    );
+    Some(format!("wait {account} {window} {countdown}"))
+}
+
 /// Any live node anywhere in the snapshot — the `animated()` gate for the
 /// ◉ glyph / matrix pulse.
 #[must_use]
@@ -395,6 +452,7 @@ pub fn snapshot_from_chips(
             parent_session_id: parent_session.clone(),
             parent_agent_id: parent_agent.cloned(),
             state,
+            limit_wait: None,
             metrics: chip.metrics.clone(),
             activity,
             activities: chip.activity.used(),
@@ -508,6 +566,10 @@ pub fn fleet_plain(model: &crate::app::AppModel) -> String {
             if !row.node.task.is_empty() {
                 out.push_str(" — ");
                 out.push_str(&row.node.task);
+            }
+            if let Some(wait) = node_limit_wait(row.node, model.clock_ms) {
+                out.push_str(" · ");
+                out.push_str(&wait);
             }
             let metric = node_metric(row.node);
             if !metric.is_empty() {

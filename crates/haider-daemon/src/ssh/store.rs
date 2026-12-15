@@ -348,6 +348,10 @@ impl SshProfileStore {
 
     /// Persists scope before publishing it to the in-memory hot cache, so a
     /// daemon restart cannot widen an existing session back to `All`.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SSH connection secrets and profiles use their own aliases and do not mutate provider accounts."
+    )]
     pub(crate) fn set_session_scope(
         &self,
         session_id: &SessionId,
@@ -368,6 +372,10 @@ impl SshProfileStore {
     /// Removes a provisional fork scope. The session row is the visibility
     /// authority, so this is used only while rolling back a child which never
     /// committed to the journal.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SSH connection secrets and profiles use their own aliases and do not mutate provider accounts."
+    )]
     pub(crate) fn delete_session_scope(&self, session_id: &SessionId) -> Result<(), SshError> {
         self.vault
             .delete(&scope_alias(session_id))
@@ -470,6 +478,10 @@ impl SshProfileStore {
         self.replace(profile)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SSH connection secrets and profiles use their own aliases and do not mutate provider accounts."
+    )]
     pub(crate) fn remove(&self, name: &str) -> Result<(), SshError> {
         let profile = self.get(name)?;
         self.vault
@@ -483,6 +495,10 @@ impl SshProfileStore {
         Ok(())
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SSH connection secrets and profiles use their own aliases and do not mutate provider accounts."
+    )]
     pub(crate) fn put_auth_secret(&self, name: &str, secret: &[u8]) -> Result<String, SshError> {
         validate_name(name)?;
         let mut random = [0_u8; 10];
@@ -494,6 +510,10 @@ impl SshProfileStore {
         Ok(alias.as_str().to_owned())
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SSH connection secrets and profiles use their own aliases and do not mutate provider accounts."
+    )]
     pub(crate) fn discard_auth_secret(&self, auth: &SshAuth) {
         for vault_ref in auth_secret_refs(auth) {
             let _ = self.vault.delete(&CredentialAlias::new(vault_ref));
@@ -522,6 +542,10 @@ impl SshProfileStore {
         decode_profile(name, secret.expose_secret())
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SSH connection secrets and profiles use their own aliases and do not mutate provider accounts."
+    )]
     fn write(&self, profile: &SshProfile) -> Result<(), SshError> {
         let bytes = serde_json::to_vec(&StoredProfile {
             version: PROFILE_FORMAT_VERSION,
@@ -535,6 +559,10 @@ impl SshProfileStore {
             .map_err(vault_error)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SSH connection secrets and profiles use their own aliases and do not mutate provider accounts."
+    )]
     fn retire_replaced_secrets(&self, previous: &SshAuth, current: &SshAuth) {
         let current = auth_secret_refs(current);
         for vault_ref in auth_secret_refs(previous) {

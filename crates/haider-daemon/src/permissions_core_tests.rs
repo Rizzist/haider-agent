@@ -1349,6 +1349,7 @@ async fn recovery_dual_reads_historical_and_canonical_permission_states() {
             | RecoveredWork::Retry(_)
             | RecoveredWork::PartialStream(_)
             | RecoveredWork::RouteWait(_)
+            | RecoveredWork::LimitWait(_)
             | RecoveredWork::ChildWait(_)
             | RecoveredWork::AdmissionRetry(_)
             | RecoveredWork::WorkflowContinuation(_)

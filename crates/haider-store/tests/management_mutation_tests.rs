@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Synthetic integration fixtures and fault injection exercise raw account persistence ports."
+)]
 #![allow(clippy::expect_used)]
 
 use haider_store::{

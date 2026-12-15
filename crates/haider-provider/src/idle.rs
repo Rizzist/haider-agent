@@ -147,6 +147,13 @@ impl ProviderIdleDeadline {
         }
     }
 
+    /// A provider-declared quota park is outside transport silence. The
+    /// resumed request starts a fresh active idle budget at the same run.
+    pub fn reset_after_usage_wait(&self) {
+        *self.lock() = None;
+        self.changed.notify_waiters();
+    }
+
     /// A received terminal frame ends the transport wait, even if core is
     /// still processing queued frames or tools. Local work is not provider
     /// silence. A terminal received after expiry cannot revive the operation.

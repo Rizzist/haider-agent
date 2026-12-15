@@ -49,6 +49,7 @@ fn rebound_fact_shows_queued_and_active_clamp_to_an_observing_tui() {
             }),
         }),
         active_output_budget: Some(ActiveRunOutputBudgetV1 {
+            model_catalog_key: None,
             run_id: RunId::new("active-run"),
             model: "small".into(),
             budget: SessionOutputBudgetV1 {

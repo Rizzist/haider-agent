@@ -61,6 +61,27 @@ fn live_samples_agree_with_pure_math() {
     assert!(local.offset_seconds.abs() <= 26 * 3600);
 }
 
+#[test]
+fn local_reset_offset_remains_available_in_multithreaded_clients()
+-> Result<(), Box<dyn std::error::Error>> {
+    let timestamp = 1_700_000_300;
+    let expected = super::local_offset_at_seconds(timestamp)?;
+    let sampled = std::thread::spawn(move || super::local_offset_at_seconds(timestamp))
+        .join()
+        .map_err(|_| std::io::Error::other("offset client thread panicked"))??;
+    assert_eq!(sampled, expected);
+    Ok(())
+}
+
+#[test]
+#[cfg(windows)]
+fn unrepresentable_reset_instant_has_an_explicit_offset_failure() {
+    assert_eq!(
+        super::local_offset_at_seconds(u64::MAX),
+        Err(super::CivilDateError::OffsetUnavailable)
+    );
+}
+
 /// Windows (compile-only on the macOS dev host; executed only on native
 /// Windows): the per-instant offset resolves for instants on both sides of
 /// a northern and a southern DST season, and each answer is a plausible

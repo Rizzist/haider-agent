@@ -15,12 +15,12 @@ use haider_core::SqliteStoreHandle;
 use haider_protocol::ids::{DeviceId, EventId, SessionId};
 use haider_rpc::{AttachMode, Capability, CommandId, RequestBody};
 
-const PROVIDER: &str = OPENAI_OAUTH_PROVIDER_NAME;
-const MODEL: &str = "account-owned-model";
-const INITIAL_MODEL: &str = "gpt-6-sol";
-const CUSTOM: &str = "custom-catalog-ownership";
+pub(super) const PROVIDER: &str = OPENAI_OAUTH_PROVIDER_NAME;
+pub(super) const MODEL: &str = "account-owned-model";
+pub(super) const INITIAL_MODEL: &str = "gpt-6-sol";
+pub(super) const CUSTOM: &str = "custom-catalog-ownership";
 
-async fn response_for(
+pub(super) async fn response_for(
     frames: &mut mpsc::UnboundedReceiver<WireFrame>,
     expected: &str,
 ) -> ResponseBody {
@@ -34,20 +34,20 @@ async fn response_for(
     }
 }
 
-struct Fixture {
-    dir: tempfile::TempDir,
+pub(super) struct Fixture {
+    pub(super) dir: tempfile::TempDir,
     provider: &'static str,
-    store: SqliteStoreHandle,
-    actor: AccountActorHandle,
-    hub: SessionHub,
-    connection: HubConnection,
-    frames: mpsc::UnboundedReceiver<WireFrame>,
-    discoverer: Arc<BlockingModelDiscoverer>,
-    session: SessionId,
+    pub(super) store: SqliteStoreHandle,
+    pub(super) actor: AccountActorHandle,
+    pub(super) hub: SessionHub,
+    pub(super) connection: HubConnection,
+    pub(super) frames: mpsc::UnboundedReceiver<WireFrame>,
+    pub(super) discoverer: Arc<BlockingModelDiscoverer>,
+    pub(super) session: SessionId,
     retired_a: Option<CredentialDescriptor>,
 }
 
-fn catalog(maximum: u64) -> DiscoveredCatalog {
+pub(super) fn catalog(maximum: u64) -> DiscoveredCatalog {
     DiscoveredCatalog {
         models: vec![DiscoveredModel {
             slug: MODEL.into(),
@@ -66,7 +66,7 @@ fn catalog(maximum: u64) -> DiscoveredCatalog {
     }
 }
 
-fn other_catalog() -> DiscoveredCatalog {
+pub(super) fn other_catalog() -> DiscoveredCatalog {
     let mut catalog = catalog(8192);
     catalog.models[0].slug = INITIAL_MODEL.into();
     catalog.models[0].display_name = INITIAL_MODEL.into();
@@ -74,7 +74,7 @@ fn other_catalog() -> DiscoveredCatalog {
 }
 
 impl Fixture {
-    async fn new(
+    pub(super) async fn new(
         results: Vec<Result<DiscoveredCatalog, CatalogError>>,
         pin: Option<&str>,
         foreign: bool,
@@ -91,11 +91,87 @@ impl Fixture {
         .await
     }
 
+    pub(super) async fn with_identity_proof() -> Self {
+        Self::start_with_replacement(
+            vec![Ok(catalog(16384)), Ok(catalog(8192))],
+            None,
+            false,
+            PROVIDER,
+            AuthMethod::OAuth,
+            test_provider_registry(),
+            None,
+            false,
+            true,
+        )
+        .await
+    }
+
+    pub(super) async fn public_credentials() -> Self {
+        Self::builtin_credentials(
+            HAIDER_CODE_PROVIDER_NAME,
+            vec![Ok(catalog(16384)), Ok(catalog(8192))],
+        )
+        .await
+    }
+
+    pub(super) async fn builtin_credentials(
+        provider: &'static str,
+        listings: Vec<Result<DiscoveredCatalog, CatalogError>>,
+    ) -> Self {
+        let names = std::collections::BTreeSet::from([provider.to_owned()]);
+        let providers = ProviderRegistry::new(
+            Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
+            initial_provider_profiles(&names, INITIAL_MODEL),
+            Arc::new(CachedProviderModelSource::default()),
+        )
+        .expect("built-in credentialed registry");
+        Self::start(
+            listings,
+            None,
+            false,
+            provider,
+            AuthMethod::ApiKey,
+            providers,
+            None,
+        )
+        .await
+    }
+
     async fn custom(results: Vec<Result<DiscoveredCatalog, CatalogError>>) -> Self {
         Self::custom_with_recovery(results, None, false).await
     }
 
-    async fn custom_with_recovery(
+    /// No stored credential exists, so production resolution must construct the
+    /// credential-free adapter rather than use an optional stored account.
+    pub(super) async fn keyless_custom(
+        results: Vec<Result<DiscoveredCatalog, CatalogError>>,
+    ) -> Self {
+        let f = Self::custom_with_recovery(results, None, true).await;
+        for alias in ["a", "b"] {
+            let id = format!("keyless-remove-{alias}");
+            let (sink, mut frames) = channel_sink();
+            f.actor
+                .commands()
+                .send(AccountCommand::Remove(Box::new(RemoveAccountJob {
+                    command_id: id.clone(),
+                    alias: alias.into(),
+                    expected_revision: None,
+                    route: LoginRoute {
+                        request_id: RequestId::new(id.clone()),
+                        sink,
+                    },
+                })))
+                .await
+                .expect("remove synthetic optional credential");
+            assert!(matches!(
+                response_for(&mut frames, &id).await,
+                ResponseBody::AccountRemove { .. }
+            ));
+        }
+        f
+    }
+
+    pub(super) async fn custom_with_recovery(
         results: Vec<Result<DiscoveredCatalog, CatalogError>>,
         recovery: Option<DiscoveredCatalog>,
         public: bool,
@@ -112,13 +188,21 @@ impl Fixture {
         .await
     }
 
-    fn custom_registry(public: bool) -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
+    pub(super) fn custom_registry(
+        public: bool,
+    ) -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
+        Self::compatible_registry(public, ProviderApiFamilyWire::OpenAiChatCompletions)
+    }
+
+    pub(super) fn compatible_registry(
+        public: bool,
+        api_family: ProviderApiFamilyWire,
+    ) -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
         let profile = ProviderProfileV1 {
             catalog_selection_key: None,
-
             provider_id: CUSTOM.into(),
             display_name: "Fixture custom catalog".into(),
-            api_family: ProviderApiFamilyWire::OpenAiChatCompletions,
+            api_family,
             base_url: Some("http://127.0.0.1:32113".into()),
             response_open_timeout_ms: None,
             chunk_idle_timeout_ms: None,
@@ -144,7 +228,7 @@ impl Fixture {
         .expect("custom registry")
     }
 
-    async fn start(
+    pub(super) async fn start(
         results: Vec<Result<DiscoveredCatalog, CatalogError>>,
         pin: Option<&str>,
         foreign: bool,
@@ -162,6 +246,7 @@ impl Fixture {
             providers,
             pending_catalog,
             false,
+            false,
         )
         .await
     }
@@ -176,6 +261,7 @@ impl Fixture {
         mut providers: ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
         pending_catalog: Option<DiscoveredCatalog>,
         replace_a: bool,
+        identity_proof: bool,
     ) -> Self {
         let dir = test_store_dir();
         let store = open_store(dir.path()).await;
@@ -185,7 +271,8 @@ impl Fixture {
             accounts
                 .add(CredentialDescriptor {
                     incarnation: 0,
-                    credential_digest: None,
+                    credential_digest: identity_proof
+                        .then(|| format!("synthetic-stable-proof-{alias}")),
 
                     alias: CredentialAlias::new(alias),
                     provider: provider.into(),
@@ -462,14 +549,14 @@ impl Fixture {
             .expect("rebind");
     }
 
-    async fn begin_refresh(
+    pub(super) async fn begin_refresh(
         &self,
     ) -> tokio::sync::oneshot::Receiver<Result<ProviderSummaryWire, ProviderModelsRefreshFailure>>
     {
         self.begin_refresh_for("a").await
     }
 
-    async fn begin_refresh_for(
+    pub(super) async fn begin_refresh_for(
         &self,
         alias: &str,
     ) -> tokio::sync::oneshot::Receiver<Result<ProviderSummaryWire, ProviderModelsRefreshFailure>>
@@ -493,13 +580,13 @@ impl Fixture {
         receiver
     }
 
-    async fn publish_a(&self) {
+    pub(super) async fn publish_a(&self) {
         let receiver = self.begin_refresh().await;
         self.discoverer.release.notify_one();
         receiver.await.expect("A completion").expect("A catalog");
     }
 
-    fn selection(&self, foreign: bool, budget: Option<u64>) -> RequestBody {
+    pub(super) fn selection(&self, foreign: bool, budget: Option<u64>) -> RequestBody {
         RequestBody::SessionSelectModel {
             expected_catalog_key: None,
             command_id: CommandId::new("select-owned"),
@@ -592,7 +679,7 @@ impl Fixture {
         response_for(&mut self.frames, "admit").await
     }
 
-    async fn admit(&mut self, request: RequestBody) -> ResponseBody {
+    pub(super) async fn admit(&mut self, request: RequestBody) -> ResponseBody {
         let selection = self.connection.request(RequestId::new("admit"), request);
         tokio::pin!(selection);
         tokio::select! {
@@ -616,10 +703,11 @@ impl Fixture {
         response_for(&mut self.frames, "admit").await
     }
 
-    async fn close(mut self) {
+    pub(super) async fn close(mut self) {
         self.connection.close().await.expect("connection close");
         self.hub.shutdown().await.expect("hub shutdown");
-        self.actor.shutdown().await;
+        // Discovery may intentionally remain paused after observations.
+        self.actor.force_and_join().await;
         self.store.close().await.expect("store close");
     }
 }
@@ -827,6 +915,7 @@ async fn replaced_refresh_is_discarded(cached: bool) {
         test_provider_registry(),
         None,
         true,
+        false,
     )
     .await;
     let view = f
@@ -1497,6 +1586,7 @@ async fn resolved_retry_uses_its_own_catalog(replaced: bool) {
         test_provider_registry(),
         None,
         replaced,
+        false,
     )
     .await;
     f.publish_a().await;
@@ -3602,4 +3692,1064 @@ async fn catalog_route_epoch_inactive_removal_keeps_default_limits() {
 #[tokio::test]
 async fn catalog_route_epoch_reset_recovers_registry_limits() {
     route_epoch_case(RouteEpochCase::Reset).await;
+}
+
+#[tokio::test]
+async fn astra_quota_catalog_durable_matrix() {
+    use crate::worker::provider_rebind::automatic_switch_rebind_tests::BoundaryMode;
+    use crate::worker::provider_rebind::quota_choice_admission_tests::{
+        astra_check_quota_budget, astra_check_quota_resume, astra_park_owned, astra_start_owned,
+    };
+    use haider_protocol::ids::RunId;
+    let mut failures = Vec::new();
+    let mut rows = 0;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            for pin in [Some("b"), None] {
+                for label in [
+                    "foreign-low",
+                    "foreign-high",
+                    "foreign-context",
+                    "foreign-missing",
+                    "foreign-hidden",
+                    "same-catalog",
+                    "owned-small",
+                    "owned-last",
+                ] {
+                    let b_limit = if matches!(label, "foreign-high" | "owned-small") {
+                        2048
+                    } else {
+                        8192
+                    };
+                    let a_limit = if label == "foreign-low" { 1024 } else { 16384 };
+                    let mut foreign = catalog(a_limit);
+                    if matches!(label, "same-catalog" | "owned-small") {
+                        foreign = catalog(b_limit);
+                    }
+                    if label == "foreign-context" {
+                        foreign.models[0].context_window = Some(2048);
+                    }
+                    if label == "foreign-missing" {
+                        foreign.models[0].slug = "foreign-only-model".into();
+                    }
+                    if label == "foreign-hidden" {
+                        foreign.models[0].visible = false;
+                    }
+                    let mut f = Fixture::new(
+                        vec![
+                            Ok(catalog(a_limit)),
+                            Ok(catalog(b_limit)),
+                            Ok(foreign),
+                            Ok(catalog(b_limit)),
+                        ],
+                        pin,
+                        false,
+                    )
+                    .await;
+                    f.publish_a().await;
+                    let sid = f.session.clone();
+                    let run = RunId::new("rebind-test-run");
+                    let original_generation = f.store.worker_generation();
+                    astra_start_owned(&f.hub, &sid, original_generation, mode).await;
+                    let lease = f
+                        .hub
+                        .acquire_worker_lease(sid.clone())
+                        .await
+                        .expect("lease");
+                    astra_park_owned(&lease, PROVIDER, INITIAL_MODEL, "b").await;
+                    let initial = f
+                        .hub
+                        .session_metadata(&sid)
+                        .await
+                        .expect("initial")
+                        .expect("typed");
+                    let policy = f
+                        .hub
+                        .provider_lockdown_policy_for_active(PROVIDER, false)
+                        .expect("policy");
+                    f.hub
+                        .bind_lockdown_turn(&sid, &run, PROVIDER, policy)
+                        .expect("frozen policy");
+                    let request = f.selection(false, None);
+                    let selected = f.admit(request).await;
+                    assert!(
+                        matches!(selected, ResponseBody::SessionSelectModel { .. }),
+                        "owned B selection: {selected:?}"
+                    );
+                    let original = f
+                        .hub
+                        .session_metadata(&sid)
+                        .await
+                        .expect("metadata")
+                        .expect("typed");
+                    assert_eq!(original.account_alias.as_deref(), pin);
+                    let expected = 4096_u64.min(b_limit);
+                    assert_eq!(original.max_tokens, expected);
+                    let mut control = original.clone();
+                    let control_result = astra_check_quota_budget(&lease, &run, &mut control).await;
+                    assert!(control_result.is_ok(), "B control: {control_result:?}");
+                    assert_eq!(control.max_tokens, expected, "B control budget");
+                    f.publish_a().await;
+                    if label == "owned-last" {
+                        let refreshed = f.begin_refresh_for("b").await;
+                        f.discoverer.release.notify_one();
+                        refreshed.await.expect("refresh B").expect("B catalog");
+                    }
+                    let facade = f.hub.accounts().expect("facade").expect("accounts");
+                    let view = facade.management.read().expect("view");
+                    let global = view
+                        .providers
+                        .iter()
+                        .find(|row| row.provider == PROVIDER)
+                        .expect("global");
+                    let mut scoped = view.clone();
+                    scoped.scope_catalog_for_account(PROVIDER, pin);
+                    let owned = scoped
+                        .providers
+                        .iter()
+                        .find(|row| row.provider == PROVIDER)
+                        .expect("B summary");
+                    let mut recovered = original.clone();
+                    let result;
+                    if restart {
+                        drop(lease);
+                        let Fixture {
+                            dir,
+                            store,
+                            mut actor,
+                            hub,
+                            connection,
+                            ..
+                        } = f;
+                        connection.close().await.expect("close connection");
+                        hub.shutdown().await.expect("shutdown");
+                        actor.shutdown().await;
+                        store.close().await.expect("close store");
+                        let (new_store, new_hub) =
+                            crate::session_hub::open_retention_test_hub(dir.path())
+                                .await
+                                .expect("reopen store");
+                        assert!(new_store.worker_generation() > original_generation);
+                        // Same real account actor publication, reapplied to the reopened hub.
+                        new_hub
+                            .install_accounts(facade)
+                            .expect("account snapshot after reopen");
+                        new_hub
+                            .install_creatable_providers(std::collections::BTreeSet::from([
+                                PROVIDER.into(),
+                            ]))
+                            .expect("providers");
+                        let new_lease = new_hub
+                            .acquire_worker_lease(sid.clone())
+                            .await
+                            .expect("new lease");
+                        new_hub
+                            .bind_lockdown_turn(&sid, &run, PROVIDER, policy)
+                            .expect("recovered frozen policy");
+                        result = astra_check_quota_resume(
+                            &new_lease,
+                            &run,
+                            &initial,
+                            &mut recovered,
+                            true,
+                        )
+                        .await;
+                        drop(new_lease);
+                        new_hub.shutdown().await.expect("new hub shutdown");
+                        new_store.close().await.expect("new store close");
+                    } else {
+                        result =
+                            astra_check_quota_resume(&lease, &run, &initial, &mut recovered, false)
+                                .await;
+                        drop(lease);
+                        f.close().await;
+                    }
+                    println!(
+                        "ASTRA-CATALOG-DURABLE mode={mode:?} label={label} restart={restart} pin={pin:?} a_limit={a_limit} b_limit={b_limit} expected={expected} actual={} result={result:?} account={:?} global_scope={:?} owned_scope={:?}",
+                        recovered.max_tokens,
+                        recovered.account_alias,
+                        global.catalog_scope,
+                        owned.catalog_scope
+                    );
+                    rows += 1;
+                    if result.is_err() || recovered.max_tokens != expected {
+                        failures.push(format!("{label}/restart={restart}/pin={pin:?}: expected {expected}, actual {}, result {result:?}", recovered.max_tokens));
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "ASTRA-CATALOG-DURABLE rows={rows} failures={}",
+        failures.len()
+    );
+    assert!(
+        failures.is_empty(),
+        "quota resume must use serving B catalog: {failures:?}"
+    );
+}
+
+// Additional boundaries around the reviewer's 96-row quota matrix.
+async fn quota_catalog_fixture(foreign: bool) -> Fixture {
+    use crate::worker::provider_rebind::automatic_switch_rebind_tests::BoundaryMode;
+    use crate::worker::provider_rebind::quota_choice_admission_tests::{
+        astra_park_owned, astra_start_owned,
+    };
+    let mut f = Fixture::new(
+        vec![Ok(catalog(1024)), Ok(catalog(2048)), Ok(catalog(16384))],
+        None,
+        foreign,
+    )
+    .await;
+    f.publish_a().await;
+    astra_start_owned(
+        &f.hub,
+        &f.session,
+        f.store.worker_generation(),
+        BoundaryMode::Native,
+    )
+    .await;
+    let lease = f
+        .hub
+        .acquire_worker_lease(f.session.clone())
+        .await
+        .expect("lease");
+    astra_park_owned(
+        &lease,
+        if foreign {
+            OPENAI_PROVIDER_NAME
+        } else {
+            PROVIDER
+        },
+        INITIAL_MODEL,
+        "b",
+    )
+    .await;
+    let request = f.selection(foreign, None);
+    assert!(matches!(
+        f.admit(request).await,
+        ResponseBody::SessionSelectModel { .. }
+    ));
+    f
+}
+
+#[tokio::test]
+async fn quota_catalog_cross_provider_uses_the_admitted_accounts_cache() {
+    use crate::worker::provider_rebind::quota_choice_admission_tests::astra_check_quota_budget;
+    let f = quota_catalog_fixture(true).await;
+    f.publish_a().await;
+    let lease = f
+        .hub
+        .acquire_worker_lease(f.session.clone())
+        .await
+        .expect("lease");
+    let mut metadata = f
+        .hub
+        .session_metadata(&f.session)
+        .await
+        .expect("read")
+        .expect("metadata");
+    let catalog = metadata.model_catalog_key.clone();
+    astra_check_quota_budget(
+        &lease,
+        &haider_protocol::ids::RunId::new("rebind-test-run"),
+        &mut metadata,
+    )
+    .await
+    .expect("B facts");
+    assert_eq!(metadata.provider, PROVIDER);
+    assert_eq!(metadata.model, MODEL);
+    assert_eq!(metadata.account_alias, None);
+    assert_eq!(metadata.model_catalog_key, catalog);
+    assert_eq!(metadata.max_tokens, 2048);
+    drop(lease);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn quota_catalog_foreign_publication_after_store_reopen_uses_b_cache() {
+    use crate::worker::provider_rebind::quota_choice_admission_tests::astra_check_quota_budget;
+    let f = quota_catalog_fixture(false).await;
+    let facade = f.hub.accounts().expect("facade").expect("accounts");
+    let descriptors = facade.snapshot.lock().expect("descriptors").clone();
+    let descriptor_store = haider_accounts::JsonFileStore::new(f.dir.path());
+    descriptor_store
+        .save(&descriptors)
+        .expect("persist synthetic descriptors");
+    let generation = f.store.worker_generation();
+    let Fixture {
+        dir,
+        store,
+        mut actor,
+        hub,
+        connection,
+        session,
+        discoverer,
+        ..
+    } = f;
+    connection.close().await.expect("close connection");
+    hub.shutdown().await.expect("close hub");
+    actor.shutdown().await;
+    store.close().await.expect("close store");
+
+    let (store, hub) = crate::session_hub::open_retention_test_hub(dir.path())
+        .await
+        .expect("reopen");
+    assert!(store.worker_generation() > generation);
+    let accounts = AccountStore::new(Box::new(descriptor_store) as Box<dyn StoreLike>)
+        .expect("reload descriptors");
+    let vault = facade.vault.clone().expect("synthetic memory vault");
+    let snapshot = facade.snapshot.clone();
+    let broker_vault = vault.clone();
+    let broker_snapshot = snapshot.clone();
+    let (mut actor, _) = start_account_actor_with_services(
+        AccountActorConfig {
+            store: store.clone(),
+            accounts,
+            vault,
+            validator: Arc::new(ProviderCredentialValidator),
+            snapshot,
+            management: Some(facade.management.clone()),
+            device_discovery: DeviceDiscoverySnapshot::new(true),
+            profile_id: "catalog-owner-test".into(),
+            default_model: "unused".into(),
+            providers: test_provider_registry(),
+            provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+            reserved_aliases: HashSet::new(),
+            refresh_fences: RefreshFenceRegistry::default(),
+            source_registry: empty_source_registry(),
+            source_snapshot: empty_source_snapshot(),
+        },
+        |commands| {
+            CredentialBroker::new(
+                broker_vault,
+                refresh_oauth_catalog(),
+                broker_snapshot,
+                commands,
+            )
+        },
+        discoverer.clone(),
+        Arc::new(UnreachableGcloud),
+        Arc::new(PlatformClaudeNativeCredentialStore::default()),
+    )
+    .expect("reopened actor");
+    hub.install_accounts(AccountsFacade {
+        login: Some(actor.commands()),
+        ..facade
+    })
+    .expect("reopened accounts");
+    hub.install_creatable_providers(std::collections::BTreeSet::from([PROVIDER.into()]))
+        .expect("providers");
+    // A's real actor publication happens only after SQLite and descriptors reload.
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    actor
+        .commands()
+        .send(AccountCommand::RefreshProviderModels {
+            provider: PROVIDER.into(),
+            account_alias: Some(CredentialAlias::new("a")),
+            completed: ProviderModelsRefreshCompletion::internal(sender),
+        })
+        .await
+        .expect("refresh A after reopen");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("A started");
+    discoverer.release.notify_one();
+    let published = receiver.await.expect("A completion").expect("A catalog");
+    assert_eq!(
+        published
+            .catalog_scope
+            .expect("A coordinate")
+            .account_alias
+            .as_deref(),
+        Some("a")
+    );
+    let lease = hub
+        .acquire_worker_lease(session.clone())
+        .await
+        .expect("new lease");
+    let mut metadata = hub
+        .session_metadata(&session)
+        .await
+        .expect("read")
+        .expect("metadata");
+    astra_check_quota_budget(
+        &lease,
+        &haider_protocol::ids::RunId::new("rebind-test-run"),
+        &mut metadata,
+    )
+    .await
+    .expect("B facts after reopen");
+    assert_eq!(metadata.max_tokens, 2048);
+    drop(lease);
+    hub.shutdown().await.expect("new hub shutdown");
+    actor.shutdown().await;
+    store.close().await.expect("new store close");
+}
+
+#[tokio::test]
+async fn quota_catalog_missing_or_corrupt_owned_cache_refuses_without_foreign_budget() {
+    use crate::worker::provider_rebind::quota_choice_admission_tests::astra_check_quota_budget;
+    for corrupt in [false, true] {
+        let f = quota_catalog_fixture(false).await;
+        f.publish_a().await;
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let view = facade.management.read().expect("view");
+        // A restarted/cold reader has no hydrated positive facts. A's
+        // publication cannot stand in for B's missing or corrupt durable row.
+        let context = facade
+            .management
+            .catalog_evidence
+            .lock()
+            .expect("context")
+            .clone()
+            .expect("bound facts");
+        let descriptor = view
+            .descriptors
+            .iter()
+            .find(|row| row.alias.as_str() == "b")
+            .expect("B descriptor");
+        let producer = catalog_producer_for_profile(
+            &context.profile,
+            view.catalog_profiles.get(PROVIDER).expect("profile"),
+            Some(descriptor),
+        )
+        .expect("B producer");
+        {
+            let mut evidence = context.cache.lock().expect("facts");
+            evidence.facts.remove(&catalog_evidence_scope(&producer));
+            evidence.generation = evidence.generation.wrapping_add(1);
+        }
+        let key = view.catalog_key_for_account(PROVIDER, None).expect("B key");
+        if corrupt {
+            f.store
+                .put_provider_models(key.into(), "invalid-json".into(), None, 1)
+                .await
+                .expect("corrupt synthetic row");
+        } else {
+            f.store
+                .delete_provider_models(key.into())
+                .await
+                .expect("remove B row");
+        }
+        let lease = f
+            .hub
+            .acquire_worker_lease(f.session.clone())
+            .await
+            .expect("lease");
+        let mut metadata = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("read")
+            .expect("metadata");
+        let error = astra_check_quota_budget(
+            &lease,
+            &haider_protocol::ids::RunId::new("rebind-test-run"),
+            &mut metadata,
+        )
+        .await
+        .expect_err("unproven B catalog must refuse");
+        assert!(
+            error.message.contains("quota wait account catalog"),
+            "{error:?}"
+        );
+        assert_eq!(metadata.max_tokens, 4096, "never adopt A's 16384 budget");
+        drop(lease);
+        f.close().await;
+    }
+}
+
+#[tokio::test]
+async fn quota_catalog_descriptor_and_endpoint_changes_cannot_reuse_admitted_facts() {
+    for variant in ["replacement", "retirement", "endpoint", "alternate"] {
+        let f = quota_catalog_fixture(false).await;
+        f.publish_a().await;
+        let mut metadata = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("read")
+            .expect("metadata");
+        let mut view = f
+            .hub
+            .accounts()
+            .expect("facade")
+            .expect("accounts")
+            .management
+            .read()
+            .expect("view");
+        match variant {
+            "replacement" => {
+                view.descriptors
+                    .iter_mut()
+                    .find(|d| d.alias.as_str() == "b")
+                    .expect("B")
+                    .incarnation += 1
+            }
+            "retirement" => view.descriptors.retain(|d| d.alias.as_str() != "b"),
+            "endpoint" => {
+                view.descriptors
+                    .iter_mut()
+                    .find(|d| d.alias.as_str() == "b")
+                    .expect("B")
+                    .base_url = Some("http://127.0.0.1:32114".into())
+            }
+            "alternate" => metadata.account_alias = Some("a".into()),
+            _ => unreachable!(),
+        }
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        facade
+            .management
+            .publish_accounts(view.revision + 1, view.descriptors.clone());
+        let actual_alias = if variant == "alternate" { "a" } else { "b" };
+        let error = f
+            .hub
+            .validate_quota_resolved_catalog(&metadata, Some(actual_alias))
+            .expect_err("resolved account must own admitted catalog");
+        let reason = if variant == "retirement" {
+            "no matching account"
+        } else {
+            "no longer matches"
+        };
+        assert!(error.message.contains(reason), "{variant}: {error:?}");
+        let scoped = f
+            .hub
+            .restore_quota_account_catalog(&mut view, &metadata)
+            .await;
+        if variant == "alternate" {
+            scoped.expect("the alternate has its own current catalog");
+        } else {
+            assert!(
+                scoped.is_err(),
+                "{variant} has no current facts for the retired producer"
+            );
+        }
+        let authority =
+            crate::model_select::ModelSelectionAuthority::new(None, Some(view.providers));
+        assert!(
+            !authority.catalog_key_is_current(
+                PROVIDER,
+                metadata.model_catalog_key.as_deref().expect("admitted key")
+            ),
+            "{variant} cannot reuse B's coordinate"
+        );
+        f.close().await;
+    }
+}
+
+#[tokio::test]
+async fn quota_catalog_owned_newer_inventory_is_never_replaced_by_old_cache() {
+    for state in ["rejected", "unsupported", "missing", "hidden"] {
+        let f = quota_catalog_fixture(false).await;
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let metadata = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("read")
+            .expect("metadata");
+        let mut old_view = facade.management.read().expect("old positive view");
+        let key = old_view
+            .catalog_key_for_account(PROVIDER, Some("b"))
+            .expect("B key");
+        let cached = f
+            .store
+            .provider_models(key.clone().into())
+            .await
+            .expect("read")
+            .expect("old positive cache");
+        let source = facade
+            .management
+            .catalog_models
+            .lock()
+            .expect("source")
+            .clone()
+            .expect("bound source");
+        let old_raw = source.inventory(PROVIDER);
+        let result = match state {
+            "rejected" => Err(CatalogError::Unauthorized),
+            "unsupported" => Err(CatalogError::Unsupported {
+                reason: "synthetic unsupported listing".into(),
+            }),
+            "missing" => {
+                let mut next = catalog(2048);
+                next.models.clear();
+                Ok(next)
+            }
+            "hidden" => {
+                let mut next = catalog(2048);
+                next.models[0].visible = false;
+                Ok(next)
+            }
+            _ => unreachable!(),
+        };
+        // The real actor writes current exact-account facts. Then deliberately
+        // make raw, durable and summary positives disagree with that authority.
+        f.discoverer
+            .results
+            .lock()
+            .expect("results")
+            .push_front(ModelDiscoveryFixture::Return(result));
+        let refreshed = f.begin_refresh_for("b").await;
+        f.discoverer.release.notify_one();
+        let _ = refreshed.await.expect("current B completion");
+        source.replace(PROVIDER.into(), old_raw);
+        f.store
+            .put_provider_models(
+                key.into(),
+                cached.models_json,
+                cached.etag,
+                cached.fetched_at_ms,
+            )
+            .await
+            .expect("older positive cache");
+        let error = f
+            .hub
+            .restore_quota_account_catalog(&mut old_view, &metadata)
+            .await
+            .expect_err("current negative account facts refuse older positives");
+        assert!(error.message.contains("catalog"), "{state}: {error:?}");
+        f.close().await;
+    }
+}
+
+#[tokio::test]
+async fn quota_catalog_remote_only_model_keeps_the_factorys_refresh_refusal() {
+    use crate::worker::provider_rebind::quota_choice_admission_tests::astra_check_quota_budget;
+    let f = quota_catalog_fixture(false).await;
+    f.publish_a().await;
+    let facade = f.hub.accounts().expect("facade").expect("accounts");
+    let factory = AccountsProviderFactory::new_with_management(
+        facade.snapshot.clone(),
+        facade.management.clone(),
+        VaultProvision::Unsupported,
+        Arc::new(ProductionAccountBuilder::default()),
+    );
+    let lease = f
+        .hub
+        .acquire_worker_lease(f.session.clone())
+        .await
+        .expect("lease");
+    let run = haider_protocol::ids::RunId::new("rebind-test-run");
+    let mut metadata = f
+        .hub
+        .session_metadata(&f.session)
+        .await
+        .expect("read")
+        .expect("metadata");
+    astra_check_quota_budget(&lease, &run, &mut metadata)
+        .await
+        .expect("B-owned budget facts");
+    assert_eq!(metadata.max_tokens, 2048);
+    // Budget facts do not bypass the real factory's current model admission.
+    let error = factory
+        .admit_persisted_model(&metadata)
+        .expect_err("remote-only model needs B's live catalog");
+    assert!(error.message.contains("catalog refresh"), "{error:?}");
+    let pair = f
+        .hub
+        .run_output_pair(&f.session, &run)
+        .await
+        .expect("read pair")
+        .expect("pair");
+    assert!(
+        !pair.quota_budget_owned,
+        "a refused factory cannot adopt the quota pair"
+    );
+    assert_eq!(pair.model, INITIAL_MODEL);
+    drop(lease);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn quota_catalog_owned_listing_failure_never_drops_the_admitted_ceiling() {
+    use crate::worker::provider_rebind::automatic_switch_rebind_tests::BoundaryMode;
+    use crate::worker::provider_rebind::quota_choice_admission_tests::{
+        astra_check_quota_budget, astra_park_owned, astra_start_owned,
+    };
+    use haider_protocol::EventPayload;
+    use haider_protocol::error::{ErrorAction, ErrorPresentation, ErrorScope};
+    use haider_protocol::ids::RunId;
+    const OWNED_MAX: u64 = 128;
+    let unknown = crate::turn_recovery::interrupted_recovery_payloads_for_test(
+        &RunId::new("unknown-recovery-cause"),
+        &[],
+        false,
+    );
+    assert!(
+        unknown.iter().any(|payload| matches!(payload,
+            EventPayload::RunFailed { presentation: Some(presentation), .. }
+                if presentation.subcode.as_str() == "run-recovery-interrupted"
+        )),
+        "unknown interruptions keep their existing presentation"
+    );
+    let model = haider_provider::subscription_static_model_ids(PROVIDER)
+        .iter()
+        .copied()
+        .find(|model| *model != INITIAL_MODEL)
+        .expect("a maintained model with account-owned limits");
+    let mut rows = 0;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for pin in [Some("b"), None] {
+            for restart in [false, true] {
+                for unsupported in [true, false] {
+                    let mut a = catalog(16384);
+                    a.models[0].slug = model.into();
+                    let mut b = catalog(OWNED_MAX);
+                    b.models[0].slug = model.into();
+                    let failure = if unsupported {
+                        CatalogError::Unsupported {
+                            reason: "synthetic listing became unsupported".into(),
+                        }
+                    } else {
+                        CatalogError::Unavailable {
+                            reason: "synthetic transient listing failure".into(),
+                        }
+                    };
+                    let mut f =
+                        Fixture::new(vec![Ok(a.clone()), Ok(b), Err(failure), Ok(a)], pin, false)
+                            .await;
+                    f.publish_a().await;
+                    let refresh = f.begin_refresh_for("b").await;
+                    f.discoverer.release.notify_one();
+                    refresh
+                        .await
+                        .expect("B refresh completion")
+                        .expect("B-owned model limits");
+                    let sid = f.session.clone();
+                    let run = RunId::new("rebind-test-run");
+                    let generation = f.store.worker_generation();
+                    astra_start_owned(&f.hub, &sid, generation, mode).await;
+                    let lease = f
+                        .hub
+                        .acquire_worker_lease(sid.clone())
+                        .await
+                        .expect("lease");
+                    astra_park_owned(&lease, PROVIDER, INITIAL_MODEL, "b").await;
+                    let policy = f
+                        .hub
+                        .provider_lockdown_policy_for_active(PROVIDER, false)
+                        .expect("policy");
+                    f.hub
+                        .bind_lockdown_turn(&sid, &run, PROVIDER, policy)
+                        .expect("frozen policy");
+                    let mut choice = f.selection(false, None);
+                    let RequestBody::SessionSelectModel {
+                        model: selected, ..
+                    } = &mut choice
+                    else {
+                        unreachable!()
+                    };
+                    *selected = model.into();
+                    f.connection
+                        .request(RequestId::new("owned-budget-choice"), choice)
+                        .await
+                        .expect("model choice RPC");
+                    let selected = response_for(&mut f.frames, "owned-budget-choice").await;
+                    assert!(
+                        matches!(selected, ResponseBody::SessionSelectModel { .. }),
+                        "{selected:?}"
+                    );
+                    let admitted = f
+                        .hub
+                        .session_metadata(&sid)
+                        .await
+                        .expect("read")
+                        .expect("metadata");
+                    assert_eq!(
+                        admitted.max_tokens, OWNED_MAX,
+                        "the admitted ceiling must come from B"
+                    );
+                    assert!(
+                        admitted.model_catalog_key.is_some(),
+                        "private limit ownership must be durable"
+                    );
+                    let mut control = admitted.clone();
+                    astra_check_quota_budget(&lease, &run, &mut control)
+                        .await
+                        .expect("B control");
+                    assert_eq!(control.max_tokens, OWNED_MAX);
+                    let refresh = f.begin_refresh_for("b").await;
+                    f.discoverer.release.notify_one();
+                    let refresh_outcome = refresh.await.expect("B refresh completion");
+                    assert_eq!(
+                        refresh_outcome.is_ok(),
+                        unsupported,
+                        "unsupported discovery keeps maintained names; transient failures retain stale facts"
+                    );
+                    f.publish_a().await;
+                    drop(lease);
+                    let mut live = Some(f);
+                    let mut reopened = None;
+                    if restart {
+                        let f = live.take().expect("fixture");
+                        let facade = f.hub.accounts().expect("facade").expect("accounts");
+                        let Fixture {
+                            dir,
+                            store,
+                            mut actor,
+                            hub,
+                            connection,
+                            ..
+                        } = f;
+                        connection.close().await.expect("close connection");
+                        hub.shutdown().await.expect("shutdown");
+                        actor.shutdown().await;
+                        store.close().await.expect("close store");
+                        let (store, hub) = crate::session_hub::open_retention_test_hub(dir.path())
+                            .await
+                            .expect("reopen");
+                        assert!(store.worker_generation() > generation);
+                        hub.install_accounts(facade)
+                            .expect("reopened account evidence");
+                        hub.install_creatable_providers(std::collections::BTreeSet::from([
+                            PROVIDER.into(),
+                        ]))
+                        .expect("providers");
+                        hub.bind_lockdown_turn(&sid, &run, PROVIDER, policy)
+                            .expect("recovered policy");
+                        reopened = Some((dir, store, hub));
+                    }
+                    let hub = if let Some(f) = &live {
+                        &f.hub
+                    } else {
+                        &reopened.as_ref().expect("reopened").2
+                    };
+                    let lease = hub
+                        .acquire_worker_lease(sid.clone())
+                        .await
+                        .expect("resume lease");
+                    let mut metadata = hub
+                        .session_metadata(&sid)
+                        .await
+                        .expect("read")
+                        .expect("metadata");
+                    let facade = hub.accounts().expect("facade").expect("accounts");
+                    let factory = AccountsProviderFactory::new_with_management(
+                        facade.snapshot.clone(),
+                        facade.management.clone(),
+                        VaultProvision::Unsupported,
+                        Arc::new(ProductionAccountBuilder::default()),
+                    );
+                    let factory_admission = factory.admit_persisted_model(&metadata);
+                    let result = astra_check_quota_budget(&lease, &run, &mut metadata).await;
+                    println!(
+                        "OWNED-CATALOG-FACTS mode={mode:?} pin={pin:?} restart={restart} unsupported={unsupported} expected={OWNED_MAX} actual={} budget={result:?} factory={factory_admission:?}",
+                        metadata.max_tokens
+                    );
+                    match result {
+                        Ok(_) => assert_eq!(
+                            metadata.max_tokens, OWNED_MAX,
+                            "an admitted private account ceiling must not become a maintained/configured fallback"
+                        ),
+                        Err(error) => {
+                            assert!(unsupported, "transient B facts remain usable: {error:?}");
+                            let closure = crate::turn_recovery::failed_resumption_payloads(
+                                &lease, &sid, &run, &error,
+                            )
+                            .await
+                            .expect("recovered refusal closure");
+                            assert!(closure.iter().any(|payload| matches!(payload,
+                                EventPayload::RunFailed { presentation: Some(presentation), .. }
+                                    if presentation.detail.contains("account catalog")
+                                        && presentation.detail.contains("unsupported at this endpoint")
+                                        && presentation.detail.contains("Choose an account that can list models")
+                                        && presentation.subcode.as_str() != "run-recovery-interrupted"
+                            )), "restart must show the catalog refusal, not a generic interruption: {closure:?}");
+                            let owner_only = HaiderError::new(
+                                error.code,
+                                error.message.clone(),
+                                error.retryable,
+                            )
+                            .with_presentation(
+                                ErrorPresentation::new(
+                                    "quota-catalog-control",
+                                    "Catalog refresh required",
+                                    error.message.clone(),
+                                    ErrorScope::Turn,
+                                    [ErrorAction::None],
+                                )
+                                .with_provider_raw_detail(Some(
+                                    "synthetic owner-only provider text",
+                                )),
+                            );
+                            let shared = crate::turn_recovery::failed_resumption_payloads(
+                                &lease,
+                                &sid,
+                                &run,
+                                &owner_only,
+                            )
+                            .await
+                            .expect("shared recovered refusal");
+                            assert!(shared.iter().any(|payload| matches!(payload,
+                                EventPayload::RunFailed { presentation: Some(presentation), .. }
+                                    if presentation.detail == error.message
+                                        && presentation.title == "Catalog refresh required"
+                                        && presentation.subcode.as_str() == "quota-catalog-control"
+                                        && presentation.provider_raw_detail.is_none()
+                            )), "owner-only raw provider text must be withheld after restart: {shared:?}");
+                            println!(
+                                "OWNED-CATALOG-PRESENTATION mode={mode:?} pin={pin:?} restart={restart} owner_only_withheld=true"
+                            );
+                            assert!(
+                                error.message.contains("catalog"),
+                                "refusal must explain missing account catalog facts: {error:?}"
+                            );
+                        }
+                    }
+                    let pair = hub
+                        .run_output_pair(&sid, &run)
+                        .await
+                        .expect("pair read")
+                        .expect("pair");
+                    assert!(
+                        !pair.quota_budget_owned,
+                        "budget validation alone must not adopt a pair"
+                    );
+                    assert_eq!(pair.model, INITIAL_MODEL);
+                    drop(lease);
+                    if let Some(f) = live {
+                        f.close().await;
+                    }
+                    if let Some((_, store, hub)) = reopened {
+                        hub.shutdown().await.expect("reopened shutdown");
+                        store.close().await.expect("reopened close");
+                    }
+                    rows += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(rows, 24);
+    println!("OWNED-CATALOG-FACTS rows={rows}");
+}
+
+#[tokio::test]
+async fn astra_r13_current_b_facts_at_resolution() {
+    use crate::worker::provider_rebind::automatic_switch_rebind_tests::BoundaryMode;
+    use crate::worker::provider_rebind::quota_choice_admission_tests::{
+        astra_park_owned, astra_r13_resume_paused, astra_start_owned,
+    };
+    use haider_protocol::ids::RunId;
+    let mut failures = Vec::new();
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            for pin in [Some("b"), None] {
+                for kind in [
+                    "smaller-ceiling",
+                    "larger-ceiling",
+                    "smaller-context",
+                    "same-facts",
+                ] {
+                    let mut refreshed = catalog(if kind == "smaller-ceiling" {
+                        128
+                    } else if kind == "larger-ceiling" {
+                        16384
+                    } else {
+                        8192
+                    });
+                    if kind == "smaller-context" {
+                        refreshed.models[0].context_window = Some(256);
+                    }
+                    let expected = if matches!(kind, "smaller-ceiling" | "smaller-context") {
+                        128
+                    } else {
+                        4096
+                    };
+                    let mut f = Fixture::new(
+                        vec![
+                            Ok(catalog(16384)),
+                            Ok(catalog(8192)),
+                            Ok(catalog(16384)),
+                            Ok(refreshed),
+                        ],
+                        pin,
+                        false,
+                    )
+                    .await;
+                    f.publish_a().await;
+                    astra_start_owned(&f.hub, &f.session, f.store.worker_generation(), mode).await;
+                    let lease = f
+                        .hub
+                        .acquire_worker_lease(f.session.clone())
+                        .await
+                        .expect("lease");
+                    let initial = f
+                        .hub
+                        .session_metadata(&f.session)
+                        .await
+                        .expect("read")
+                        .expect("metadata");
+                    astra_park_owned(&lease, PROVIDER, INITIAL_MODEL, "b").await;
+                    let policy = f
+                        .hub
+                        .provider_lockdown_policy_for_active(PROVIDER, false)
+                        .expect("policy");
+                    f.hub
+                        .bind_lockdown_turn(
+                            &f.session,
+                            &RunId::new("rebind-test-run"),
+                            PROVIDER,
+                            policy,
+                        )
+                        .expect("policy bind");
+                    let request = f.selection(false, None);
+                    assert!(matches!(
+                        f.admit(request).await,
+                        ResponseBody::SessionSelectModel { .. }
+                    ));
+                    f.publish_a().await;
+                    let resolving = Arc::new(tokio::sync::Notify::new());
+                    let release = Arc::new(tokio::sync::Notify::new());
+                    let resume = tokio::spawn(astra_r13_resume_paused(
+                        lease.clone(),
+                        initial,
+                        restart,
+                        resolving.clone(),
+                        release.clone(),
+                    ));
+                    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, resolving.notified())
+                        .await
+                        .expect("resolution boundary");
+                    let refresh = f.begin_refresh_for("b").await;
+                    f.discoverer.release.notify_one();
+                    let current = refresh.await.expect("reply").expect("B refreshed");
+                    release.notify_one();
+                    let result = resume.await.expect("resume task");
+                    println!(
+                        "ASTRA-R13-CURRENT-B mode={mode:?} recovery={restart} pin={pin:?} kind={kind} expected={expected} actual={result:?} current={:?}",
+                        current.model_details.iter().find(|m| m.name == MODEL)
+                    );
+                    if result.as_ref().is_ok_and(|budget| *budget > expected) {
+                        failures.push(format!("mode={mode:?}/recovery={restart}/pin={pin:?}/{kind}: {result:?} > {expected}"));
+                    }
+                    if matches!(kind, "larger-ceiling" | "same-facts") {
+                        assert_eq!(result.as_ref().ok(), Some(&expected), "control");
+                    }
+                    drop(lease);
+                    f.close().await;
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "current B facts at adoption: {failures:?}"
+    );
 }

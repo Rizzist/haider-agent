@@ -1,0 +1,12 @@
+{
+  "state": "waiting",
+  "reason": {
+    "reason": "usage_limit",
+    "until_ms": 1700000300000,
+    "window": "weekly_opus",
+    "provider": "anthropic-oauth",
+    "account": "work-alias",
+    "source": "header",
+    "credit_offer": true
+  }
+}

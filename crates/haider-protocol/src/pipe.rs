@@ -1320,6 +1320,7 @@ fn wait_reason_wire_name(reason: &WaitReason) -> String {
         WaitReason::NetworkUnavailable => "network_unavailable".into(),
         WaitReason::ProviderBackoff => "provider_backoff".into(),
         WaitReason::RateLimit => "rate_limit".into(),
+        WaitReason::UsageLimit { .. } => "usage_limit".into(),
         WaitReason::RemoteChild => "remote_child".into(),
         WaitReason::LocalChild => "local_child".into(),
         WaitReason::DeviceUnreachable => "device_unreachable".into(),

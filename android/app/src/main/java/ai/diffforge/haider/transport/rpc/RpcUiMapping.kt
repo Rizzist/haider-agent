@@ -1,6 +1,7 @@
 package ai.diffforge.haider.transport.rpc
 
 import ai.diffforge.haider.ui.chat.Message
+import ai.diffforge.haider.ui.chat.LimitWaitInfo
 import ai.diffforge.haider.ui.chat.Role
 import ai.diffforge.haider.ui.daemon.*
 import kotlinx.serialization.json.*
@@ -48,6 +49,23 @@ internal object RpcUiMapping {
         for (entry in entries) {
             val display = entry.display
             when (display.optionalString("type")) {
+                "run_parked" -> {
+                    val run = display.optionalString("run_id") ?: continue
+                    val wait = LimitWaitInfo(
+                        untilMs = display.optionalNumber("until_ms"),
+                        window = display.optionalString("window") ?: "unknown",
+                        provider = display.optionalString("provider") ?: "provider",
+                        account = display.optionalString("account") ?: "account",
+                        source = display.optionalString("source") ?: "unknown",
+                        creditOffer = display.optionalBoolean("credit_offer") == true,
+                    )
+                    messages["limit:$run"] = Message(entry.seq, Role.Agent, "", limitWait = wait)
+                }
+                "run_resumed" -> display.optionalString("run_id")?.let { messages.remove("limit:$it") }
+                "shell_run_state" -> {
+                    if (display.optionalString("state") in setOf("done", "errored", "cancelled"))
+                        display.optionalString("run_id")?.let { messages.remove("limit:$it") }
+                }
                 "user_message" -> messages["user:${entry.seq}"] = Message(entry.seq, Role.User, display.optionalString("text").orEmpty())
                 "history_node" -> {
                     val role = if (display.optionalString("kind") == "user_turn") Role.User else Role.Agent
@@ -64,6 +82,7 @@ internal object RpcUiMapping {
                 // neither still says the run failed rather than nothing at all
                 // (971-V F7).
                 "run_failed" -> {
+                    display.optionalString("run_id")?.let { messages.remove("limit:$it") }
                     val lines = listOfNotNull(
                         display.optionalString("title"),
                         display.optionalString("detail"),

@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."
+)]
 //! W3c2 account/vault acceptance over the REAL production runtime and a
 //! real UnixStream (report §6.2): staged login success and replay, 401 vs
 //! 403, retryable validation + restage, crash-boundary reconciliation, the

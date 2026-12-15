@@ -121,22 +121,37 @@ impl HubConnection {
                 let selection = match authority.validate_selection_with_status(
                     &active.provider,
                     Some(&provider),
-                    &active.model,
+                    active.model_coordinate(),
                 ) {
                     Ok(selection) => selection,
                     Err(refusal) => return self.respond_selection_refusal(request_id, &refusal),
                 };
+                let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+                    active.source,
+                    active.max_tokens,
+                );
+                let model_catalog_key =
+                    authority.model_catalog_key(&provider, active.model_coordinate());
+                let budget = if active.quota_budget_owned {
+                    // Rebinding admits a new route, not a final request budget.
+                    // The quota run retains its original ceiling; dispatch reads
+                    // this producer's current limits when building the request.
+                    haider_protocol::output_budget::SessionOutputBudgetV1 {
+                        max_tokens: active.budget_ceiling(),
+                        source,
+                        clamped: None,
+                    }
+                } else {
+                    source.apply(
+                        selection.max_output_tokens,
+                        selection.explicit_max_output_tokens,
+                    )
+                };
                 Some(haider_protocol::session::ActiveRunOutputBudgetV1 {
                     run_id: active.run_id,
                     model: active.model,
-                    budget: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
-                        active.source,
-                        active.max_tokens,
-                    )
-                    .apply(
-                        selection.max_output_tokens,
-                        selection.explicit_max_output_tokens,
-                    ),
+                    model_catalog_key,
+                    budget,
                 })
             } else {
                 None

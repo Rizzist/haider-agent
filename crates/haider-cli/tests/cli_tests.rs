@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Synthetic CLI integration modules seed raw account/catalog fixtures and persistence failures."
+)]
 #![allow(clippy::expect_used)] // tests may expect; the lint guards src/ only
 //! Black-box tests for the `haider` binary surface.
 
@@ -1604,7 +1609,11 @@ fn run_jsonl_announces_acceptance_before_lf_framed_envelopes() {
     assert!(accepted["head_seq"].as_u64().is_some_and(|seq| seq > 0));
     assert_eq!(accepted.as_object().expect("accepted object").len(), 3);
     let envelopes: Vec<RawEnvelope> = lines
-        .map(|line| serde_json::from_str(line).expect("RawEnvelope JSONL line"))
+        .filter_map(|line| {
+            let value: serde_json::Value = serde_json::from_str(line).expect("JSONL line");
+            (value["schema"] != "haider.run.v1")
+                .then(|| serde_json::from_value(value).expect("RawEnvelope JSONL line"))
+        })
         .collect();
     assert!(!envelopes.is_empty());
     assert_eq!(accepted["session_id"], envelopes[0].session_id.as_str());
@@ -2106,6 +2115,11 @@ fn jsonl_raw_run_envelope_lines(output: &[u8], run_id: &RunId) -> Vec<Vec<u8>> {
         .filter(|line| !line.is_empty())
         .skip(1)
         .filter(|line| {
+            if serde_json::from_slice::<serde_json::Value>(line).expect("JSONL line")["schema"]
+                == "haider.run.v1"
+            {
+                return false;
+            }
             serde_json::from_slice::<RawEnvelope>(line)
                 .expect("live RawEnvelope line")
                 .run_id
@@ -3548,6 +3562,124 @@ fn run_jsonl_exits_65_when_fake_provider_errors() {
     );
 }
 
+#[cfg(debug_assertions)]
+#[test]
+fn run_jsonl_usage_limit_parks_resumes_and_records_final_wait() {
+    let body = serde_json::json!({
+        "error": {
+            "code": "usage_limit_reached",
+            "resets_in_seconds": 1,
+            "eligible_promo": {"kind": "credit"}
+        }
+    })
+    .to_string();
+    let script = serde_json::json!([
+        {"step":"replay_http_error","family":"openai","status":429,"body":body},
+        {"step":"emit_text","text":"resumed successfully"},
+        {"step":"finish","reason":"end_turn"}
+    ])
+    .to_string();
+    let out = haider_with_boot_retry(
+        &[
+            "run",
+            "--provider",
+            // The injected transport uses a maintained model's declared
+            // limits so quota dispatch has valid current catalog facts.
+            "openai-oauth",
+            "--model",
+            "gpt-5.6-sol",
+            "--jsonl",
+            "park and resume",
+        ],
+        &[("HAIDER_TEST_FAKE_PROVIDER", &script)],
+    );
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let envelopes = parse_jsonl(&out.stdout);
+    let parked = envelopes
+        .iter()
+        .find_map(|envelope| match typed(envelope) {
+            Some(EventPayload::RunParked(parked)) => Some(parked),
+            _ => None,
+        })
+        .expect("parked event");
+    assert_eq!(parked.provider, "openai-oauth");
+    assert!(parked.until_ms.is_some());
+    assert!(parked.credit_offer);
+    let resumed = envelopes
+        .iter()
+        .find_map(|envelope| match typed(envelope) {
+            Some(EventPayload::RunResumed(resumed)) => Some(resumed),
+            _ => None,
+        })
+        .expect("resumed event");
+    assert_eq!(resumed.until_ms, parked.until_ms);
+    assert_eq!(resumed.window, parked.window);
+    assert_eq!(resumed.source, parked.source);
+    assert_eq!(resumed.account, parked.account);
+    assert_eq!(
+        envelopes.last().map(typed),
+        Some(Some(EventPayload::RunState(RunState::Done)))
+    );
+    let final_line: serde_json::Value = serde_json::from_slice(
+        out.stdout
+            .split(|byte| *byte == b'\n')
+            .rfind(|line| !line.is_empty())
+            .expect("final line"),
+    )
+    .expect("final JSON");
+    assert_eq!(final_line["schema"], "haider.run.v1");
+    assert_eq!(final_line["limit_waits"].as_array().map(Vec::len), Some(1));
+    assert_eq!(final_line["limit_waits"][0]["credit_offer"], true);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn run_jsonl_no_limit_wait_preserves_typed_failure_with_reset() {
+    let body = serde_json::json!({"error":{"code":"usage_limit_reached","resets_in_seconds":3}})
+        .to_string();
+    let script = serde_json::json!([
+        {"step":"replay_http_error","family":"openai","status":429,"body":body}
+    ])
+    .to_string();
+    let out = haider_with_boot_retry(
+        &[
+            "run",
+            "--provider",
+            "fake",
+            "--no-limit-wait",
+            "--jsonl",
+            "fail at limit",
+        ],
+        &[("HAIDER_TEST_FAKE_PROVIDER", &script)],
+    );
+    assert!(!out.status.success());
+    let envelopes = parse_jsonl(&out.stdout);
+    assert!(
+        !envelopes
+            .iter()
+            .any(|envelope| matches!(typed(envelope), Some(EventPayload::RunParked(_))))
+    );
+    assert_eq!(
+        envelopes.last().map(typed),
+        Some(Some(EventPayload::RunState(RunState::Errored)))
+    );
+    let final_line: serde_json::Value = serde_json::from_slice(
+        out.stdout
+            .split(|byte| *byte == b'\n')
+            .rfind(|line| !line.is_empty())
+            .expect("final line"),
+    )
+    .expect("final JSON");
+    assert!(
+        final_line["error"]["presentation"]["reset_at_ms"].is_u64(),
+        "{final_line}"
+    );
+}
+
 #[test]
 fn task_outcome_real_cli_distinguishes_typed_failure_from_failure_text() {
     let cases = [
@@ -4752,6 +4884,7 @@ fn result(outcome: HeadlessOutcome, failure: Option<HeadlessRunFailure>) -> Head
         response: None,
         usage: None,
         events: HeadlessRunEvents::empty(RunId::new("run-json")),
+        limit_waits: Vec::new(),
         budget_exhausted: None,
         replay: None,
         permission_denials: Vec::new(),
@@ -5246,10 +5379,10 @@ fn print_and_json_outputs_pin_bytes_schema_and_nulls() {
     write_final(&mut json, RunOutput::Json, &done).expect("json");
     assert_eq!(
         String::from_utf8(json.clone()).expect("utf8"),
-        "{\"schema\":\"haider.run.v1\",\"session_id\":\"session-json\",\"run_id\":\"run-json\",\"turn_id\":\"run-json\",\"provider\":\"fake\",\"model\":\"fake-model\",\"attachments\":{\"count\":0,\"refs\":[]},\"outcome\":\"done\",\"response\":\"final answer\",\"events\":[],\"provider_rounds\":[],\"usage\":null,\"budget_exhausted\":null,\"replay\":null,\"permission_denials\":[],\"background_tasks_running\":[],\"error\":null}\n"
+        "{\"schema\":\"haider.run.v1\",\"session_id\":\"session-json\",\"run_id\":\"run-json\",\"turn_id\":\"run-json\",\"provider\":\"fake\",\"model\":\"fake-model\",\"attachments\":{\"count\":0,\"refs\":[]},\"outcome\":\"done\",\"response\":\"final answer\",\"events\":[],\"provider_rounds\":[],\"limit_waits\":[],\"usage\":null,\"budget_exhausted\":null,\"replay\":null,\"permission_denials\":[],\"background_tasks_running\":[],\"error\":null}\n"
     );
     let value: serde_json::Value = serde_json::from_slice(&json).expect("v1 JSON");
-    assert_eq!(value.as_object().expect("object").len(), 17);
+    assert_eq!(value.as_object().expect("object").len(), 18);
     assert_eq!(value["turn_id"], value["run_id"]);
     assert_eq!(value["provider"], "fake");
     assert_eq!(value["model"], "fake-model");
@@ -5388,11 +5521,11 @@ fn print_and_json_outputs_pin_bytes_schema_and_nulls() {
         assert_eq!(
             String::from_utf8(bytes.clone()).expect("failure utf8"),
             format!(
-                "{{\"schema\":\"haider.run.v1\",\"session_id\":\"session-json\",\"run_id\":\"run-json\",\"turn_id\":\"run-json\",\"provider\":\"fake\",\"model\":\"fake-model\",\"attachments\":{{\"count\":0,\"refs\":[]}},\"outcome\":\"{outcome_name}\",\"response\":null,\"events\":[],\"provider_rounds\":[],\"usage\":null,\"budget_exhausted\":null,\"replay\":null,\"permission_denials\":[],\"background_tasks_running\":[],\"error\":{error}}}\n"
+                "{{\"schema\":\"haider.run.v1\",\"session_id\":\"session-json\",\"run_id\":\"run-json\",\"turn_id\":\"run-json\",\"provider\":\"fake\",\"model\":\"fake-model\",\"attachments\":{{\"count\":0,\"refs\":[]}},\"outcome\":\"{outcome_name}\",\"response\":null,\"events\":[],\"provider_rounds\":[],\"limit_waits\":[],\"usage\":null,\"budget_exhausted\":null,\"replay\":null,\"permission_denials\":[],\"background_tasks_running\":[],\"error\":{error}}}\n"
             )
         );
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("failure object");
-        assert_eq!(value.as_object().expect("object").len(), 17);
+        assert_eq!(value.as_object().expect("object").len(), 18);
         assert_eq!(value["turn_id"], value["run_id"]);
         assert!(value["response"].is_null());
         assert_eq!(
@@ -5504,7 +5637,7 @@ fn run_json_reports_attachments_additively() {
     write_final(&mut bytes, RunOutput::Json, &attached).expect("attachment JSON");
     assert_eq!(
         String::from_utf8(bytes.clone()).expect("utf8"),
-        "{\"schema\":\"haider.run.v1\",\"session_id\":\"session-json\",\"run_id\":\"run-json\",\"turn_id\":\"run-json\",\"provider\":\"fake\",\"model\":\"fake-model\",\"attachments\":{\"count\":2,\"refs\":[\"blake3:first\",\"blake3:second\"]},\"outcome\":\"done\",\"response\":null,\"events\":[],\"provider_rounds\":[],\"usage\":null,\"budget_exhausted\":null,\"replay\":null,\"permission_denials\":[],\"background_tasks_running\":[],\"error\":null}\n"
+        "{\"schema\":\"haider.run.v1\",\"session_id\":\"session-json\",\"run_id\":\"run-json\",\"turn_id\":\"run-json\",\"provider\":\"fake\",\"model\":\"fake-model\",\"attachments\":{\"count\":2,\"refs\":[\"blake3:first\",\"blake3:second\"]},\"outcome\":\"done\",\"response\":null,\"events\":[],\"provider_rounds\":[],\"limit_waits\":[],\"usage\":null,\"budget_exhausted\":null,\"replay\":null,\"permission_denials\":[],\"background_tasks_running\":[],\"error\":null}\n"
     );
     let value: serde_json::Value = serde_json::from_slice(&bytes).expect("attachment object");
     assert_eq!(value["attachments"]["count"], 2);
@@ -5550,7 +5683,13 @@ fn parse_jsonl(output: &[u8]) -> Vec<RawEnvelope> {
     assert!(accepted["session_id"].is_string());
     assert!(accepted["head_seq"].is_u64());
     lines
-        .map(|line| serde_json::from_str(line).expect("RawEnvelope JSONL line"))
+        .filter_map(|line| {
+            let value: serde_json::Value = serde_json::from_str(line).expect("JSONL line");
+            if value["schema"] == "haider.run.v1" {
+                return None;
+            }
+            Some(serde_json::from_value(value).expect("RawEnvelope JSONL line"))
+        })
         .collect()
 }
 

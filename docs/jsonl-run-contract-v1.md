@@ -12,7 +12,7 @@ The first object is the acceptance proof:
 {"event":"accepted","session_id":"…","head_seq":42}
 ```
 
-Every following object is a durable `RawEnvelope` for that session. Its `seq`
+Following objects up to the terminal are durable `RawEnvelope`s for that session. Its `seq`
 is the resume cursor. The first envelope has `seq == head_seq`; each later
 envelope has exactly the preceding `seq + 1`. Haider suppresses duplicates and
 repairs gaps before emitting them. A consumer may therefore detect loss with
@@ -20,6 +20,33 @@ the same rule and resume strictly after its last fully processed `seq`.
 
 Unknown additive envelope or payload fields must be ignored. Existing payload
 types and fields retain their meanings.
+
+After the terminal envelope, `haider run --output jsonl` writes one
+`{"schema":"haider.run.v1",…}` summary. It includes `limit_waits`, an array
+of the run's typed usage-window parks; streaming clients can distinguish this
+trailer by `schema` and must not treat it as a journal `seq`.
+
+## Provider usage-window waits (v0.0.973)
+
+An accepted run that reaches a provider-declared session, weekly, model-weekly,
+or other quota window remains live while no usable alternate account or
+configured provider/model fallback is available. The journal appends
+`run_parked` and `run_state` with `waiting.reason.reason = "usage_limit"`.
+`run_parked` has `until_ms` (Unix milliseconds or `null`), `window`, `source`,
+`provider`, `account` (the local credential alias), optional selected `model`,
+and `credit_offer`.
+`source` is one of `header`, `body_typed`, `retry_after`, `usage_meter`,
+`message_parse`, or `unknown`. `null` means no trustworthy reset time was
+received; the daemon re-probes at a bounded cadence without a total attempt
+limit. The account field never contains an email or credential.
+
+At a reset or re-probe the journal appends `run_resumed` with `cause`,
+`until_ms`, `window`, `source`, `provider`, and `account`, followed by `thinking`. A repeated provider limit
+adds another park. `run_parked` is non-terminal: keep reading through it.
+`--no-limit-wait` returns the typed provider failure with its reset time;
+`--limit-wait-max <duration>` sets an operator-chosen per-wait bound. With no
+flag, the wait has no default time cap, including weekly limits. A credit or
+extra-usage offer is informational and requires separate approval in `/usage`.
 
 ## Durable model narrative and compaction (v0.0.970)
 

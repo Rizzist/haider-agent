@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."
+)]
 //! Per-session rebind through production RPC, registry and HTTP adapters.
 #![allow(clippy::expect_used)]
 
@@ -352,12 +357,14 @@ impl ProviderFactory for RecordingFactory {
             .get(&metadata.provider)
             .expect("recording provider");
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: provider.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

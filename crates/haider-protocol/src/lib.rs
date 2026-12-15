@@ -10,6 +10,7 @@
 //! [`envelope::RawEnvelope`]; unknown JSON fields are ignored on read and
 //! existing fields are never removed or re-typed within a schema version.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 pub mod activity;
 pub mod agent;
 pub mod branch;
@@ -80,6 +81,8 @@ pub enum EventPayload {
     HarnessStatus(state::HarnessStatus),
     SessionState(state::SessionState),
     RunState(state::RunState),
+    RunParked(state::RunParkedV1),
+    RunResumed(state::RunResumedV1),
     /// Durable, sanitized cause immediately preceding an errored run state.
     RunFailed {
         code: error::ErrorCode,

@@ -115,3 +115,51 @@ fn zero_to_latest_migration_matches_fresh_bootstrap_schema() {
         "existing profiles retain their independent publication barriers"
     );
 }
+
+#[test]
+fn schema_33_migrates_catalog_updates_without_replacing_catalogs() {
+    let mut connection = memory_database();
+    // Build the actual old schema so this fixture remains valid when later
+    // migrations are appended; do not relabel a latest-schema database as 33.
+    for migration in super::MIGRATIONS.iter().filter(|row| row.version <= 33) {
+        let transaction = connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .expect("old migration transaction");
+        super::apply_guarded_columns(&transaction, migration.version).expect("guarded old columns");
+        transaction
+            .execute_batch(migration.sql)
+            .expect("old migration");
+        transaction
+            .execute(
+                "INSERT OR IGNORE INTO schema_migrations(version, applied_at_ms) VALUES (?1, 0)",
+                [migration.version],
+            )
+            .expect("old migration audit");
+        transaction
+            .pragma_update(None, "user_version", migration.version)
+            .expect("old version");
+        transaction.commit().expect("commit old migration");
+    }
+    connection
+        .execute_batch(
+            "INSERT INTO provider_models(provider, models_json, etag, fetched_at_ms)
+         VALUES ('exact-account', '[]', 'old', 1);",
+        )
+        .expect("schema 33 catalog");
+    migrate(&mut connection).expect("migrate old database");
+    let retained: String = connection
+        .query_row(
+            "SELECT etag FROM provider_models WHERE provider = 'exact-account'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("retained catalog");
+    assert_eq!(retained, "old");
+    let pending: i64 = connection
+        .query_row("SELECT COUNT(*) FROM account_catalog_updates", [], |row| {
+            row.get(0)
+        })
+        .expect("new pending table");
+    assert_eq!(pending, 0);
+    validate_registry(&connection).expect("migration audit");
+}

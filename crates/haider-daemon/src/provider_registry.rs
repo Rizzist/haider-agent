@@ -254,6 +254,10 @@ pub(crate) trait ProviderRegistryStoreLike: Send + Sync {
         })
     }
     fn save(&self, profiles: &[ProviderProfileV1]) -> Result<(), HaiderError>;
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn save_bootstrap(&self, profiles: &[ProviderProfileV1]) -> Result<(), HaiderError> {
         self.save(profiles)
     }
@@ -300,6 +304,10 @@ impl JsonProviderRegistryStore {
             })
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     fn save_with_policy(
         &self,
         profiles: &[ProviderProfileV1],
@@ -404,10 +412,18 @@ impl ProviderRegistryStoreLike for JsonProviderRegistryStore {
         self.read_document()
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn save(&self, profiles: &[ProviderProfileV1]) -> Result<(), HaiderError> {
         self.save_with_policy(profiles, haider_platform::SyncPolicy::Full)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn save_bootstrap(&self, profiles: &[ProviderProfileV1]) -> Result<(), HaiderError> {
         // Release-owned defaults and newly introduced built-ins are
         // reconstructible on the next boot. Keep the atomic replacement and
@@ -417,6 +433,10 @@ impl ProviderRegistryStoreLike for JsonProviderRegistryStore {
         self.save_with_policy(profiles, haider_platform::SyncPolicy::Plain)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn set_catalog_evidence(
         &self,
         scope: &str,
@@ -441,13 +461,25 @@ impl ProviderRegistryStoreLike for Arc<dyn ProviderRegistryStoreLike> {
         self.as_ref().load_document()
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn save(&self, profiles: &[ProviderProfileV1]) -> Result<(), HaiderError> {
         self.as_ref().save(profiles)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn save_bootstrap(&self, profiles: &[ProviderProfileV1]) -> Result<(), HaiderError> {
         self.as_ref().save_bootstrap(profiles)
     }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn set_catalog_evidence(
         &self,
         scope: &str,
@@ -466,13 +498,25 @@ impl ProviderRegistryStoreLike for Box<dyn ProviderRegistryStoreLike> {
         self.as_ref().load_document()
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn save(&self, profiles: &[ProviderProfileV1]) -> Result<(), HaiderError> {
         self.as_ref().save(profiles)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn save_bootstrap(&self, profiles: &[ProviderProfileV1]) -> Result<(), HaiderError> {
         self.as_ref().save_bootstrap(profiles)
     }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider persistence adapter delegates to its sibling implementation; lifecycle fencing is supplied by the daemon wrapper."
+    )]
     fn set_catalog_evidence(
         &self,
         scope: &str,
@@ -650,7 +694,33 @@ impl ProviderModelSourceLike for CachedProviderModelSource {
     }
 }
 
-pub(crate) type CatalogEvidenceCache = Arc<std::sync::Mutex<BTreeMap<String, CatalogEvidenceV1>>>;
+/// Current exact-producer facts. The actor fences a completion here before
+/// changing durable rows or the provider-wide management projection.
+#[derive(Default)]
+pub(crate) struct CatalogEvidenceState {
+    pub(crate) negative: BTreeMap<String, CatalogEvidenceV1>,
+    pub(crate) facts: HashMap<String, AccountCatalogFacts>,
+    pub(crate) generation: u64,
+    #[cfg(test)]
+    pub(crate) declared: HashMap<String, ProviderSummaryWire>,
+}
+
+impl CatalogEvidenceState {
+    /// A conditional response cannot validate a row retired by negative
+    /// evidence or an incomplete update. Recovery needs a fresh catalog.
+    pub(crate) fn can_revalidate(&self, scope: &str) -> bool {
+        !self.negative.contains_key(scope)
+            && !matches!(self.facts.get(scope), Some(AccountCatalogFacts::Updating))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum AccountCatalogFacts {
+    Updating,
+    Ready(ProviderInventory),
+}
+
+pub(crate) type CatalogEvidenceCache = Arc<std::sync::Mutex<CatalogEvidenceState>>;
 
 #[allow(dead_code)]
 pub(crate) struct ProviderRegistry<S> {
@@ -663,6 +733,10 @@ pub(crate) struct ProviderRegistry<S> {
 }
 
 impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn new(
         store: S,
         initial: Vec<ProviderProfileV1>,
@@ -738,10 +812,28 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             store,
             profiles,
             model_source,
-            catalog_evidence: Arc::new(std::sync::Mutex::new(document.catalog_evidence)),
+            catalog_evidence: Arc::new(std::sync::Mutex::new(CatalogEvidenceState {
+                negative: document.catalog_evidence,
+                ..Default::default()
+            })),
             resilience,
             injected_providers: std::collections::BTreeSet::new(),
         })
+    }
+
+    /// Install a persistence adapter while retaining the registry's exact facts.
+    pub(crate) fn map_store<T: ProviderRegistryStoreLike>(
+        self,
+        wrap: impl FnOnce(S) -> T,
+    ) -> ProviderRegistry<T> {
+        ProviderRegistry {
+            store: wrap(self.store),
+            profiles: self.profiles,
+            model_source: self.model_source,
+            catalog_evidence: self.catalog_evidence,
+            resilience: self.resilience,
+            injected_providers: self.injected_providers,
+        }
     }
 
     /// A fully injected factory owns its credentials and transport. Its
@@ -753,6 +845,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
     ) -> Self {
         self.injected_providers = providers.clone();
         self
+    }
+
+    pub(crate) fn injected_providers(&self) -> &std::collections::BTreeSet<String> {
+        &self.injected_providers
     }
 
     pub(crate) fn get(&self, provider: &str) -> Option<&ProviderProfileV1> {
@@ -802,15 +898,35 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
 
     /// Shared only with revision-stamped management projections; never read
     /// the registry file from a connection or provider factory.
+    pub(crate) fn catalog_model_source(&self) -> Arc<dyn ProviderModelSourceLike> {
+        Arc::clone(&self.model_source)
+    }
+
     pub(crate) fn catalog_evidence_cache(&self) -> CatalogEvidenceCache {
         self.catalog_evidence.clone()
     }
 
+    /// Rebuilt fixture stores retain the cache of their live lifecycle authority.
+    #[cfg(test)]
+    pub(crate) fn with_catalog_evidence_cache(mut self, cache: CatalogEvidenceCache) -> Self {
+        self.catalog_evidence = cache;
+        self
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn models_rejected(&self, provider: &str, reason: String) {
         self.model_source
             .replace(provider.to_owned(), ProviderInventory::Rejected { reason });
     }
 
+    #[cfg(test)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn record_catalog_rejection(
         &self,
         provider: &str,
@@ -821,6 +937,11 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         self.persist_catalog_evidence(provider, scope, reason, false)
     }
 
+    #[cfg(test)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn record_catalog_unsupported(
         &self,
         provider: &str,
@@ -835,6 +956,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
 
     /// Keep one producer's rejection durable without changing another
     /// account's live inventory.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn persist_catalog_evidence(
         &self,
         provider: &str,
@@ -849,11 +974,15 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if unsupported
-            && evidence
-                .get(scope)
-                .is_some_and(|row| row.provider == provider && !row.unsupported)
+            && let Some(stronger) = evidence.negative.get(scope)
+            && stronger.provider == provider
+            && !stronger.unsupported
         {
-            return Ok(());
+            // A stronger rejection may exist only in memory after a failed
+            // write. Retry its durable write before completing this update.
+            return self
+                .store
+                .set_catalog_evidence(scope, Some(stronger.clone()));
         }
         let next = CatalogEvidenceV1 {
             provider: provider.into(),
@@ -863,10 +992,15 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         // Network evidence is authoritative in this process even when the
         // durable write fails. Publishing an older, weaker fact would allow a
         // credential just rejected by the endpoint to serve new admissions.
-        evidence.insert(scope.to_owned(), next.clone());
+        evidence.generation = evidence.generation.wrapping_add(1);
+        evidence.negative.insert(scope.to_owned(), next.clone());
         self.store.set_catalog_evidence(scope, Some(next))
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn restore_catalog_evidence(
         &self,
         provider: &str,
@@ -876,7 +1010,11 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             .catalog_evidence
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(evidence) = evidence.get(scope).filter(|row| row.provider == provider) else {
+        let Some(evidence) = evidence
+            .negative
+            .get(scope)
+            .filter(|row| row.provider == provider)
+        else {
             return Ok(false);
         };
         if evidence.unsupported {
@@ -887,14 +1025,43 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         Ok(true)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn clear_catalog_evidence(&self, scope: &str) -> Result<(), HaiderError> {
         let mut evidence = self
             .catalog_evidence
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.store.set_catalog_evidence(scope, None)?;
-        evidence.remove(scope);
+        evidence.generation = evidence.generation.wrapping_add(1);
+        evidence.negative.remove(scope);
         Ok(())
+    }
+
+    pub(crate) fn begin_catalog_update(&self, scope: &str) {
+        let mut evidence = self
+            .catalog_evidence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        evidence.generation = evidence.generation.wrapping_add(1);
+        evidence
+            .facts
+            .insert(scope.to_owned(), AccountCatalogFacts::Updating);
+    }
+
+    /// Called only after durable work and summary publication both completed.
+    /// An error leaves Updating in place; an older positive can never recover it.
+    pub(crate) fn complete_catalog_update(&self, scope: &str, inventory: ProviderInventory) {
+        let mut evidence = self
+            .catalog_evidence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        evidence.generation = evidence.generation.wrapping_add(1);
+        evidence
+            .facts
+            .insert(scope.to_owned(), AccountCatalogFacts::Ready(inventory));
     }
 
     #[cfg(test)]
@@ -907,6 +1074,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         self.replace_owned_discovered_models(provider, models, fetched_at_ms, None);
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn replace_owned_discovered_models(
         &self,
         provider: String,
@@ -948,6 +1119,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
     /// Fence durable derived selections before projecting another account.
     /// Update memory even if persistence fails; startup repeats the same
     /// comparison before hydration, so an old file cannot restore a leak.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining registry method delegates catalog selection persistence to its sibling implementation."
+    )]
     pub(crate) fn reconcile_catalog_scope(
         &mut self,
         provider: &str,
@@ -968,6 +1143,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
 
     /// Only startup may adopt a pre-scope selection, and only from inventory
     /// hydrated using the active producer's durable cache key.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining registry method delegates catalog selection persistence to its sibling implementation."
+    )]
     pub(crate) fn reconcile_startup_catalog_scope(
         &mut self,
         provider: &str,
@@ -986,6 +1165,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         self.reconcile_catalog_scope_inner(index, key, true)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     fn reconcile_catalog_scope_inner(
         &mut self,
         index: usize,
@@ -1040,10 +1223,18 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         self.store.save(&self.profiles)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn clear_discovered_models(&self, provider: &str) {
         self.model_source.remove(provider);
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn models_unsupported(&self, provider: &str, reason: String) {
         if matches!(
             self.model_source.inventory(provider),
@@ -1057,10 +1248,18 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         );
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn models_unavailable(&self, provider: &str, reason: String) {
         self.model_source.unavailable(provider, reason);
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn configure(
         &mut self,
         input: ProviderConfigureInput,
@@ -1071,6 +1270,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         Ok(profile)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn configure_with_inventory(
         &mut self,
         input: ProviderConfigureInput,
@@ -1117,6 +1320,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
 
     /// Discovery-backed recovery must not promote its fetched slugs into
     /// permanent deployments, including a crash after the JSON write.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn reconcile_discovered_configure(
         &mut self,
         input: ProviderConfigureInput,
@@ -1174,6 +1381,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         require_unique_repoint_origin(&self.profiles, provider_id, origin)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn remove_custom(&mut self, provider: &str) -> Result<(), HaiderError> {
         let profile = self
             .get(provider)
@@ -1188,6 +1399,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
 
     /// Reapplies an already-claimed removal after a crash. A missing profile
     /// means the durable JSON mutation completed before receipt finalization.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn reconcile_remove(&mut self, provider: &str) -> Result<(), HaiderError> {
         match self.get(provider) {
             None => {
@@ -1205,6 +1420,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         }
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     fn remove_profile(&mut self, provider: &str) -> Result<(), HaiderError> {
         let mut next = self.profiles.clone();
         next.retain(|profile| profile.provider_id != provider);
@@ -1424,6 +1643,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
     /// inventory identifies the legacy recovery case: v8 commands cannot be
     /// claimed until discovery validation has succeeded, and cache rows are
     /// never deleted.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn reconcile_configure(
         &mut self,
         input: ProviderConfigureInput,
@@ -1461,6 +1684,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         Ok(())
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn set_default_model(
         &mut self,
         provider: &str,
@@ -1483,6 +1710,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
 
     /// A claimed selection was validated before the crash. Restore it only
     /// to its original catalog owner; an explicit/static choice survives.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn restore_claimed_default_model(
         &mut self,
         provider: &str,
@@ -1516,6 +1747,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
 
     /// Replays a pre-v8 pending default-model receipt against its durable
     /// legacy inventory when no discovered cache existed at migration time.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining provider registry implementation delegates to its sibling persistence/cache port; the daemon supplies the lifecycle wrapper."
+    )]
     pub(crate) fn reconcile_set_default_model(
         &mut self,
         provider: &str,

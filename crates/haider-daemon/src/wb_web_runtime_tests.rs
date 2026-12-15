@@ -75,6 +75,7 @@ impl ProviderAttemptResolver for TestWebFallbackResolver {
         Ok(
             if error.presentation.subcode.as_str() == "provider-web-tool-rejected" {
                 ProviderAttemptDecision::Fallback {
+                    quota_account: None,
                     provider: Arc::clone(&self.provider) as Arc<dyn Provider>,
                     account: current_account.clone(),
                 }
@@ -99,6 +100,7 @@ impl ProviderFactory for FixedProviderFactory {
             )
         })?;
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(provider) as Arc<dyn Provider>,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
@@ -108,6 +110,7 @@ impl ProviderFactory for FixedProviderFactory {
                 .as_ref()
                 .map(|_| "test-web-account".to_owned()),
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -307,6 +310,7 @@ impl WebWorld {
                 model_catalog_key: None,
                 model: model.to_owned(),
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 account_alias: None,
                 output_budget: None,

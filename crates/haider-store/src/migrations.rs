@@ -19,8 +19,8 @@ use crate::{StoreResult, now_ms, store_error, to_sqlite_integer};
 use haider_protocol::error::{ErrorCode, HaiderError};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 38;
-const LATEST_SCHEMA_VERSION: u32 = 38;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 39;
+const LATEST_SCHEMA_VERSION: u32 = 39;
 
 struct Migration {
     version: u32,
@@ -1088,6 +1088,17 @@ CREATE TABLE task_orphan_starts (
             DELETE FROM event_scopes_ready;
         ",
     },
+    Migration {
+        version: 39,
+        sql: "CREATE TABLE account_catalog_updates (
+            scope TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'catalog' CHECK(kind IN ('catalog', 'lifecycle')),
+            started_revision INTEGER NOT NULL DEFAULT 0,
+            account_state TEXT,
+            provider_state TEXT,
+            PRIMARY KEY(scope, kind)
+        );",
+    },
 ];
 
 // The direct schema for an empty profile. The equivalence pin in
@@ -1772,6 +1783,15 @@ CREATE TRIGGER sessions_authority_advanced
                 DELETE FROM session_projection_checkpoints
                  WHERE session_id = NEW.id;
             END;
+
+CREATE TABLE account_catalog_updates (
+            scope TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'catalog' CHECK(kind IN ('catalog', 'lifecycle')),
+            started_revision INTEGER NOT NULL DEFAULT 0,
+            account_state TEXT,
+            provider_state TEXT,
+            PRIMARY KEY(scope, kind)
+        );
 
 INSERT OR IGNORE INTO profile_meta(singleton, worker_generation) VALUES (1, 0);
 "#;

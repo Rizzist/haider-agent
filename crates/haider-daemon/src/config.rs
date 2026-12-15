@@ -111,6 +111,16 @@ pub struct DaemonConfig {
 }
 
 impl DaemonConfig {
+    /// Load the same persistent usage-window setting for desktop and
+    /// embedded Android daemon launches.
+    pub fn load_profile_limit_wait_settings(&mut self) -> Result<(), haider_client::ProfileError> {
+        let (enabled, max_ms) =
+            haider_client::profile::resolve_limit_wait_settings_for(&self.store_dir)?;
+        self.session_hub.limit_wait_enabled = enabled;
+        self.session_hub.limit_wait_max_ms = max_ms;
+        Ok(())
+    }
+
     /// Builds a config with production defaults for the tuning knobs.
     pub fn new(
         profile_id: impl Into<String>,
