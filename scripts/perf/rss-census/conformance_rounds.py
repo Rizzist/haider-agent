@@ -31,6 +31,28 @@ def median_mad(values: list[int]) -> dict:
             "min": min(values), "max": max(values)}
 
 
+def round_result(path: Path) -> dict:
+    """Include failed rounds in both the checkpoint and the final report."""
+    missing = {"status": "MISSING", "reason": "missing report"}
+    try:
+        report = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {"large_reply": missing}
+    except (OSError, ValueError):
+        return {"large_reply": {**missing, "reason": "invalid report"}}
+    cases = report.get("cases") if isinstance(report, dict) else None
+    if not isinstance(cases, list):
+        return {"large_reply": {**missing, "reason": "invalid cases"}}
+    named = {case["name"]: case for case in cases
+             if isinstance(case, dict) and isinstance(case.get("name"), str)}
+    return {
+        "status_set": {name: case.get("status") for name, case in named.items()},
+        "large_reply": named.get(LARGE, {**missing, "reason": "missing case"}),
+        "no_tool": {name: named[name] for name in NO_TOOL if name in named},
+        "overall": report.get("overall"),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True,
@@ -44,9 +66,11 @@ def main() -> None:
     adapter_copy = args.output / "adapters/haider-agent/adapter.toml"
     adapter_copy.parent.mkdir(parents=True, exist_ok=True)
     adapter_copy.write_bytes(ADAPTER.read_bytes())
-    rounds = []
+    rounds, peaks = [], []
     for index in range(args.rounds):
         path = args.output / f"round-{index}.json"
+        # A failed rerun must not inherit the previous run's result.
+        path.unlink(missing_ok=True)
         argv = [sys.executable, "-m", "bench.conformance", "--adapter", str(adapter_copy),
                 "--executable", str(args.executable), "--model", "deepseek-v4-flash",
                 "--context-window", "131072", "--max-output-tokens", "8192",
@@ -64,31 +88,32 @@ def main() -> None:
                      "exit_code": done.returncode, "load_1m_start": load_start,
                      "slot_state_start": slots_start, "slot_state_end": slot_state(),
                      "load_1m_end": os.getloadavg()[0], "report_path": str(path)}
-        if path.exists():
-            report = json.loads(path.read_text())
-            cases = {case["name"]: case for case in report["cases"]}
-            round_row["status_set"] = {name: case["status"] for name, case in cases.items()}
-            round_row["large_reply"] = cases[LARGE]
-            round_row["no_tool"] = {name: cases[name] for name in NO_TOOL}
-            round_row["overall"] = report["overall"]
+        round_row.update(round_result(path))
         rounds.append(round_row)
         (args.output / "runs.json").write_text(json.dumps(rounds, indent=2) + "\n")
-        if "large_reply" in round_row:
-            case = round_row["large_reply"]
-            print(f"round={index} exit={done.returncode} {LARGE}={case['status']} peak={case['evidence']['peak_rss_bytes']}", flush=True)
+        case = round_row["large_reply"]
+        evidence = case.get("evidence")
+        peak = evidence.get("peak_rss_bytes") if isinstance(evidence, dict) else None
+        if type(peak) is int and peak > 0:
+            peaks.append(peak)
+            print(f"round={index} exit={done.returncode} {LARGE}={case.get('status')} peak={peak}", flush=True)
         else:
-            print(f"round={index} exit={done.returncode} missing report", flush=True)
+            print(f"round={index} exit={done.returncode} {case.get('reason', 'invalid peak')}", flush=True)
     original_after = digest(args.original)
-    peaks = [row["large_reply"]["evidence"]["peak_rss_bytes"] for row in rounds if "large_reply" in row]
+    complete = len(peaks) == args.rounds and all(
+        row.get("no_tool", {}).keys() == NO_TOOL and row.get("overall") is not None
+        and all(status is not None for status in row["status_set"].values())
+        for row in rounds
+    )
     report = {"schema": "rss-census-conformance-v1", "original_binary": str(args.original),
               "original_sha256_before": original_before, "original_sha256_after": original_after,
               "hashes_unchanged": original_before == original_after,
               "adapter_source_sha256": digest(ADAPTER), "adapter_copy_sha256": digest(adapter_copy),
               "peak_source": "wait4_high_water_reaped_launch_tree",
-              "large_reply_peak_bytes": median_mad(peaks) if peaks else None,
+              "large_reply_peak_bytes": median_mad(peaks) if peaks and complete else None,
               "rounds": rounds}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    if not report["hashes_unchanged"] or len(peaks) != args.rounds:
+    if not report["hashes_unchanged"] or not complete:
         raise RuntimeError("conformance output incomplete or binary changed")
 
 

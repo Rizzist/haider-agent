@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Print all four A/B arms from the completed, hash-checked raw matrix."""
 
+from __future__ import annotations
+
 import argparse
 import json
 from pathlib import Path
