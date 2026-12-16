@@ -615,7 +615,8 @@ impl FsRead {
     }
 
     /// Selects a one-based line range. Every preview is line-numbered;
-    /// freshness always covers the byte-exact whole file.
+    /// freshness binds the whole-file digest while read coverage (see
+    /// `read_coverage`) spans only bytes actually shown by the preview.
     pub fn with_line_range(mut self, offset: Option<usize>, limit: Option<usize>) -> Self {
         self.offset = offset;
         self.limit = limit;
@@ -1137,6 +1138,14 @@ fn apply_edit_changes(
     operation: &FsEdit,
     edited: String,
 ) -> ToolResult<(String, usize, Vec<haider_protocol::tool::EditSpanV1>)> {
+    apply_edit_changes_with_coverage(operation, edited, None)
+}
+
+pub(crate) fn apply_edit_changes_with_coverage(
+    operation: &FsEdit,
+    edited: String,
+    shown: Option<usize>,
+) -> ToolResult<(String, usize, Vec<haider_protocol::tool::EditSpanV1>)> {
     if operation.edits.is_empty() {
         return Err(ToolError::invalid_argument("fs_edit edits cannot be empty"));
     }
@@ -1146,13 +1155,15 @@ fn apply_edit_changes(
         ));
     }
     let redaction = crate::redact::explicit_read_redacted_spans(&operation.path, &edited);
-    if redaction.spans.is_empty() {
+    if !redaction.whole_file && redaction.spans.is_empty() {
         let mut spans = crate::edit_spans::SpanTracker::new(&edited);
-        let (edited, replacements) = apply_plain_edit_changes(operation, edited, &mut spans)?;
+        let (edited, replacements) =
+            apply_plain_edit_changes(operation, edited, &mut spans, shown)?;
         let spans = spans.finish(&edited);
         Ok((edited, replacements, spans))
     } else {
-        let (edited, replacements) = apply_redacted_edit_changes(operation, edited, redaction)?;
+        let (edited, replacements) =
+            apply_redacted_edit_changes(operation, edited, redaction, shown)?;
         Ok((edited, replacements, Vec::new()))
     }
 }
@@ -1161,6 +1172,7 @@ fn apply_plain_edit_changes(
     operation: &FsEdit,
     mut edited: String,
     spans: &mut crate::edit_spans::SpanTracker,
+    shown: Option<usize>,
 ) -> ToolResult<(String, usize)> {
     let mut replacements = 0usize;
     for (index, edit) in operation.edits.iter().enumerate() {
@@ -1193,6 +1205,12 @@ fn apply_plain_edit_changes(
         } else {
             edited.find(&edit.old).into_iter().collect()
         };
+        crate::read_coverage::require_shown_anchor(
+            operation,
+            &edited,
+            shown,
+            positions.first().copied(),
+        )?;
         if let [at] = positions.as_slice() {
             spans.replace(
                 &mut edited,
@@ -1242,6 +1260,7 @@ fn apply_redacted_edit_changes(
     operation: &FsEdit,
     mut text: String,
     redaction: crate::redact::ExplicitReadSpans,
+    shown: Option<usize>,
 ) -> ToolResult<(String, usize)> {
     if redaction.whole_file {
         return Err(ToolError::AnchorInRedactedContent {
@@ -1277,6 +1296,12 @@ fn apply_redacted_edit_changes(
                 nearest_candidate: None,
             }));
         }
+        crate::read_coverage::require_shown_anchor(
+            operation,
+            &text,
+            shown,
+            matches.first().copied(),
+        )?;
         let mut next = String::with_capacity(
             text.len()
                 .saturating_add(matches.len().saturating_mul(edit.new.len())),
@@ -1660,6 +1685,7 @@ impl EffectBroker {
     where
         C: CasSink,
     {
+        let requested_path = operation.path.clone();
         let operation = FsRead::new(resolve_workspace_path(
             self.workspace_root(),
             &operation.path,
@@ -1667,6 +1693,23 @@ impl EffectBroker {
         )?)
         .with_line_range(operation.offset, operation.limit)
         .with_column(operation.column);
+        self.fs_read_resolved(operation, requested_path, policy, cas, bounds)
+            .await
+    }
+
+    /// Read one already-resolved target while retaining the caller's spelling
+    /// for pages and continuation instructions.
+    async fn fs_read_resolved<C>(
+        &mut self,
+        operation: FsRead,
+        requested_path: PathBuf,
+        policy: &PermissionPolicy,
+        cas: &mut C,
+        bounds: ResultBounds,
+    ) -> ToolResult<BoundedResult>
+    where
+        C: CasSink,
+    {
         if operation.column == Some(0) {
             return Err(ToolError::invalid_argument(
                 "fs_read column must be one or greater",
@@ -1677,8 +1720,15 @@ impl EffectBroker {
         let workspace_dir = self.duplicate_workspace_dir()?;
         let freshness_path = relative_path_argument(&relative)?.to_owned();
         let intent = self.begin(&operation, policy).await?;
-        let memo_key = read_memo_key(&intent, self.workspace_root(), "fs_read", bounds);
-        if let Ok(memo_dir) = self.duplicate_workspace_dir()
+        let mut memo_key = read_memo_key(&intent, self.workspace_root(), "fs_read", bounds);
+        // Cached pages contain continuation instructions in the caller's
+        // spelling. Two aliases of one target cannot share those instructions.
+        memo_key
+            .args_digest
+            .push_str(&format!(":{requested_path:?}"));
+        let cacheable_full_read = operation.offset.is_none() && operation.column.is_none();
+        if cacheable_full_read
+            && let Ok(memo_dir) = self.duplicate_workspace_dir()
             && let Some(cached) = lookup_memoized_read(&memo_key, memo_dir).await
         {
             return self
@@ -1687,6 +1737,7 @@ impl EffectBroker {
         }
         let offset = operation.offset;
         let limit = operation.limit;
+        let previous = self.freshness_record(&relative);
         let read = run_blocking(move || {
             read_path_at(workspace_dir, &relative, &display_path, offset, limit)
         })
@@ -1713,22 +1764,34 @@ impl EffectBroker {
                         Some(digest.clone())
                     }
                 });
+                let len = read.contents.len();
                 let result = bounded_read(
                     read.contents,
                     &operation,
+                    &requested_path,
                     read.data,
                     sensitive_path,
                     bounds,
                     cas,
                 )
                 .await;
-                let freshness = result.as_ref().ok().and_then(|_| {
+                let freshness = result.as_ref().ok().and_then(|page| {
+                    if sensitive_path && !page.whole_marker_shown {
+                        return None;
+                    }
                     freshness_digest.map(|digest| FileFreshness {
+                        shown_prefix_bytes: crate::read_coverage::coverage_after_read(
+                            page.shown.clone(),
+                            len,
+                            previous.as_ref(),
+                            &digest,
+                            read.digest.as_deref(),
+                        ),
                         path: freshness_path,
                         digest,
                     })
                 });
-                (result, freshness, Some(footprint))
+                (result.map(|page| page.result), freshness, Some(footprint))
             }
             Err(error) => (Err(error), None, None),
         };
@@ -1736,6 +1799,7 @@ impl EffectBroker {
             .as_ref()
             .ok()
             .zip(footprint)
+            .filter(|_| cacheable_full_read)
             .map(|(result, footprint)| MemoizedRead {
                 result: result.clone(),
                 freshness: freshness.clone(),
@@ -1749,6 +1813,66 @@ impl EffectBroker {
             insert_memoized_read_if_current(memo_key, cached, memo_dir).await;
         }
         result
+    }
+
+    /// Read-on-refusal: the ordinary permissioned `fs_read` that follows an
+    /// `unread_file`, `stale_read`, or `partial_read` refusal. It starts at
+    /// the first unpresented position, never prompts (anything but an
+    /// outright Allow withholds the page), and attaches the page only when it
+    /// presents bytes the session had not been shown, so a retry loop always
+    /// makes progress. Every other refusal is `NotApplicable`.
+    pub async fn read_for_refusal<C>(
+        &mut self,
+        refusal: &ToolError,
+        policy: &PermissionPolicy,
+        cas: &mut C,
+        bounds: ResultBounds,
+    ) -> crate::read_coverage::RefusalRead
+    where
+        C: CasSink,
+    {
+        use crate::read_coverage::{RefusalRead, RefusalReadWithheld};
+        let read = match refusal.source_error() {
+            ToolError::UnreadFile { path } | ToolError::StaleRead { path, .. } => {
+                FsRead::new(path.clone())
+            }
+            ToolError::PartialRead(gap) => FsRead::new(gap.path.clone())
+                .with_line_range(Some(gap.unread_from_line), None)
+                .with_column(Some(gap.unread_from_column)),
+            _ => return RefusalRead::Withheld(RefusalReadWithheld::NotApplicable),
+        };
+        let Ok(resolved) =
+            resolve_workspace_path(self.workspace_root(), &read.path, PathResolution::Existing)
+        else {
+            return RefusalRead::Withheld(RefusalReadWithheld::ReadFailed);
+        };
+        let probe = FsRead::new(resolved.clone())
+            .with_line_range(read.offset, read.limit)
+            .with_column(read.column);
+        if !matches!(self.policy_allows_without_prompt(&probe, policy), Ok(true)) {
+            return RefusalRead::Withheld(RefusalReadWithheld::NotPermitted);
+        }
+        let relative = anchored_relative_path(self.workspace_root(), &resolved).ok();
+        let before = relative
+            .as_deref()
+            .and_then(|relative| self.freshness_record(relative));
+        // Keep permission checking, coverage comparison and the actual read
+        // on the same resolved file if the requested alias changes meanwhile.
+        let page = match self
+            .fs_read_resolved(probe, read.path.clone(), policy, cas, bounds)
+            .await
+        {
+            Ok(page) if page.status == haider_protocol::tool::ToolResultStatus::Completed => page,
+            _ => return RefusalRead::Withheld(RefusalReadWithheld::ReadFailed),
+        };
+        let after = relative
+            .as_deref()
+            .and_then(|relative| self.freshness_record(relative));
+        if crate::read_coverage::read_coverage_increased(before.as_ref(), after.as_ref()) {
+            RefusalRead::Page(page)
+        } else {
+            RefusalRead::Withheld(RefusalReadWithheld::NoNewContent)
+        }
     }
 
     pub async fn fs_search<C>(
@@ -1964,6 +2088,7 @@ impl EffectBroker {
     where
         L: ChangeLedgerSink,
     {
+        let requested_path = operation.path.clone();
         let operation = FsWrite::new(
             resolve_workspace_path(
                 self.workspace_root(),
@@ -1987,6 +2112,7 @@ impl EffectBroker {
         self.invalidate_workspace_receipts();
         let relative = anchored_relative_path(self.workspace_root(), &operation.path);
         let workspace_dir = self.duplicate_workspace_dir();
+        let resolved_path = operation.path.clone();
         let owned_operation = operation.clone();
         let critical_ledger = ledger.clone();
         let attribution = attribution.clone();
@@ -2001,12 +2127,15 @@ impl EffectBroker {
             Ok(path) => path.to_owned(),
             Err(error) => return self.finish(&intent, Err(error)).await,
         };
-        let expected_digest = self.freshness_digest(&relative);
+        let freshness = self.freshness_record(&relative);
+        let expected_digest = freshness.as_ref().map(|record| record.digest.clone());
+        let shown_prefix_bytes = freshness.and_then(|record| record.shown_prefix_bytes);
         let worker = tokio::task::spawn_blocking(move || {
             apply_write_and_record(
                 workspace_dir,
                 &relative,
                 &owned_operation,
+                shown_prefix_bytes,
                 MutationRecordContext {
                     expected_digest: expected_digest.as_deref(),
                     ledger: &critical_ledger,
@@ -2033,6 +2162,8 @@ impl EffectBroker {
                     None,
                 ),
             };
+            result =
+                result.map_err(|error| error.with_path_spelling(&resolved_path, &requested_path));
             let applied_effects = match &result {
                 Ok(result) => result.effects.clone(),
                 Err(error) => error.applied_effects().to_vec(),
@@ -2136,6 +2267,7 @@ impl EffectBroker {
     where
         L: ChangeLedgerSink,
     {
+        let requested_path = operation.path.clone();
         let operation = FsEdit {
             path: resolve_workspace_path(
                 self.workspace_root(),
@@ -2155,6 +2287,8 @@ impl EffectBroker {
         self.invalidate_workspace_receipts();
         let relative = anchored_relative_path(self.workspace_root(), &operation.path);
         let workspace_dir = self.duplicate_workspace_dir();
+        let resolved_path = operation.path.clone();
+        let direct_path = relative.as_ref().is_ok_and(|path| path == &requested_path);
         let owned_operation = operation.clone();
         let critical_ledger = ledger.clone();
         let attribution = attribution.clone();
@@ -2169,12 +2303,17 @@ impl EffectBroker {
             Ok(path) => path.to_owned(),
             Err(error) => return self.finish(&intent, Err(error)).await,
         };
-        let expected_digest = self.freshness_digest(&relative);
+        let freshness = self.freshness_record(&relative);
+        let expected_digest = freshness.as_ref().map(|record| record.digest.clone());
+        let shown_prefix_bytes = freshness.and_then(|record| record.shown_prefix_bytes);
+        let shown_prefix_after_edit =
+            crate::read_coverage::coverage_after_edit(&operation, shown_prefix_bytes);
         let worker = tokio::task::spawn_blocking(move || {
             apply_edit_and_record(
                 workspace_dir,
                 &relative,
                 &owned_operation,
+                shown_prefix_bytes,
                 MutationRecordContext {
                     expected_digest: expected_digest.as_deref(),
                     ledger: &critical_ledger,
@@ -2189,7 +2328,7 @@ impl EffectBroker {
         let finish = self.effect_finish(&intent);
         let (result_sender, result_receiver) = tokio::sync::oneshot::channel();
         let finalizer_id = self.register_finalizer(async move {
-            let (mut result, freshness, workspace_mutation, capture) = match worker.await {
+            let (mut result, mut freshness, workspace_mutation, capture) = match worker.await {
                 Ok(outcome) => outcome.into_result_with_freshness(freshness_path),
                 Err(error) if error.is_cancelled() => return None,
                 Err(error) => (
@@ -2201,6 +2340,18 @@ impl EffectBroker {
                     None,
                 ),
             };
+            if let Some(record) = freshness.as_mut() {
+                record.shown_prefix_bytes = shown_prefix_after_edit;
+            }
+            result = result.map_err(|error| {
+                // A direct edit uses the wave's absolute name. An alias or
+                // a read-before-edit remedy needs the caller's spelling.
+                if direct_path && matches!(error.source_error(), ToolError::EditAnchor(_)) {
+                    error
+                } else {
+                    error.with_path_spelling(&resolved_path, &requested_path)
+                }
+            });
             let applied_effects = match &result {
                 Ok(result) => result.effects.clone(),
                 Err(error) => error.applied_effects().to_vec(),
@@ -4479,6 +4630,102 @@ mod read_memo_tests {
         policy
     }
 
+    #[test]
+    fn direct_lookup_errors_identify_the_failed_object() {
+        use PathResolution::*;
+        let directory = tempfile::tempdir().expect("workspace");
+        let root = fs::canonicalize(directory.path()).expect("canonical workspace");
+        fs::create_dir(root.join("docs")).expect("parent");
+        fs::write(root.join("docs/file"), "plain").expect("file");
+        for (mode, name, operation, failed) in [
+            (
+                Existing,
+                "pages/chapter-1.md",
+                "canonicalize",
+                "pages/chapter-1.md",
+            ),
+            (Existing, "docs/file/a/b", "canonicalize", "docs/file/a/b"),
+            (
+                MissingPathOk,
+                "docs/file/child",
+                "canonicalize",
+                "docs/file/child",
+            ),
+            (
+                AnchoredExistingLeaf,
+                "docs/chapter-1.md",
+                "inspect source",
+                "docs/chapter-1.md",
+            ),
+            (
+                AnchoredExistingLeaf,
+                "missing/Basic",
+                "canonicalize parent",
+                "missing",
+            ),
+            (
+                AnchoredLeaf,
+                "docs/next/part/page",
+                "canonicalize parent",
+                "docs/next/part",
+            ),
+            (
+                AnchoredLeaf,
+                "docs/file/sub/item",
+                "canonicalize parent",
+                "docs/file/sub",
+            ),
+        ] {
+            for requested in [PathBuf::from(name), root.join(name)] {
+                let error = resolve_workspace_path(&root, &requested, mode).expect_err("missing");
+                let expected = root.join(failed);
+                assert!(
+                    matches!(&error, ToolError::Io { operation: op, path, .. }
+                    if *op == operation && *path == expected),
+                    "{error:?}"
+                );
+                assert!(
+                    error
+                        .to_string()
+                        .starts_with(&format!("{operation} {}:", expected.display()))
+                );
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cached_read_hints_keep_each_alias_spelling() {
+        let directory = tempfile::tempdir().expect("workspace");
+        let target = directory.path().join("password=synthetic-cache-target");
+        fs::create_dir(&target).expect("target directory");
+        fs::write(target.join("many.txt"), "row 1\nrow 2\n").expect("target");
+        for alias in ["alias-one", "alias-two"] {
+            std::os::unix::fs::symlink(target.join("many.txt"), directory.path().join(alias))
+                .expect("alias");
+        }
+        let mut broker = broker(directory.path(), "memo-alias");
+        for alias in ["alias-one", "alias-two", "alias-one"] {
+            let result = broker
+                .fs_read(
+                    &FsRead::new(alias),
+                    &allow(EffectClass::FsRead),
+                    &mut WorkingCas,
+                    ResultBounds {
+                        max_preview_bytes: 9,
+                    },
+                )
+                .await
+                .expect("page");
+            assert!(
+                result.preview.contains(&format!("\"path\":\"{alias}\"")),
+                "{}",
+                result.preview
+            );
+            assert!(!result.preview.contains("synthetic-cache-target"));
+        }
+    }
+
     #[tokio::test]
     async fn repeated_read_and_search_reuse_results_until_a_workspace_mutation() {
         let directory = tempfile::tempdir().expect("temporary workspace");
@@ -4867,6 +5114,7 @@ impl MutationWorkerOutcome {
                     Some(FileFreshness {
                         path: relative_path,
                         digest: post_digest,
+                        shown_prefix_bytes: None,
                     }),
                     Some(mutation),
                     Some(checkpoint),
@@ -4885,6 +5133,7 @@ impl MutationWorkerOutcome {
                     Some(FileFreshness {
                         path: relative_path,
                         digest: post_digest,
+                        shown_prefix_bytes: None,
                     }),
                     Some(mutation),
                     Some(checkpoint),
@@ -5334,16 +5583,22 @@ fn apply_write_and_record<L>(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsWrite,
+    shown_prefix_bytes: Option<usize>,
     context: MutationRecordContext<'_, L>,
 ) -> MutationWorkerOutcome
 where
     L: ChangeLedgerSink,
 {
-    let applied =
-        match apply_windows_write(&workspace_dir, relative, operation, context.expected_digest) {
-            Ok(applied) => applied,
-            Err(error) => return MutationWorkerOutcome::ApplyFailed(error),
-        };
+    let applied = match apply_windows_write(
+        &workspace_dir,
+        relative,
+        operation,
+        context.expected_digest,
+        shown_prefix_bytes,
+    ) {
+        Ok(applied) => applied,
+        Err(error) => return MutationWorkerOutcome::ApplyFailed(error),
+    };
     record_windows_mutation(applied, context)
 }
 
@@ -5352,16 +5607,22 @@ fn apply_edit_and_record<L>(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsEdit,
+    shown_prefix_bytes: Option<usize>,
     context: MutationRecordContext<'_, L>,
 ) -> MutationWorkerOutcome
 where
     L: ChangeLedgerSink,
 {
-    let applied =
-        match apply_windows_edit(&workspace_dir, relative, operation, context.expected_digest) {
-            Ok(applied) => applied,
-            Err(error) => return MutationWorkerOutcome::ApplyFailed(error),
-        };
+    let applied = match apply_windows_edit(
+        &workspace_dir,
+        relative,
+        operation,
+        context.expected_digest,
+        shown_prefix_bytes,
+    ) {
+        Ok(applied) => applied,
+        Err(error) => return MutationWorkerOutcome::ApplyFailed(error),
+    };
     record_windows_mutation(applied, context)
 }
 
@@ -5421,6 +5682,7 @@ fn apply_windows_write(
     relative: &Path,
     operation: &FsWrite,
     expected_digest: Option<&str>,
+    shown_prefix_bytes: Option<usize>,
 ) -> ToolResult<AppliedMutation> {
     let (parent, target) =
         windows_mutation_target(workspace_root, relative, &operation.path, true)?;
@@ -5441,6 +5703,11 @@ fn apply_windows_write(
                     current_digest,
                 });
             }
+            crate::read_coverage::require_complete_read_for_overwrite(
+                &operation.path,
+                &source.bytes,
+                shown_prefix_bytes,
+            )?;
             Some(WindowsSource {
                 _file: file,
                 identity: source.identity,
@@ -5555,6 +5822,7 @@ fn apply_windows_edit(
     relative: &Path,
     operation: &FsEdit,
     expected_digest: Option<&str>,
+    shown_prefix_bytes: Option<usize>,
 ) -> ToolResult<AppliedMutation> {
     let (parent, target) =
         windows_mutation_target(workspace_root, relative, &operation.path, false)?;
@@ -5578,7 +5846,8 @@ fn apply_windows_edit(
     let edited = String::from_utf8(source.bytes).map_err(|error| ToolError::InvalidArgument {
         message: format!("{} is not UTF-8 text: {error}", operation.path.display()),
     })?;
-    let (edited, replacements, edit_spans) = apply_edit_changes(operation, edited)?;
+    let (edited, replacements, edit_spans) =
+        apply_edit_changes_with_coverage(operation, edited, shown_prefix_bytes)?;
     let bytes = edited.as_bytes();
     let permissions = source_file
         .file()
@@ -6992,13 +7261,19 @@ fn apply_write_and_record<L>(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsWrite,
+    shown_prefix_bytes: Option<usize>,
     context: MutationRecordContext<'_, L>,
 ) -> MutationWorkerOutcome
 where
     L: ChangeLedgerSink,
 {
-    let applied = match apply_write_at(workspace_dir, relative, operation, context.expected_digest)
-    {
+    let applied = match apply_write_at(
+        workspace_dir,
+        relative,
+        operation,
+        context.expected_digest,
+        shown_prefix_bytes,
+    ) {
         Ok(applied) => applied,
         Err(error) => return MutationWorkerOutcome::ApplyFailed(error),
     };
@@ -7048,6 +7323,7 @@ fn apply_write_at(
     relative: &Path,
     operation: &FsWrite,
     expected_digest: Option<&str>,
+    shown_prefix_bytes: Option<usize>,
 ) -> ToolResult<AppliedMutation> {
     let traversal_root = haider_platform::duplicate_workspace_directory(&workspace_dir)
         .map_err(|error| ToolError::io("duplicate workspace root", &operation.path, error))?;
@@ -7076,6 +7352,11 @@ fn apply_write_at(
                     current_digest,
                 });
             }
+            crate::read_coverage::require_complete_read_for_overwrite(
+                &operation.path,
+                &source_bytes,
+                shown_prefix_bytes,
+            )?;
             Some((source, metadata, blake3::hash(&source_bytes), source_bytes))
         }
         Err(rustix::io::Errno::NOENT) => None,
@@ -7189,12 +7470,19 @@ fn apply_edit_and_record<L>(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsEdit,
+    shown_prefix_bytes: Option<usize>,
     context: MutationRecordContext<'_, L>,
 ) -> MutationWorkerOutcome
 where
     L: ChangeLedgerSink,
 {
-    let applied = match apply_edit_at(workspace_dir, relative, operation, context.expected_digest) {
+    let applied = match apply_edit_at_with_prefix(
+        workspace_dir,
+        relative,
+        operation,
+        context.expected_digest,
+        shown_prefix_bytes,
+    ) {
         Ok(applied) => applied,
         Err(error) => return MutationWorkerOutcome::ApplyFailed(error),
     };
@@ -7239,20 +7527,32 @@ where
 }
 
 #[cfg(unix)]
+fn apply_edit_at_with_prefix(
+    workspace_dir: OwnedFd,
+    relative: &Path,
+    operation: &FsEdit,
+    expected_digest: Option<&str>,
+    shown_prefix_bytes: Option<usize>,
+) -> ToolResult<AppliedMutation> {
+    apply_edit_at_with_commit_hooks_and_prefix(
+        workspace_dir,
+        relative,
+        operation,
+        expected_digest,
+        shown_prefix_bytes,
+        || {},
+        || {},
+    )
+}
+
+#[cfg(all(test, unix))]
 fn apply_edit_at(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsEdit,
     expected_digest: Option<&str>,
 ) -> ToolResult<AppliedMutation> {
-    apply_edit_at_with_commit_hooks(
-        workspace_dir,
-        relative,
-        operation,
-        expected_digest,
-        || {},
-        || {},
-    )
+    apply_edit_at_with_prefix(workspace_dir, relative, operation, expected_digest, None)
 }
 
 #[cfg(test)]
@@ -7274,12 +7574,33 @@ fn apply_edit_at_before_replace(
     )
 }
 
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 fn apply_edit_at_with_commit_hooks(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsEdit,
     expected_digest: Option<&str>,
+    before_replace: impl FnOnce(),
+    before_commit: impl FnOnce(),
+) -> ToolResult<AppliedMutation> {
+    apply_edit_at_with_commit_hooks_and_prefix(
+        workspace_dir,
+        relative,
+        operation,
+        expected_digest,
+        None,
+        before_replace,
+        before_commit,
+    )
+}
+
+#[cfg(unix)]
+fn apply_edit_at_with_commit_hooks_and_prefix(
+    workspace_dir: OwnedFd,
+    relative: &Path,
+    operation: &FsEdit,
+    expected_digest: Option<&str>,
+    shown_prefix_bytes: Option<usize>,
     before_replace: impl FnOnce(),
     before_commit: impl FnOnce(),
 ) -> ToolResult<AppliedMutation> {
@@ -7307,7 +7628,8 @@ fn apply_edit_at_with_commit_hooks(
     let edited = String::from_utf8(source_bytes).map_err(|error| ToolError::InvalidArgument {
         message: format!("{} is not UTF-8 text: {error}", operation.path.display()),
     })?;
-    let (edited, replacements, edit_spans) = apply_edit_changes(operation, edited)?;
+    let (edited, replacements, edit_spans) =
+        apply_edit_changes_with_coverage(operation, edited, shown_prefix_bytes)?;
     let bytes = edited.as_bytes();
     let post_digest = mutation_digest(bytes);
     let (temporary_name, temporary_fd) = create_patch_temporary(&parent, &operation.path)?;
@@ -8861,16 +9183,32 @@ fn is_dot_entry(name: &CStr) -> bool {
 async fn bounded_read<C>(
     contents: String,
     operation: &FsRead,
+    requested_path: &Path,
     data: Option<ToolResultData>,
     sensitive_path: bool,
     bounds: ResultBounds,
     cas: &mut C,
-) -> ToolResult<BoundedResult>
+) -> ToolResult<ReadPresentation>
 where
     C: CasSink,
 {
+    // Read coverage: the numbered page reports the raw range it presented;
+    // every other presentation (one marker for a wholly redacted file, a
+    // directory listing) covers the whole target.
     if data.is_none() && !sensitive_path {
-        return super::file_preview::bounded_file_read(contents, operation, bounds, cas).await;
+        return super::file_preview::bounded_file_read_with_coverage(
+            contents,
+            operation,
+            requested_path,
+            bounds,
+            cas,
+        )
+        .await
+        .map(|page| ReadPresentation {
+            result: page.result,
+            shown: Some(page.shown),
+            whole_marker_shown: false,
+        });
     }
     let bounds = ResultBounds {
         max_preview_bytes: bounds
@@ -8902,6 +9240,7 @@ where
     } else {
         contents.as_bytes().to_vec()
     };
+    let whole_marker_shown = sensitive_path && redacted.text.starts_with(presented.trim_end());
     let contents_len = contents.len();
     let truncated = semantic_truncated
         || presentation_reduced
@@ -8935,7 +9274,19 @@ where
     if let Some(truncation) = truncation {
         result.declare_truncation(truncation);
     }
-    Ok(result)
+    Ok(ReadPresentation {
+        result,
+        shown: None,
+        whole_marker_shown,
+    })
+}
+
+/// What one `fs_read` presented: the result, the raw range of a numbered
+/// page (`None` = the whole target), in the original file.
+struct ReadPresentation {
+    result: BoundedResult,
+    shown: Option<std::ops::Range<usize>>,
+    whole_marker_shown: bool,
 }
 
 async fn bounded_search<C>(

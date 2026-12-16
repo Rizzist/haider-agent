@@ -494,9 +494,28 @@ fn model_tool_payload_projection(
     }
     // Numbered file reads and cursor-based task output own their pages. A
     // second head/tail reducer loses content while advancing past that page.
-    let producer_owns_page = (tool_name == "fs_read"
-        && result.data.is_none()
-        && result.reason.as_deref() != Some("lockdown secret redaction forced on"))
+    // A refused edit/write that carries its read-on-refusal page owns that
+    // page exactly like the fs_read it came from.
+    let read_on_refusal = result.status == haider_protocol::tool::ToolResultStatus::Rejected
+        && matches!(tool_name, "fs_write" | "fs_edit" | "write" | "edit")
+        && serde_json::from_str::<serde_json::Value>(&result.preview)
+            .ok()
+            .is_some_and(|value| {
+                value
+                    .get("error")
+                    .filter(|error| {
+                        matches!(
+                            error.get("kind").and_then(serde_json::Value::as_str),
+                            Some("unread_file" | "partial_read" | "stale_read")
+                        )
+                    })
+                    .and_then(|error| error.get(haider_tools::READ_ON_REFUSAL_CONTENT_KEY))
+                    .is_some_and(serde_json::Value::is_string)
+            });
+    let producer_owns_page = read_on_refusal
+        || (tool_name == "fs_read"
+            && result.data.is_none()
+            && result.reason.as_deref() != Some("lockdown secret redaction forced on"))
         || (tool_name == "task_output" && result.cursor.is_some());
     if producer_owns_page {
         let savings = result.truncated.then(|| {

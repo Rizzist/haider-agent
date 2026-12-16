@@ -39,6 +39,7 @@ mod process;
 #[cfg(all(test, unix))]
 #[path = "process_receipt_tests.rs"]
 mod process_receipt_tests;
+mod read_coverage;
 pub use output_redactor::{
     OutputRedactor, redact_process_output, redact_process_output_with_redaction,
 };
@@ -102,7 +103,7 @@ pub use computer::{
     configured_screenshot_redaction_policy, crop_screenshot_png, open_system_permission_settings,
     platform_computer_backend, presence_action_point,
 };
-pub use error::{FsEditAnchorMismatch, ToolError, ToolResult};
+pub use error::{FsEditAnchorMismatch, PartialReadGap, PartialReadNeed, ToolError, ToolResult};
 pub use filesystem::apply_fs_edit_text;
 pub use filesystem::{
     CasSink, FsCaseMode, FsEdit, FsEditChange, FsFileGlob, FsGlob, FsPath, FsPathOperation, FsRead,
@@ -154,6 +155,10 @@ pub use process::{
     ProcessExecution, ProcessLifecycleEvent, ProcessLimit, ProcessOutputChunk, ProcessResult,
     ProcessSignal, android_shell_available, capture_paging_hint, monitor_process_command,
     task_paging_hint,
+};
+pub use read_coverage::{
+    READ_ON_REFUSAL_CONTENT_KEY, RefusalRead, RefusalReadWithheld, merge_file_freshness,
+    read_coverage_increased,
 };
 pub use redact::{
     content_redaction_affected, redact_lockdown_text, redact_output_text,

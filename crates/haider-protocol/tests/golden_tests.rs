@@ -1531,6 +1531,20 @@ fn golden_effect_phases() {
             freshness: Some(FileFreshness {
                 path: "src/lib.rs".into(),
                 digest: "blake3:fresh".into(),
+                shown_prefix_bytes: None,
+            }),
+            workspace_mutation: None,
+        },
+    );
+    additive_golden(
+        "effect_outcome_ok_with_partial_file_freshness",
+        &EffectPhase::Outcome {
+            effect: EffectId::new("ef-paged-read"),
+            outcome: EffectOutcome::Ok,
+            freshness: Some(FileFreshness {
+                path: "large.txt".into(),
+                digest: "blake3:paged".into(),
+                shown_prefix_bytes: Some(128),
             }),
             workspace_mutation: None,
         },

@@ -287,6 +287,7 @@ async fn fused_turn_setup_reduction_preserves_every_standalone_head() {
             freshness: Some(FileFreshness {
                 path: "src/lib.rs".into(),
                 digest: "fresh-digest".into(),
+                shown_prefix_bytes: None,
             }),
             workspace_mutation: None,
         }),
@@ -494,6 +495,7 @@ async fn fused_turn_setup_reduction_preserves_every_standalone_head() {
         Some(&FileFreshness {
             path: "src/lib.rs".into(),
             digest: "fresh-digest".into(),
+            shown_prefix_bytes: None,
         })
     );
     assert_eq!(

@@ -633,7 +633,7 @@ struct BrokerJournalState {
     lifecycles: HashMap<EffectId, LifecycleRecord>,
     journaled_phases: Vec<EffectPhase>,
     terminal_errors: HashMap<EffectId, ToolError>,
-    freshness: HashMap<PathBuf, String>,
+    freshness: HashMap<PathBuf, FileFreshness>,
 }
 
 /// Private intra-broker sharing lets a registered finalizer close a dispatched
@@ -705,9 +705,7 @@ impl BrokerJournal {
             ..
         } = &phase
         {
-            state
-                .freshness
-                .insert(PathBuf::from(&freshness.path), freshness.digest.clone());
+            merge_freshness(&mut state.freshness, freshness.clone());
         }
         state.journaled_phases.push(phase);
         Ok(())
@@ -746,9 +744,7 @@ impl BrokerJournal {
             ..
         } = &phase
         {
-            state
-                .freshness
-                .insert(PathBuf::from(&freshness.path), freshness.digest.clone());
+            merge_freshness(&mut state.freshness, freshness.clone());
         }
         state.journaled_phases.push(phase);
         Ok(())
@@ -760,13 +756,11 @@ impl BrokerJournal {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for record in freshness {
-            state
-                .freshness
-                .insert(PathBuf::from(record.path), record.digest);
+            merge_freshness(&mut state.freshness, record);
         }
     }
 
-    fn freshness_digest(&self, path: &Path) -> Option<String> {
+    fn freshness_record(&self, path: &Path) -> Option<FileFreshness> {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -975,6 +969,12 @@ impl BrokerJournal {
             Err(error) => Err(error),
         }
     }
+}
+
+fn merge_freshness(records: &mut HashMap<PathBuf, FileFreshness>, incoming: FileFreshness) {
+    let path = PathBuf::from(&incoming.path);
+    let merged = crate::read_coverage::merge_file_freshness(records.get(&path), incoming);
+    records.insert(path, merged);
 }
 
 struct JournalCheckpointCas<'a> {
@@ -1471,8 +1471,8 @@ impl EffectBroker {
         Ok(())
     }
 
-    pub(crate) fn freshness_digest(&self, relative_path: &Path) -> Option<String> {
-        self.journal.freshness_digest(relative_path)
+    pub(crate) fn freshness_record(&self, relative_path: &Path) -> Option<FileFreshness> {
+        self.journal.freshness_record(relative_path)
     }
 
     pub fn set_freshness_profile_scope(&mut self, profile_scope: impl Into<String>) {
@@ -1645,6 +1645,28 @@ impl EffectBroker {
             self.file_review_recipes
                 .insert(intent.effect.clone(), recipe.clone());
         }
+    }
+
+    /// Whether `policy` allows `operation` outright, evaluated without
+    /// journaling, consuming a one-shot answer, or opening a menu. Used by
+    /// daemon-initiated follow-up effects that must never prompt.
+    pub(crate) fn policy_allows_without_prompt<O>(
+        &self,
+        operation: &O,
+        policy: &PermissionPolicy,
+    ) -> ToolResult<bool>
+    where
+        O: EffectOperation,
+    {
+        let canonical = canonical_json(operation.canonical_arguments(&self.workspace_root)?)?;
+        let probe = EffectIntent {
+            effect: EffectId::new("policy-probe"),
+            class: operation.effect_class(),
+            summary: operation.summary(),
+            args_digest: format!("blake3:{}", blake3::hash(&canonical).to_hex()),
+            workspace_revision: operation.workspace_revision(),
+        };
+        Ok(policy.decision(&probe) == PolicyDecision::Allow)
     }
 
     /// Evaluates and journals the authorization verdict for one intent.

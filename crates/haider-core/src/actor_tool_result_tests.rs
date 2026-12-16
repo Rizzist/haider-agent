@@ -246,6 +246,28 @@ fn stale_read_digests_and_graph_receipt_fingerprints_stay_journal_only() {
 }
 
 #[test]
+fn read_on_refusal_page_reaches_model_without_a_second_elision() {
+    let page = format!(
+        "1: {}\n[File preview truncated; continue with fs_read({{\"path\":\"large.txt\",\"offset\":2}})]\n",
+        "x".repeat(12_000)
+    );
+    let mut refusal = result(
+        serde_json::json!({"status":"rejected", "error": {
+            "kind":"stale_read", "message":"not read yet — current content below; retry your edit",
+            "details":{"current_digest":"blake3:new", "recorded_digest":"blake3:old"},
+            "current_content": page, "read_truncated": true
+        }})
+        .to_string(),
+    );
+    refusal.status = ToolResultStatus::Rejected;
+    refusal.truncated = true;
+    let model = model_tool_result_preview("fs_edit", &refusal).0;
+    assert!(model.contains("continue with fs_read"));
+    assert!(model.contains(&"x".repeat(12_000)));
+    assert!(!model.contains("blake3:"));
+}
+
+#[test]
 fn every_bounded_tool_truncation_gets_a_machine_marker_at_the_model_boundary() {
     let mut durable = result("bounded symbol list".into());
     durable.truncated = true;

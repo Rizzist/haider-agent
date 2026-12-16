@@ -1,0 +1,12 @@
+{
+  "phase": "outcome",
+  "effect": "ef-paged-read",
+  "outcome": {
+    "outcome": "ok"
+  },
+  "freshness": {
+    "path": "large.txt",
+    "digest": "blake3:paged",
+    "shown_prefix_bytes": 128
+  }
+}

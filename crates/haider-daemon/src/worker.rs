@@ -25879,7 +25879,26 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     )
                     .await?;
                 }
-                match typed_tool_result(&error) {
+                let mut result = typed_tool_result(&error);
+                if let Some(refusal) = result.as_mut()
+                    && read_on_refusal_applies(route, &error)
+                {
+                    // The ordinary permissioned fs_read of the same path,
+                    // gated like a dispatched fs_read call. It never prompts
+                    // and attaches only a page that adds coverage.
+                    let read = if refusal_read_admitted(self.lockdown.is_some(), effective_grant) {
+                        let mut cas = self.cas.lock().await;
+                        broker
+                            .read_for_refusal(&error, &policy, &mut *cas, ResultBounds::file_read())
+                            .await
+                    } else {
+                        haider_tools::RefusalRead::Withheld(
+                            haider_tools::RefusalReadWithheld::NotPermitted,
+                        )
+                    };
+                    apply_read_to_refusal(refusal, &error, read);
+                }
+                match result {
                     Some(result) => Ok(ToolDispatchResult::Completed(result)),
                     None => Err(tool_error(error)),
                 }
@@ -26160,7 +26179,13 @@ impl DurableToolStateReduction {
                 freshness: Some(record),
                 ..
             }) => {
-                self.freshness.insert(record.path.clone(), record.clone());
+                // Same-digest records keep the maximum read coverage, as the
+                // live broker journal does, so a restart never shrinks it.
+                let merged = haider_tools::merge_file_freshness(
+                    self.freshness.get(&record.path),
+                    record.clone(),
+                );
+                self.freshness.insert(record.path.clone(), merged);
             }
             EventPayload::MenuOpened(menu) if matches!(menu.kind, MenuKind::Permission { .. }) => {
                 self.opened.insert(menu.id.clone(), menu.clone());
@@ -26441,21 +26466,42 @@ pub(crate) fn typed_tool_result(error: &haider_tools::ToolError) -> Option<Bound
     if let haider_tools::ToolError::Mobile(error) = error {
         return Some(mobile_failure_result(error));
     }
-    if let haider_tools::ToolError::StaleRead {
-        recorded_digest,
-        current_digest,
-        ..
-    } = error
-    {
+    if let haider_tools::ToolError::StaleRead { .. } = error {
+        // No digests at the source: a current digest of a file that now
+        // holds a secret would be a guessable hash of it on every surface
+        // that shows tool results. The owner journal keeps freshness facts.
         return Some(typed_error_result(
             "rejected",
             "stale_read",
             error,
             serde_json::json!({
-                "current_digest": current_digest,
-                "recorded_digest": recorded_digest,
                 "remedy": "re-read before editing",
             }),
+        ));
+    }
+    if let haider_tools::ToolError::PartialRead(gap) = error {
+        let mut details = serde_json::json!({
+            "unread_from": {"line": gap.unread_from_line, "column": gap.unread_from_column},
+            "total_lines": gap.total_lines,
+            "continue_with": {
+                "offset": gap.unread_from_line,
+                "column": gap.unread_from_column,
+            },
+        });
+        if let Some(path) = gap.continuation_path() {
+            details["continue_with"]["path"] = path.into();
+        } else {
+            details["remedy"] = "continue with fs_read using the same path you used".into();
+        }
+        if let (Some(shown), Some(total)) = (gap.shown_bytes, gap.total_bytes) {
+            details["shown_bytes"] = serde_json::json!(shown);
+            details["total_bytes"] = serde_json::json!(total);
+        }
+        return Some(typed_error_result(
+            "rejected",
+            "partial_read",
+            error,
+            details,
         ));
     }
     if let haider_tools::ToolError::EditAnchor(conflict) = error {
@@ -26495,6 +26541,7 @@ pub(crate) fn typed_tool_result(error: &haider_tools::ToolError) -> Option<Bound
         haider_tools::ToolError::WorkspaceBoundary { .. } => ("rejected", "workspace_boundary"),
         haider_tools::ToolError::PathChanged { .. } => ("rejected", "path_changed"),
         haider_tools::ToolError::UnreadFile { .. } => ("rejected", "unread_file"),
+        haider_tools::ToolError::PartialRead(_) => unreachable!("handled above"),
         haider_tools::ToolError::AnchorInRedactedContent { .. } => {
             ("rejected", "anchor_in_redacted_content")
         }
@@ -26519,6 +26566,75 @@ pub(crate) fn typed_tool_result(error: &haider_tools::ToolError) -> Option<Bound
         error,
         serde_json::Value::Null,
     ))
+}
+
+/// Read-on-refusal (see `docs/read-on-refusal.md`): an `unread_file`,
+/// `stale_read`, or `partial_read` refusal of `fs_edit` or an existing-file
+/// `fs_write` carries the next `fs_read` page when that page adds coverage,
+/// otherwise a typed `content_withheld` reason. The error kind is unchanged.
+pub(crate) fn apply_read_to_refusal(
+    refusal: &mut BoundedResult,
+    error: &ToolError,
+    read: haider_tools::RefusalRead,
+) {
+    let Ok(mut body) = serde_json::from_str::<serde_json::Value>(&refusal.preview) else {
+        return;
+    };
+    match read {
+        haider_tools::RefusalRead::Page(read) => {
+            let remedy = match error.source_error() {
+                ToolError::StaleRead { .. } => {
+                    "changed since your last read — current content below; retry your edit"
+                        .to_owned()
+                }
+                // Keep the exact unread range and add what the page covers.
+                partial @ ToolError::PartialRead(_) => format!(
+                    "{partial} — the next unread page is below; retry once the text you change has been shown"
+                ),
+                _ => "not read yet — current content below; retry your edit".to_owned(),
+            };
+            body["error"]["message"] = serde_json::json!(remedy);
+            body["error"][haider_tools::READ_ON_REFUSAL_CONTENT_KEY] =
+                serde_json::json!(read.preview);
+            body["error"]["read_truncated"] = serde_json::json!(read.truncated);
+            refusal.truncated = read.truncated;
+            // Preserve the original reason so the transcript can join
+            // this result to its failed mutation effect exactly once.
+        }
+        haider_tools::RefusalRead::Withheld(haider_tools::RefusalReadWithheld::NotApplicable) => {
+            return;
+        }
+        haider_tools::RefusalRead::Withheld(reason) => {
+            body["error"]["content_withheld"] = serde_json::json!(reason.as_str());
+        }
+    }
+    refusal.preview = body.to_string();
+}
+
+/// Whether a refusal of this route is a read-before-write refusal that a
+/// follow-up read can resolve.
+pub(crate) fn read_on_refusal_applies(route: RegisteredToolRoute, error: &ToolError) -> bool {
+    matches!(
+        route,
+        RegisteredToolRoute::FsEdit | RegisteredToolRoute::FsWrite
+    ) && matches!(
+        error.source_error(),
+        ToolError::UnreadFile { .. } | ToolError::StaleRead { .. } | ToolError::PartialRead(_)
+    )
+}
+
+/// The follow-up read is an fs_read call made on the session's behalf, so it
+/// passes the same per-tool gates as a dispatched fs_read: lockdown confines
+/// reads to its sandbox, and a grant ceiling must admit `fs_read` itself.
+/// Effect-class policy (deny, ask) is enforced by the broker.
+pub(crate) fn refusal_read_admitted(lockdown: bool, grant: Option<&Grant>) -> bool {
+    !lockdown
+        && grant.is_none_or(|grant| {
+            grant.tools.iter().any(|tool| tool == "fs_read")
+                && registered_tool_by_name("fs_read").is_some_and(|entry| {
+                    grant_admits_tool_manifest(grant, &entry.manifest.name, &entry.manifest.effects)
+                })
+        })
 }
 
 /// How long a Stop-refused CU action waits for the run's own turn
