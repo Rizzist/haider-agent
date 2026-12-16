@@ -28,9 +28,14 @@ Stopping before the request, an unsuccessful open, or dropping or shortening
 the page leaves the file unread. A retry or a different provider must receive
 the full result to earn credit.
 
-Credit stays in memory for that session, branch and workspace. A child
-session starts independently. Restarting the daemon loses automatic credit,
-even though the transcript still contains the page. Ordinary reads and
-successful writes retain their existing journal behavior. The next edit or
-write checks the locked file against the bytes read, so an intervening
-change can require another read.
+Credit stays in memory for that session, branch and workspace. Selecting a
+workspace clears it, even when you select the same path or the page arrives
+late. A later read, edit or write that records new file contents replaces
+the page's credit. An edit or write that finds different bytes retires
+the old page, even if the new file is too large to attach. An earlier
+explicit read still counts if those bytes return and no
+later read or successful change replaced it.
+
+A child session starts without the parent's pages. Restarting the daemon
+loses automatic credit, even though the transcript still contains the page.
+Ordinary reads and successful writes retain their existing journal behavior.

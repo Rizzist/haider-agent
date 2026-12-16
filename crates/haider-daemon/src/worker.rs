@@ -3035,7 +3035,7 @@ pub trait TurnToolFactory: Send + Sync {
         context: WorkerToolContext,
         _durable_grants: Vec<SessionGrant>,
         _durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        _durable_freshness: HashMap<String, FileFreshness>,
+        _durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         let dispatcher = self.create(context).await?;
@@ -3191,7 +3191,7 @@ impl TurnToolFactory for ConfiguredToolExposureFactory {
         context: WorkerToolContext,
         grants: Vec<SessionGrant>,
         bindings: HashMap<MenuId, (EffectClass, String)>,
-        freshness: HashMap<String, FileFreshness>,
+        freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         self.inner
@@ -11720,7 +11720,8 @@ impl TurnSetupReduction {
                     // freshness receipts cannot authorize the new root.
                     self.instruction_facts.clear();
                     self.refresh_instruction_facts();
-                    self.durable_tools.reset_at_workspace_selection();
+                    self.durable_tools
+                        .reset_at_workspace_selection(envelope.seq);
                 }
                 _ => {}
             }
@@ -11767,7 +11768,7 @@ impl TurnSetupReduction {
         let Ok(payload) = envelope.payload.decode_event() else {
             return Ok(());
         };
-        self.durable_tools.observe(agent_id.as_ref(), &payload);
+        self.durable_tools.observe(seq, agent_id.as_ref(), &payload);
         match &payload {
             EventPayload::Usage(usage) => {
                 self.observe_usage(
@@ -18409,7 +18410,7 @@ impl TurnToolFactory for AndroidToolFactory {
         context: WorkerToolContext,
         grants: Vec<SessionGrant>,
         bindings: HashMap<MenuId, (EffectClass, String)>,
-        freshness: HashMap<String, FileFreshness>,
+        freshness: FreshnessSnapshot,
         dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         create_broker_tool_dispatcher(
@@ -18486,7 +18487,7 @@ impl TurnToolFactory for BrokerToolFactory {
         context: WorkerToolContext,
         durable_grants: Vec<SessionGrant>,
         durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        durable_freshness: HashMap<String, FileFreshness>,
+        durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         let redaction = haider_tools::configured_screenshot_redaction_policy()
@@ -18549,7 +18550,7 @@ impl TurnToolFactory for InjectedComputerBrokerToolFactory {
         context: WorkerToolContext,
         durable_grants: Vec<SessionGrant>,
         durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        durable_freshness: HashMap<String, FileFreshness>,
+        durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         create_broker_tool_dispatcher(
@@ -18610,7 +18611,7 @@ impl TurnToolFactory for InjectedMobileBrokerToolFactory {
         context: WorkerToolContext,
         durable_grants: Vec<SessionGrant>,
         durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        durable_freshness: HashMap<String, FileFreshness>,
+        durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         create_broker_tool_dispatcher(
@@ -18633,7 +18634,7 @@ async fn create_broker_tool_dispatcher(
     context: WorkerToolContext,
     durable_grants: Vec<SessionGrant>,
     durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-    durable_freshness: HashMap<String, FileFreshness>,
+    durable_freshness: FreshnessSnapshot,
     effect_dispatched: Arc<AtomicBool>,
     computer: Arc<dyn ComputerBackend>,
     mobile: Arc<dyn MobileBackend>,
@@ -18693,21 +18694,27 @@ async fn create_broker_tool_dispatcher(
         crate::workspace::error(&unavailable)
     })?;
     broker.set_freshness_profile_scope(context.store.hub().peer_device_id());
-    broker
-        .restore_freshness(durable_freshness.into_values())
-        .map_err(tool_error)?;
     let read_scope = (
         session_id.clone(),
         context.branch_id.clone(),
         context.metadata.cwd.clone(),
     );
-    for record in context
-        .store
-        .hub()
-        .delivered_reads(&read_scope)
+    let pages = context.store.hub().delivered_reads(&read_scope);
+    let valid_pages = pages
         .into_values()
-    {
-        broker.note_delivered_read(record);
+        .filter(|page| durable_freshness.accepts(page))
+        .map(|page| page.contents)
+        .collect::<Vec<_>>();
+    broker
+        .restore_freshness(
+            durable_freshness
+                .records
+                .into_values()
+                .map(|(_, record)| record),
+        )
+        .map_err(tool_error)?;
+    for page in valid_pages {
+        broker.note_delivered_read(page);
     }
     let mut policy = initial_permission_policy(&context.metadata, context.lockdown.is_some());
     for grant in durable_grants
@@ -18746,6 +18753,7 @@ async fn create_broker_tool_dispatcher(
     )
     .with_actor(presence_actor);
     Ok(Some(Arc::new(BrokerToolDispatcher {
+        freshness_reset_seq: durable_freshness.reset_seq,
         pending_reads: StdMutex::default(),
         broker: Mutex::new(Some(broker)),
         pending_workspace: Mutex::new(pending_workspace),
@@ -19020,6 +19028,9 @@ pub(crate) fn initial_permission_policy(
 }
 
 struct BrokerToolDispatcher {
+    // Bind delivery to the workspace that produced the page, even if the
+    // provider finishes opening after a new workspace has been selected.
+    freshness_reset_seq: u64,
     // Only the dispatcher that refused the call may release its pending read.
     pending_reads: StdMutex<HashMap<String, (blake3::Hash, FileFreshness)>>,
     broker: Mutex<Option<EffectBroker>>,
@@ -26458,8 +26469,15 @@ impl ToolDispatcher for BrokerToolDispatcher {
     }
 
     async fn note_delivered_tool_results(&self, call_ids: Vec<String>) {
+        if call_ids.is_empty() {
+            return;
+        }
         let mut broker = self.broker.lock().await;
         let Some(broker) = broker.as_mut() else {
+            return;
+        };
+        let hub = self.output.store.hub();
+        let Ok(through_seq) = hub.latest_internal_session_seq(&self.session_id).await else {
             return;
         };
         let mut pending = self
@@ -26473,11 +26491,16 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     self.branch_id.clone(),
                     self.metadata.cwd.clone(),
                 );
-                self.output
-                    .store
-                    .hub()
-                    .note_delivered_read(scope, record.clone());
-                broker.note_delivered_read(record);
+                let contents = Arc::new(haider_tools::DeliveredPage::new(record));
+                hub.note_delivered_read(
+                    scope,
+                    crate::session_hub::DeliveredRead {
+                        reset_seq: self.freshness_reset_seq,
+                        through_seq,
+                        contents: Arc::clone(&contents),
+                    },
+                );
+                broker.note_delivered_read(contents);
             }
         }
     }
@@ -26498,10 +26521,44 @@ impl ToolDispatcher for BrokerToolDispatcher {
     }
 }
 
+/// One timeline for both journal replay paths. The reset position distinguishes
+/// even successive selections of the very same directory. Each later file
+/// outcome supersedes earlier observations, even if its digest is unchanged.
+#[derive(Clone, Default)]
+pub struct FreshnessSnapshot {
+    reset_seq: u64,
+    records: HashMap<String, (u64, FileFreshness)>,
+}
+
+impl FreshnessSnapshot {
+    fn reset(&mut self, seq: u64) {
+        self.records.clear();
+        self.reset_seq = seq;
+    }
+
+    fn accepts(&self, page: &crate::session_hub::DeliveredRead) -> bool {
+        page.reset_seq == self.reset_seq
+            && self
+                .records
+                .get(page.contents.path())
+                .is_none_or(|(seq, _)| *seq <= page.through_seq)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn get(&self, path: &str) -> Option<&FileFreshness> {
+        self.records.get(path).map(|(_, record)| record)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.records.len()
+    }
+}
+
 pub(crate) struct DurableToolState {
     pub(crate) grants: Vec<SessionGrant>,
     pub(crate) bindings: HashMap<MenuId, (EffectClass, String)>,
-    pub(crate) freshness: HashMap<String, FileFreshness>,
+    pub(crate) freshness: FreshnessSnapshot,
     pub(crate) mobile_use_active: bool,
     pub(crate) promoted_tools: Vec<String>,
 }
@@ -26512,7 +26569,7 @@ struct DurableToolStateReduction {
     opened: HashMap<MenuId, Menu>,
     grants: Vec<SessionGrant>,
     bindings: HashMap<MenuId, (EffectClass, String)>,
-    freshness: HashMap<String, FileFreshness>,
+    freshness: FreshnessSnapshot,
     explicit_computer_intent: bool,
     mobile_use_active: bool,
     discovery_calls: HashSet<String>,
@@ -26541,14 +26598,14 @@ impl DurableToolStateReduction {
         self.discovery_calls.clear();
     }
 
-    fn reset_at_workspace_selection(&mut self) {
+    fn reset_at_workspace_selection(&mut self, seq: u64) {
         // Discovery changes presentation only and lasts for this session.
         // The new root still requires fresh permission/capability consent.
         self.reset_workspace_consent();
-        self.freshness.clear();
+        self.freshness.reset(seq);
     }
 
-    fn observe(&mut self, agent_id: Option<&AgentId>, payload: &EventPayload) {
+    fn observe(&mut self, seq: u64, agent_id: Option<&AgentId>, payload: &EventPayload) {
         match payload {
             EventPayload::Item(ItemEvent::Started {
                 item: TurnItem::ToolCall { call_id, name, .. },
@@ -26595,7 +26652,9 @@ impl DurableToolStateReduction {
                 freshness: Some(record),
                 ..
             }) => {
-                self.freshness.insert(record.path.clone(), record.clone());
+                self.freshness
+                    .records
+                    .insert(record.path.clone(), (seq, record.clone()));
             }
             EventPayload::MenuOpened(menu) if matches!(menu.kind, MenuKind::Permission { .. }) => {
                 self.opened.insert(menu.id.clone(), menu.clone());
@@ -26739,7 +26798,7 @@ pub(crate) async fn durable_session_tool_state(
                     Some(WorkspaceEventPayload::WorkspaceSelected(_))
                 )
             {
-                reduction.reset_at_workspace_selection();
+                reduction.reset_at_workspace_selection(envelope.seq);
                 continue;
             }
             if envelope
@@ -26754,7 +26813,7 @@ pub(crate) async fn durable_session_tool_state(
             let Ok(payload) = envelope.payload.decode_event() else {
                 continue;
             };
-            reduction.observe(envelope.agent_id.as_ref(), &payload);
+            reduction.observe(envelope.seq, envelope.agent_id.as_ref(), &payload);
         }
     }
 }

@@ -203,17 +203,20 @@ fn default_delegation_exposure_preserves_tool_and_effect_grant_ceilings() {
 fn durable_discovery_requires_correlated_success_and_resets_at_new_consent_boundary() {
     let mut reduction = DurableToolStateReduction::default();
     reduction.observe(
+        1,
         None,
         &discovery_result("forged", ToolResultStatus::Completed),
     );
-    reduction.observe(None, &discovery_start("failed"));
+    reduction.observe(2, None, &discovery_start("failed"));
     reduction.observe(
+        3,
         None,
         &discovery_result("failed", ToolResultStatus::Rejected),
     );
     assert!(reduction.snapshot().promoted_tools.is_empty());
-    reduction.observe(None, &discovery_start("accepted"));
+    reduction.observe(4, None, &discovery_start("accepted"));
     reduction.observe(
+        5,
         None,
         &discovery_result("accepted", ToolResultStatus::Completed),
     );
@@ -221,11 +224,13 @@ fn durable_discovery_requires_correlated_success_and_resets_at_new_consent_bound
     reduction.reset_at_session_fork();
     assert!(reduction.snapshot().promoted_tools.is_empty());
     reduction.observe(
+        6,
         None,
         &discovery_result("accepted", ToolResultStatus::Completed),
     );
     assert!(reduction.snapshot().promoted_tools.is_empty());
     reduction.observe(
+        7,
         None,
         &EventPayload::UserMessage {
             text: "/computer-use".into(),
@@ -234,7 +239,7 @@ fn durable_discovery_requires_correlated_success_and_resets_at_new_consent_bound
         },
     );
     assert_eq!(reduction.snapshot().promoted_tools, ["computer"]);
-    reduction.reset_at_workspace_selection();
+    reduction.reset_at_workspace_selection(8);
     assert!(reduction.snapshot().promoted_tools.is_empty());
 }
 
@@ -351,12 +356,13 @@ async fn sqlite_discovery_survives_turn_setup_suffix_and_restart() {
 #[test]
 fn workspace_selection_preserves_discovery_and_clears_permission_state() {
     let mut reduction = DurableToolStateReduction::default();
-    reduction.observe(None, &discovery_start("discovered"));
+    reduction.observe(9, None, &discovery_start("discovered"));
     reduction.observe(
+        10,
         None,
         &discovery_result("discovered", ToolResultStatus::Completed),
     );
-    reduction.observe(None, &discovery_start("in-flight"));
+    reduction.observe(11, None, &discovery_start("in-flight"));
     reduction.grants.push(SessionGrant::for_effect(
         EffectClass::FsWrite,
         "old-workspace",
@@ -367,7 +373,7 @@ fn workspace_selection_preserves_discovery_and_clears_permission_state() {
     );
     reduction.explicit_computer_intent = true;
     reduction.mobile_use_active = true;
-    reduction.reset_at_workspace_selection();
+    reduction.reset_at_workspace_selection(12);
     let state = reduction.snapshot();
     assert_eq!(state.promoted_tools, ["monitor"]);
     assert!(state.grants.is_empty());

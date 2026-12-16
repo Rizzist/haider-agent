@@ -2071,8 +2071,7 @@ impl EffectBroker {
             Ok(path) => path.to_owned(),
             Err(error) => return self.finish(&intent, Err(error)).await,
         };
-        let expected_digest = self.freshness_digest(&relative);
-        let delivered = self.delivered_reads.get(&relative).cloned();
+        let reads = self.read_digests(&relative);
         let worker = tokio::task::spawn_blocking(move || {
             apply_write_and_record(
                 workspace_dir,
@@ -2080,8 +2079,8 @@ impl EffectBroker {
                 &owned_operation,
                 MutationRecordContext {
                     expected_digest: MutationRead {
-                        durable: expected_digest.as_deref(),
-                        delivered: delivered.as_deref(),
+                        durable: reads.durable.as_deref(),
+                        delivered: reads.delivered.as_deref(),
                     },
                     ledger: &critical_ledger,
                     attribution,
@@ -2243,8 +2242,7 @@ impl EffectBroker {
             Ok(path) => path.to_owned(),
             Err(error) => return self.finish(&intent, Err(error)).await,
         };
-        let expected_digest = self.freshness_digest(&relative);
-        let delivered = self.delivered_reads.get(&relative).cloned();
+        let reads = self.read_digests(&relative);
         let worker = tokio::task::spawn_blocking(move || {
             apply_edit_and_record(
                 workspace_dir,
@@ -2252,8 +2250,8 @@ impl EffectBroker {
                 &owned_operation,
                 MutationRecordContext {
                     expected_digest: MutationRead {
-                        durable: expected_digest.as_deref(),
-                        delivered: delivered.as_deref(),
+                        durable: reads.durable.as_deref(),
+                        delivered: reads.delivered.as_deref(),
                     },
                     ledger: &critical_ledger,
                     attribution,
@@ -4615,10 +4613,13 @@ mod read_memo_tests {
             assert_eq!(page, ordinary);
         }
         assert!(
-            b.freshness_digest(Path::new("note")).is_none(),
+            b.read_digests(Path::new("note")).durable.is_none(),
             "no journal credit"
         );
-        assert!(b.delivered_reads.is_empty(), "no credit before delivery");
+        assert!(
+            b.read_digests(Path::new("note")).delivered.is_none(),
+            "no credit before delivery"
+        );
     }
 
     #[tokio::test]
@@ -4653,7 +4654,7 @@ mod read_memo_tests {
             .read_for_refusal(&error, &policy, &mut WorkingCas)
             .await
             .expect("attached");
-        b.note_delivered_read(record);
+        b.note_delivered_read(Arc::new(crate::DeliveredPage::new(record)));
         fs::write(&path, original).expect("restore");
         b.fs_write(&write, &policy, &run, &ledger)
             .await
@@ -5157,17 +5158,24 @@ fn workspace_mutation(
 #[derive(Clone, Copy, Default)]
 struct MutationRead<'a> {
     durable: Option<&'a str>,
-    delivered: Option<&'a str>,
+    delivered: Option<&'a crate::DeliveredPage>,
 }
 
 impl<'a> MutationRead<'a> {
     fn for_snapshot(self, bytes: &[u8]) -> Option<&'a str> {
-        if let Some(delivered) = self.delivered
-            && freshness_digest_for_expected(bytes, Some(delivered)) == delivered
-        {
-            return Some(delivered);
+        let Some(page) = self
+            .delivered
+            .filter(|page| !page.stale.load(Ordering::Acquire))
+        else {
+            return self.durable;
+        };
+        let digest = page.record.digest.as_str();
+        if freshness_digest_for_expected(bytes, Some(digest)) == digest {
+            return Some(digest);
         }
-        self.durable.or(self.delivered)
+        page.stale.store(true, Ordering::Release);
+        // Keep the wave's explicit read and the first stale refusal.
+        self.durable.or(Some(digest))
     }
 }
 

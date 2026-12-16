@@ -1141,7 +1141,14 @@ enum RunOutputPairChange {
 }
 
 type ReadScope = (SessionId, Option<BranchId>, String);
-type DeliveredReads = HashMap<String, haider_protocol::effect::FileFreshness>;
+type DeliveredReads = HashMap<String, DeliveredRead>;
+
+#[derive(Clone)]
+pub(crate) struct DeliveredRead {
+    pub(crate) reset_seq: u64,
+    pub(crate) through_seq: u64,
+    pub(crate) contents: Arc<haider_tools::DeliveredPage>,
+}
 
 struct HubInner {
     // Successful deliveries survive ordinary turn changes, never daemon restart.
@@ -2591,18 +2598,18 @@ impl SessionHub {
             .unwrap_or_default()
     }
 
-    pub(crate) fn note_delivered_read(
-        &self,
-        scope: ReadScope,
-        record: haider_protocol::effect::FileFreshness,
-    ) {
-        self.inner
+    pub(crate) fn note_delivered_read(&self, scope: ReadScope, page: DeliveredRead) {
+        let mut reads = self
+            .inner
             .delivered_reads
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(scope)
-            .or_default()
-            .insert(record.path.clone(), record);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let files = reads.entry(scope).or_default();
+        if files.get(page.contents.path()).is_none_or(|old| {
+            (old.reset_seq, old.through_seq) <= (page.reset_seq, page.through_seq)
+        }) {
+            files.insert(page.contents.path().to_owned(), page);
+        }
     }
 
     pub(crate) fn limit_wait_settings(&self) -> (bool, Option<u64>) {

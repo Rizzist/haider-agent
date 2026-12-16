@@ -80,8 +80,8 @@ pub const ORCHESTRATION_PREVIEW_MAX_BYTES: usize = 1024 * 1024 / 16;
 pub const FILE_PREVIEW_MAX_LINES: usize = 2_000;
 
 pub use broker::{
-    ALLOW_SCREEN_CONTROL_SESSION_GRANT, ALLOW_SCREEN_SESSION_GRANT, AlwaysAllowRule, EffectBroker,
-    EffectBrokerCloseError, EffectBrokerCloseReport, EffectOperation, FileReviewEdit,
+    ALLOW_SCREEN_CONTROL_SESSION_GRANT, ALLOW_SCREEN_SESSION_GRANT, AlwaysAllowRule, DeliveredPage,
+    EffectBroker, EffectBrokerCloseError, EffectBrokerCloseReport, EffectOperation, FileReviewEdit,
     FileReviewRecipe, JournalSink, PermissionPolicy, PolicyDecision, SessionGrant,
     SessionGrantScope,
 };

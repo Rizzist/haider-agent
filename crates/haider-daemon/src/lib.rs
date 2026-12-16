@@ -337,8 +337,8 @@ pub use session_hub::{
     SessionHubMetrics, SessionHubObserver, SessionHubShutdownOutcome,
 };
 pub use worker::{
-    DaemonDependencies, ProviderFactory, ProviderFactoryConfig, ResolvedTurnProvider,
-    SystemPromptBuilder, TurnToolFactory, WorkerToolContext,
+    DaemonDependencies, FreshnessSnapshot, ProviderFactory, ProviderFactoryConfig,
+    ResolvedTurnProvider, SystemPromptBuilder, TurnToolFactory, WorkerToolContext,
 };
 
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]

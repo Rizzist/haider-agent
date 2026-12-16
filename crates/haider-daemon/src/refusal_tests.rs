@@ -229,3 +229,225 @@ fn compact_transcripts_never_cut_a_page_in_the_middle_of_a_token() {
         );
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    Select,
+    Unavailable,
+    Resume,
+    Restart,
+    ReadNewBytes,
+    ReadOther,
+    OwnWrite,
+    OwnEdit,
+    Replace,
+    Revert,
+}
+
+async fn replay_read_history(steps: &[Step], page: bool, late: bool) -> bool {
+    use haider_protocol::workspace::{
+        WorkspaceEventPayload, WorkspaceSelected, WorkspaceUnavailable, WorkspaceUnavailableReason,
+    };
+    let profile = tempfile::tempdir().expect("profile");
+    let (dir, cwd) = workspace();
+    let path = dir.path().join("draft");
+    fs::write(&path, "original").expect("seed");
+    fs::write(dir.path().join("other"), "other").expect("other");
+    let store = SqliteStoreHandle::open(profile.path())
+        .await
+        .expect("store");
+    let mut hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let (session, run, mut d) = writer(&hub, &cwd, "history", None).await;
+    if page {
+        let refused = write(&d, &run, "first", "draft").await;
+        assert!(refused.preview.ends_with("1: original"));
+        if !late {
+            d.note_delivered_tool_results(vec!["first".into()]).await;
+        }
+    } else {
+        observe(&d, &run, "first", "draft").await;
+    }
+    for (i, step) in steps.iter().enumerate() {
+        let label = format!("step-{i}");
+        match step {
+            Step::Select | Step::Unavailable => {
+                let event = if matches!(step, Step::Select) {
+                    WorkspaceEventPayload::WorkspaceSelected(WorkspaceSelected {
+                        previous_path: Some(cwd.clone()),
+                        path: cwd.clone(),
+                    })
+                } else {
+                    WorkspaceEventPayload::WorkspaceUnavailable(WorkspaceUnavailable {
+                        path: cwd.clone(),
+                        reason: WorkspaceUnavailableReason::Missing,
+                        detail: "gone".into(),
+                    })
+                };
+                // Selection normally requires an idle session. Append the event
+                // directly to exercise a late response from the old dispatcher.
+                let mut fact = read_all(&store, &session).await.pop().expect("last");
+                fact.seq = 0;
+                fact.event_id = haider_protocol::ids::EventId::new(label.clone());
+                fact.run_id = matches!(step, Step::Unavailable).then(|| run.clone());
+                fact.payload = event.to_payload_value().expect("workspace").into();
+                hub.append(&mut [fact]).await.expect("selection");
+                if late && page {
+                    d.note_delivered_tool_results(vec!["first".into()]).await;
+                }
+            }
+            Step::Resume => {}
+            Step::Restart => {
+                hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("restart");
+            }
+            Step::ReadNewBytes => {
+                fs::write(&path, "new").expect("replace");
+                observe(&d, &run, &label, "draft").await;
+                continue;
+            }
+            Step::ReadOther => {
+                observe(&d, &run, &label, "other").await;
+                continue;
+            }
+            Step::OwnWrite => {
+                assert_eq!(
+                    write(&d, &run, &label, "draft").await.status,
+                    ToolResultStatus::Completed
+                );
+                continue;
+            }
+            Step::OwnEdit => {
+                let args = serde_json::json!({
+                    "path": "draft", "edits": [{"old": "original", "new": "edited"}]
+                });
+                let result = d
+                    .execute(
+                        &run,
+                        &ItemId::new("edit-item"),
+                        "edit",
+                        "fs_edit",
+                        args,
+                        &CancelToken::new(),
+                    )
+                    .await
+                    .expect("edit");
+                assert!(
+                    matches!(result, ToolDispatchResult::Completed(r) if r.status == ToolResultStatus::Completed)
+                );
+                continue;
+            }
+            Step::Replace | Step::Revert => {
+                fs::write(
+                    &path,
+                    if matches!(step, Step::Replace) {
+                        "new"
+                    } else {
+                        "original"
+                    },
+                )
+                .expect("external");
+                continue;
+            }
+        }
+        d = task_dispatcher_with_grant(&hub, &session, &cwd, &label, &run, None).await;
+    }
+    write(&d, &run, "retry", "draft").await.status == ToolResultStatus::Completed
+}
+
+async fn observe(d: &Arc<dyn ToolDispatcher>, run: &RunId, id: &str, path: &str) {
+    let result = d
+        .execute(
+            run,
+            &ItemId::new(format!("{id}-item")),
+            id,
+            "fs_read",
+            serde_json::json!({"path":path}),
+            &CancelToken::new(),
+        )
+        .await
+        .expect("read");
+    assert!(
+        matches!(result, ToolDispatchResult::Completed(r) if r.status == ToolResultStatus::Completed)
+    );
+}
+
+#[tokio::test]
+async fn randomized_page_never_outlives_the_equivalent_read() {
+    use Step::*;
+    // Fixed seed for reproducibility. Each trace starts with one known event
+    // and ends with a random suffix. Probe both before and after broker replay.
+    let mut seed = 0x0009_7321_u32;
+    let suffix = [
+        Select,
+        Unavailable,
+        Resume,
+        Restart,
+        ReadNewBytes,
+        ReadOther,
+        Replace,
+        Revert,
+    ];
+    for first in [
+        Select,
+        Resume,
+        ReadNewBytes,
+        OwnWrite,
+        OwnEdit,
+        Unavailable,
+        Replace,
+        ReadOther,
+        Restart,
+    ] {
+        let mut steps = vec![first, Revert];
+        for _ in 0..4 {
+            let explicit = replay_read_history(&steps, false, false).await;
+            let delivered = replay_read_history(&steps, true, false).await;
+            assert!(!delivered || explicit, "page alone authorized {steps:?}");
+            if !steps.contains(&Restart) {
+                assert_eq!(delivered, explicit, "lost a valid read for {steps:?}");
+            }
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            steps.push(suffix[(seed >> 29) as usize]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn late_delivery_cannot_follow_a_workspace_reset() {
+    assert!(!replay_read_history(&[Step::Select], true, true).await);
+}
+
+#[tokio::test]
+async fn observed_change_retires_a_page_even_when_the_new_file_is_too_large() {
+    let profile = tempfile::tempdir().expect("profile");
+    let (dir, cwd) = workspace();
+    let store = SqliteStoreHandle::open(profile.path())
+        .await
+        .expect("store");
+    let hub = SessionHub::new(store, SessionHubConfig::default()).expect("hub");
+    let (session, run, d) = writer(&hub, &cwd, "large", None).await;
+    for path in ["live", "resumed"] {
+        let file = dir.path().join(path);
+        fs::write(&file, "draft").expect("seed");
+        let refusal = write(&d, &run, path, path).await;
+        assert!(refusal.preview.ends_with("1: draft"));
+        d.note_delivered_tool_results(vec![path.into()]).await;
+        fs::write(
+            &file,
+            "line\n".repeat(haider_tools::FILE_PREVIEW_MAX_LINES + 1),
+        )
+        .expect("grow");
+        let stale = write(&d, &run, &format!("stale-{path}"), path).await;
+        assert!(stale.preview.contains("stale_read"));
+        assert!(!stale.preview.contains(REFUSAL_PAGE));
+        fs::write(&file, "draft").expect("restore");
+    }
+    assert_eq!(
+        write(&d, &run, "retry", "live").await.status,
+        ToolResultStatus::Rejected
+    );
+    let next = task_dispatcher_with_grant(&hub, &session, &cwd, "next", &run, None).await;
+    assert_eq!(
+        write(&next, &run, "again", "resumed").await.status,
+        ToolResultStatus::Rejected
+    );
+}

@@ -626,6 +626,34 @@ struct OneShotRule {
     decision: PolicyDecision,
 }
 
+/// Shared by the session and its brokers. Once a locked comparison observes
+/// other bytes, this page stays stale even if no replacement page will fit.
+pub struct DeliveredPage {
+    pub(crate) record: FileFreshness,
+    pub(crate) stale: std::sync::atomic::AtomicBool,
+}
+
+impl DeliveredPage {
+    pub fn new(record: FileFreshness) -> Self {
+        Self {
+            record,
+            stale: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    pub fn path(&self) -> &str {
+        &self.record.path
+    }
+}
+
+/// A delivered page can supplement the durable observation. The next
+/// successful read or mutation replaces the entire entry in one step.
+#[derive(Clone, Default)]
+pub(crate) struct ReadDigests {
+    pub(crate) durable: Option<String>,
+    pub(crate) delivered: Option<Arc<DeliveredPage>>,
+}
+
 struct BrokerJournalState {
     /// Terminal states are retained, never evicted. `Terminalizing` is an
     /// atomic ownership claim; dropping its authority before dispatch re-arms
@@ -633,7 +661,30 @@ struct BrokerJournalState {
     lifecycles: HashMap<EffectId, LifecycleRecord>,
     journaled_phases: Vec<EffectPhase>,
     terminal_errors: HashMap<EffectId, ToolError>,
-    freshness: HashMap<PathBuf, String>,
+    freshness: HashMap<PathBuf, ReadDigests>,
+}
+
+impl BrokerJournalState {
+    fn record_freshness(&mut self, record: FileFreshness) {
+        self.freshness.insert(
+            record.path.into(),
+            ReadDigests {
+                durable: Some(record.digest),
+                delivered: None,
+            },
+        );
+    }
+
+    fn record_phase(&mut self, phase: EffectPhase) {
+        if let EffectPhase::Outcome {
+            freshness: Some(record),
+            ..
+        } = &phase
+        {
+            self.record_freshness(record.clone());
+        }
+        self.journaled_phases.push(phase);
+    }
 }
 
 /// Private intra-broker sharing lets a registered finalizer close a dispatched
@@ -696,20 +747,10 @@ impl BrokerJournal {
             .await
             .append(EventPayload::Effect(phase.clone()))
             .await?;
-        let mut state = self
-            .state
+        self.state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let EffectPhase::Outcome {
-            freshness: Some(freshness),
-            ..
-        } = &phase
-        {
-            state
-                .freshness
-                .insert(PathBuf::from(&freshness.path), freshness.digest.clone());
-        }
-        state.journaled_phases.push(phase);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .record_phase(phase);
         Ok(())
     }
 
@@ -737,20 +778,10 @@ impl BrokerJournal {
                 EventPayload::CheckpointRecorded(checkpoint),
             )
             .await?;
-        let mut state = self
-            .state
+        self.state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let EffectPhase::Outcome {
-            freshness: Some(freshness),
-            ..
-        } = &phase
-        {
-            state
-                .freshness
-                .insert(PathBuf::from(&freshness.path), freshness.digest.clone());
-        }
-        state.journaled_phases.push(phase);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .record_phase(phase);
         Ok(())
     }
 
@@ -760,19 +791,8 @@ impl BrokerJournal {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for record in freshness {
-            state
-                .freshness
-                .insert(PathBuf::from(record.path), record.digest);
+            state.record_freshness(record);
         }
-    }
-
-    fn freshness_digest(&self, path: &Path) -> Option<String> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .freshness
-            .get(path)
-            .cloned()
     }
 
     fn insert_intent(&self, intent: EffectIntent, state: LifecycleState) {
@@ -1161,8 +1181,6 @@ pub struct EffectBroker {
     workspace_dir: Option<haider_platform::WorkspaceDirectory>,
     session_id: SessionId,
     freshness_scope: String,
-    // Snapshot for this dispatcher. Never part of the journal or read memo.
-    pub(crate) delivered_reads: HashMap<PathBuf, String>,
     worker_generation: u64,
     started_at_ms: u64,
     next_effect: u64,
@@ -1266,7 +1284,6 @@ impl EffectBroker {
             workspace_root,
             workspace_dir: None,
             freshness_scope: session_id.as_str().to_owned(),
-            delivered_reads: HashMap::new(),
             session_id,
             worker_generation,
             started_at_ms: unix_time_ms(),
@@ -1342,7 +1359,6 @@ impl EffectBroker {
             workspace_root,
             workspace_dir: Some(workspace_dir),
             freshness_scope: session_id.as_str().to_owned(),
-            delivered_reads: HashMap::new(),
             session_id,
             worker_generation,
             started_at_ms,
@@ -1476,13 +1492,27 @@ impl EffectBroker {
     }
 
     /// Admit only records whose full refusal page reached this session and branch.
-    pub fn note_delivered_read(&mut self, record: FileFreshness) {
-        self.delivered_reads
-            .insert(record.path.into(), record.digest);
+    pub fn note_delivered_read(&mut self, page: Arc<DeliveredPage>) {
+        let path = PathBuf::from(page.path());
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .freshness
+            .entry(path)
+            .or_default()
+            .delivered = Some(page);
     }
 
-    pub(crate) fn freshness_digest(&self, relative_path: &Path) -> Option<String> {
-        self.journal.freshness_digest(relative_path)
+    pub(crate) fn read_digests(&self, relative_path: &Path) -> ReadDigests {
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .freshness
+            .get(relative_path)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn set_freshness_profile_scope(&mut self, profile_scope: impl Into<String>) {
