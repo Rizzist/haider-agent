@@ -1,5 +1,28 @@
 # Client contract v1 — wire enum audit
 
+## Additive usage-limit variants (v0.0.973)
+
+`WaitReason::UsageLimit` is nested in raw-preserved
+`RawEnvelope.payload.run_state`; `EventPayload::RunParked` and
+`EventPayload::RunResumed` are new raw-preserved payload kinds. Their typed
+decode may fail in an older client without discarding the raw envelope or
+advancing a terminal projection. `ObserveRunStateWire::WaitingForReset` is
+an additive display enum value; old clients must fall back to a generic
+waiting indicator and must not infer a completed run. `LimitResetSource` is
+Extensible with Unknown: unfamiliar strings become `Unknown`, preserving a
+typed fleet wait and retaining the raw lifecycle source. Unknown sources are
+display-only estimates and grant no authority. Known source spellings remain
+unchanged; malformed scalar values and invalid containers remain errors. `RunResumeCauseV1` is
+Raw-preserved within the new lifecycle payload. Frozen direct
+`agent.message.child_run_state` and `headless.run.status.state` serialize a
+usage wait as the existing `waiting/rate_limit` shape; detailed metadata stays
+in the raw journal and the optional fleet field. Their N-1 direct vocabulary
+does not grow. No frozen method tag changed.
+The optional `FleetNodeWire.limit_wait` carries that same nested reason for
+parked children; an old reader ignores the field and keeps its existing
+`FleetAgentStateWire::Waiting` projection. Its `reason` spelling is frozen to
+`usage_limit`; a different future wait kind requires a new optional field.
+
 Status: normative appendix for the entries enumerated below
 Method-tag and headless additions checked against source: 2026-08-27
 
@@ -237,6 +260,10 @@ appendix list every spelling in context.
 - `AuthMethod` (`crates/haider-protocol/src/credential.rs:32`): `"api_key"` | `"oauth"`.
 - `CredentialStatus` (`crates/haider-protocol/src/credential.rs:41`; `status` tag):
   `"ok"` | `"limited"` | `"expired"` | `"revoked"` | `"needs_attention"`.
+  `limited` retains `until_ms` and may add `window` and `reset_unknown`.
+  Omitted `window` means an account-wide limit; `reset_unknown: true` means
+  `until_ms` is a local re-probe time, not a provider reset. Model-weekly
+  windows allow an unrelated model on the same credential.
 - `CredentialAttentionReason` (`crates/haider-protocol/src/credential.rs:62`):
   `"keychain_denied"` | `"keychain_locked"` | `"keychain_missing"` | `"keychain_unavailable"`.
 - `RotationCause` (`crates/haider-protocol/src/credential.rs:80`): `"rate_limit"` | `"error"` | `"manual"`.

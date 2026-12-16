@@ -5,6 +5,7 @@
 //! filters and encrypted content fail closed. Every decompression and output
 //! path is bounded before untrusted bytes reach a provider request.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use flate2::read::ZlibDecoder;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;

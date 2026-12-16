@@ -146,6 +146,16 @@ class SessionListStateTest {
     }
 
     @Test
+    fun `a parked run remains in the active running filter`() {
+        val parked = row("parked", state = SessionVisualState.WaitingForReset,
+            runId = "run-parked", runState = "waiting_for_reset")
+        assertEquals(1, SessionListState.counts(listOf(parked)).running)
+        assertEquals(listOf("parked"),
+            SessionListState.groups(listOf(parked), null, SessionFilter.Running)
+                .flatMap { it.rows }.map { it.id })
+    }
+
+    @Test
     fun `search matches title, model, provider and id`() {
         val rows = listOf(
             row("s-1", title = "Fix nav crash").copy(model = "claude-sonnet-4-5", provider = "anthropic"),

@@ -1,3 +1,4 @@
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use std::hash::{BuildHasher as _, Hasher as _};
 use std::time::{SystemTime, UNIX_EPOCH};
 

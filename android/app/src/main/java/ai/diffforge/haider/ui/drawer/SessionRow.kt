@@ -181,6 +181,7 @@ private fun stateWord(state: SessionVisualState): String? = when (state) {
     SessionVisualState.NeedsInput -> stringResource(R.string.state_needs_input)
     SessionVisualState.Errored -> stringResource(R.string.state_errored)
     SessionVisualState.WaitingForNetwork -> stringResource(R.string.state_waiting_network)
+    SessionVisualState.WaitingForReset -> stringResource(R.string.state_waiting_reset)
     SessionVisualState.Idle -> stringResource(R.string.state_idle)
     SessionVisualState.Unknown -> stringResource(R.string.state_unknown)
 }

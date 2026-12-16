@@ -1856,6 +1856,7 @@ pub fn transcript() -> Vec<WireFrame> {
                         parent_session_id: SessionId::new("session-1"),
                         parent_agent_id: None,
                         state: FleetAgentStateWire::Waiting,
+                        limit_wait: None,
                         metrics: Some(AgentMetricsSnapshot {
                             agent: Some(AgentId::new("agent-child-1")),
                             session_id: SessionId::new("session-child-1"),
@@ -2013,6 +2014,7 @@ pub fn transcript() -> Vec<WireFrame> {
                         parent_session_id: SessionId::new("session-folded"),
                         parent_agent_id: None,
                         state: FleetAgentStateWire::Done,
+                        limit_wait: None,
                         metrics: None,
                         activity: None,
                         activities: Vec::new(),
@@ -2607,6 +2609,7 @@ fn append_fleet_identity_contract_tail(frames: &mut Vec<WireFrame>) {
                         parent_session_id: root_session_id.clone(),
                         parent_agent_id: None,
                         state: FleetAgentStateWire::Live,
+                        limit_wait: None,
                         metrics: None,
                         activity: None,
                         activities: Vec::new(),

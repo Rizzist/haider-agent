@@ -27,11 +27,31 @@ struct UnexecutedToolFailure<'a> {
     message: &'a str,
     /// The model-visible instruction for the repair continuation.
     repair: &'static str,
-    data: ToolResultData,
+    data: Option<ToolResultData>,
     presentation: ErrorPresentation,
 }
 
 impl HarnessActor {
+    /// Partial or buffered calls have not been admitted for execution. Pair
+    /// each with a durable failure receipt; completed effects stay untouched.
+    pub(super) async fn close_usage_interrupted_tools(
+        &mut self,
+        run_id: &RunId,
+        tools: &mut Vec<ToolAccumulator>,
+    ) -> Result<(), DriveError> {
+        while !tools.is_empty() {
+            let message = "The usage window interrupted this tool call before execution; the call was not executed.";
+            self.close_unexecuted_tool_call(run_id, tools, 0, UnexecutedToolFailure {
+                kind: "usage_limit_interruption",
+                message,
+                repair: "Continue after the usage window recovers. Resend any unfinished call with complete arguments; do not repeat completed effects.",
+                data: None,
+                presentation: tool_error_presentation("usage-limit-interruption", "Tool call interrupted", message),
+            }).await?;
+        }
+        Ok(())
+    }
+
     /// Closes a provider-authored tool call whose streamed argument buffer is
     /// not a JSON object. Commit the failed call/result pair before permitting
     /// one repair continuation. Raw arguments remain in the journal; the model
@@ -53,11 +73,11 @@ impl HarnessActor {
             kind: "invalid_tool_call",
             message: &error.message,
             repair: "Resend the tool call with valid JSON object arguments matching its schema. A second consecutive malformed call terminates the run.",
-            data: ToolResultData::InvalidToolCall {
+            data: Some(ToolResultData::InvalidToolCall {
                 tool: tools[index].name.clone(),
                 message: error.message.clone(),
                 repaired: Some(repaired),
-            },
+            }),
             presentation: tool_error_presentation(
                 "invalid-tool-call",
                 "Invalid tool call",
@@ -127,11 +147,11 @@ impl HarnessActor {
             },
             message,
             repair: "Split large content across multiple smaller tool calls. After three consecutive truncations, choose how to proceed; the run remains active.",
-            data: ToolResultData::OutputLimitTruncation {
+            data: Some(ToolResultData::OutputLimitTruncation {
                 tool: tools[index].name.clone(),
                 message: message.to_owned(),
                 repaired: Some(!repeated),
-            },
+            }),
             presentation: tool_error_presentation(
                 if repeated {
                     OUTPUT_LIMIT_SUBCODE
@@ -175,7 +195,7 @@ impl HarnessActor {
             truncated: false,
             truncation: None,
             effects: Vec::new(),
-            data: Some(failure.data),
+            data: failure.data,
             artifact: None,
             images: Vec::new(),
             cursor: None,

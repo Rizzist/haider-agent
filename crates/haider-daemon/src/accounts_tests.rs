@@ -20,344 +20,511 @@ use crate::oauth::{
     oauth_import_read_count, reset_oauth_import_read_count,
 };
 
-struct RefuseRemoteDiscovery(std::sync::atomic::AtomicUsize);
-
-struct RecordRemoteDiscovery(std::sync::Mutex<Vec<String>>);
-
-#[async_trait::async_trait]
-impl ProviderModelDiscoverer for RecordRemoteDiscovery {
-    fn destination(&self, _: &CatalogSource) -> CatalogDestination {
-        CatalogDestination::Remote
-    }
-
-    async fn discover(
-        &self,
-        _: CatalogSource,
-        _: CatalogDestination,
-        token: Option<&str>,
-        _: Option<&str>,
-    ) -> Result<DiscoveredCatalog, CatalogError> {
-        self.0
-            .lock()
-            .expect("recorded tokens")
-            .push(token.expect("credential passed").to_owned());
-        Ok(DiscoveredCatalog {
-            models: Vec::new(),
-            etag: None,
-        })
-    }
-}
-
+/// A late failure may update only the intake that made the request.
 #[tokio::test]
-async fn all_live_oauth_catalog_sendpoints_reach_mock_remote_endpoint() {
-    for (provider, source) in [
-        (
-            ANTHROPIC_OAUTH_PROVIDER_NAME,
-            CatalogSource::AnthropicSubscription,
-        ),
-        (
-            OPENAI_OAUTH_PROVIDER_NAME,
-            CatalogSource::OpenAiSubscription,
-        ),
-        (KIMI_OAUTH_PROVIDER_NAME, CatalogSource::KimiOAuth),
-        (GROK_OAUTH_PROVIDER_NAME, CatalogSource::GrokOAuth),
-    ] {
-        let (broker, descriptor, token) = crate::oauth::live_issued_broker_for_sendpoint(provider);
-        let discoverer = RecordRemoteDiscovery(std::sync::Mutex::new(Vec::new()));
-        let (result, source_mismatch) =
-            discover_models_with_account(&broker, &descriptor, &discoverer, source, None, None)
-                .await;
-        assert!(!source_mismatch);
+async fn intake_meter_account_actor_rejects_predecessor_status_writes() {
+    for legacy in [false, true] {
+        let dir = test_store_dir();
+        let store = open_store(dir.path()).await;
+        let alias = CredentialAlias::new("same-alias-status");
+        let descriptor = CredentialDescriptor {
+            credential_digest: None,
+            incarnation: 0,
+            alias: alias.clone(),
+            provider: ANTHROPIC_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: AuthMethod::ApiKey,
+            identity: "identical display".into(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: Some(1),
+        };
+        if !legacy {
+            store
+                .login_claim_receipt(
+                    "A".into(),
+                    "A".into(),
+                    serde_json::json!({"physical_alias": alias}).to_string(),
+                )
+                .await
+                .expect("A claim");
+            store
+                .finalize_login_receipt(
+                    "A".into(),
+                    LoginReceiptResponse {
+                        descriptor: descriptor.clone(),
+                    },
+                )
+                .await
+                .expect("A receipt");
+        }
+        let predecessor = resolved_quota_account(&store, &descriptor)
+            .await
+            .expect("A intake");
+        store
+            .login_claim_receipt(
+                "B".into(),
+                "B".into(),
+                serde_json::json!({"physical_alias": alias}).to_string(),
+            )
+            .await
+            .expect("B claim");
+        let mut accounts =
+            AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                .expect("JSON store");
+        accounts.add(descriptor.clone()).expect("external B");
+        let vault = Arc::new(MemoryVault::new());
+        vault
+            .put(&alias, b"synthetic-B-only")
+            .expect("external B key");
+        let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+        let mut actor = start_account_actor(AccountActorConfig {
+            store: store.clone(),
+            accounts,
+            vault,
+            validator: Arc::new(ProviderCredentialValidator),
+            snapshot: snapshot.clone(),
+            management: None,
+            device_discovery: DeviceDiscoverySnapshot::new(false),
+            profile_id: "synthetic-status".into(),
+            default_model: "unused".into(),
+            providers: test_provider_registry(),
+            provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+            reserved_aliases: HashSet::new(),
+            refresh_fences: RefreshFenceRegistry::default(),
+            source_registry: empty_source_registry(),
+            source_snapshot: empty_source_snapshot(),
+        });
+        for pending in [true, false] {
+            if !pending {
+                store
+                    .finalize_login_receipt(
+                        "B".into(),
+                        LoginReceiptResponse {
+                            descriptor: descriptor.clone(),
+                        },
+                    )
+                    .await
+                    .expect("finish B");
+            }
+            for stale in [Some(predecessor.clone()), None] {
+                let (completed, response) = tokio::sync::oneshot::channel();
+                actor
+                    .commands()
+                    .send(AccountCommand::MarkLimited {
+                        alias: alias.clone(),
+                        quota_account: stale.clone(),
+                        until_ms: unix_ms_after(Duration::from_secs(300)),
+                        window: Some("weekly".into()),
+                        reset_unknown: false,
+                        completed,
+                    })
+                    .await
+                    .expect("late limit");
+                response
+                    .await
+                    .expect("limit response")
+                    .expect("limit ignored");
+                assert_eq!(
+                    snapshot.lock().expect("snapshot")[0].status,
+                    CredentialStatus::Ok
+                );
+                let (completed, response) = tokio::sync::oneshot::channel();
+                actor
+                    .commands()
+                    .send(AccountCommand::ResolveCredential {
+                        provider: ANTHROPIC_PROVIDER_NAME.into(),
+                        model: None,
+                        failure: Some((alias.clone(), RotationTrigger::RefreshFailed)),
+                        quota_account: stale,
+                        require_quota_match: true,
+                        completed,
+                    })
+                    .await
+                    .expect("late auth failure");
+                let resolved = response
+                    .await
+                    .expect("resolve response")
+                    .expect("successor");
+                assert_eq!(resolved.descriptor.status, CredentialStatus::Ok);
+                assert!(resolved.rotation.is_none());
+                assert_eq!(resolved.quota_account.is_none(), pending);
+            }
+        }
+        let current = resolved_quota_account(&store, &descriptor)
+            .await
+            .expect("B intake");
+        let (completed, response) = tokio::sync::oneshot::channel();
+        actor
+            .commands()
+            .send(AccountCommand::MarkLimited {
+                alias: alias.clone(),
+                quota_account: Some(current.clone()),
+                until_ms: unix_ms_after(Duration::from_secs(300)),
+                window: Some("weekly".into()),
+                reset_unknown: false,
+                completed,
+            })
+            .await
+            .expect("current limit");
+        response.await.expect("limit response").expect("B limited");
         assert!(matches!(
-            result,
-            ProviderModelsRefreshResult::Discovery(Ok(_))
+            snapshot.lock().expect("snapshot")[0].status,
+            CredentialStatus::Limited { .. }
         ));
-        assert_eq!(*discoverer.0.lock().expect("recorded tokens"), vec![token]);
-        assert!(broker.shutdown().await);
+        let (completed, response) = tokio::sync::oneshot::channel();
+        actor
+            .commands()
+            .send(AccountCommand::ResolveCredential {
+                provider: ANTHROPIC_PROVIDER_NAME.into(),
+                model: None,
+                failure: Some((alias.clone(), RotationTrigger::RefreshFailed)),
+                quota_account: Some(current),
+                require_quota_match: true,
+                completed,
+            })
+            .await
+            .expect("current auth failure");
+        assert!(
+            response.await.expect("resolve response").is_err(),
+            "B has no alternate"
+        );
+        assert_eq!(
+            snapshot.lock().expect("snapshot")[0].status,
+            CredentialStatus::Expired
+        );
+        actor.shutdown().await;
+        store.close().await.expect("close");
     }
 }
 
-#[async_trait::async_trait]
-impl ProviderModelDiscoverer for RefuseRemoteDiscovery {
-    fn destination(&self, _: &CatalogSource) -> CatalogDestination {
-        CatalogDestination::Remote
-    }
+/// Memory-only vault that owns a real SQLite writer after the external write.
+/// It selects the same failed-finalization boundary as the independent API probe.
+struct IntakeMeterWriterVault {
+    memory: MemoryVault,
+    database: std::path::PathBuf,
+    fail_receipt: bool,
+    writer: StdMutex<Option<rusqlite::Connection>>,
+}
 
-    async fn discover(
-        &self,
-        _: CatalogSource,
-        _: CatalogDestination,
-        _: Option<&str>,
-        _: Option<&str>,
-    ) -> Result<DiscoveredCatalog, CatalogError> {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Err(CatalogError::Unauthorized)
+impl Vault for IntakeMeterWriterVault {
+    fn put(&self, alias: &CredentialAlias, secret: &[u8]) -> haider_accounts::AccountsResult<()> {
+        self.memory.put(alias, secret)?;
+        if self.fail_receipt && !secret.starts_with(OAUTH_STAGE_MARKER) {
+            let mut writer = self.writer.lock().expect("writer");
+            if writer.is_none() {
+                let connection =
+                    rusqlite::Connection::open(&self.database).expect("owned SQLite writer");
+                connection
+                    .execute_batch("BEGIN IMMEDIATE")
+                    .expect("receipt contention");
+                *writer = Some(connection);
+            }
+        }
+        Ok(())
+    }
+    fn resolve(&self, alias: &CredentialAlias) -> haider_accounts::AccountsResult<SecretHandle> {
+        self.memory.resolve(alias)
+    }
+    fn delete(&self, alias: &CredentialAlias) -> haider_accounts::AccountsResult<()> {
+        self.memory.delete(alias)
+    }
+    fn list(&self) -> haider_accounts::AccountsResult<Vec<CredentialAlias>> {
+        self.memory.list()
     }
 }
 
-#[tokio::test]
-async fn remote_catalog_sendpoint_refuses_non_live_issued_bundle_before_discovery() {
-    let (broker, descriptor) =
-        crate::oauth::non_live_issued_broker_for_sendpoint(ANTHROPIC_OAUTH_PROVIDER_NAME).await;
-    let discoverer = RefuseRemoteDiscovery(std::sync::atomic::AtomicUsize::new(0));
-    let (result, source_mismatch) = discover_models_with_account(
-        &broker,
-        &descriptor,
-        &discoverer,
-        CatalogSource::AnthropicSubscription,
-        None,
-        None,
-    )
-    .await;
-    assert!(
-        !source_mismatch
-            && matches!(result, ProviderModelsRefreshResult::Credential(error) if error.code == ErrorCode::Unauthorized)
-    );
-    assert_eq!(discoverer.0.load(std::sync::atomic::Ordering::SeqCst), 0);
-}
-
-#[cfg(debug_assertions)]
-#[tokio::test]
-async fn production_catalog_uses_the_destination_chosen_before_discovery() {
-    const CHILD: &str = "HAIDER_CATALOG_DESTINATION_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        let destination =
-            url::Url::parse(&std::env::var("HAIDER_CATALOG_SELECTED_URL").expect("selected URL"))
-                .expect("URL");
-        let _ = ProductionProviderModelDiscoverer
-            .discover(
-                CatalogSource::AnthropicSubscription,
-                CatalogDestination::Loopback(destination),
-                Some("fake-at-catalog-test"),
+async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add: bool) {
+    use crate::usage_report::{ReqwestUsageMeterHttp, UsageReportService};
+    for fail_receipt in [false, true] {
+        for legacy in [false, true] {
+            let dir = test_store_dir();
+            let store = open_store(dir.path()).await;
+            let alias = CredentialAlias::new(OPENAI_OAUTH_PROVIDER_NAME);
+            let mut accounts =
+                AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                    .expect("real JSON store");
+            let vault = Arc::new(IntakeMeterWriterVault {
+                memory: MemoryVault::new(),
+                database: dir.path().join("store.sqlite"),
+                fail_receipt,
+                writer: StdMutex::new(None),
+            });
+            {
+                let original = openai_import_test_bundle(b"synthetic-A", b"synthetic-refresh-A", 1);
+                vault
+                    .memory
+                    .put(&alias, &original.encode().expect("encode A"))
+                    .expect("seed A");
+                accounts
+                    .add(oauth_descriptor_for(
+                        OPENAI_OAUTH_PROVIDER_NAME,
+                        &alias,
+                        &original,
+                        true,
+                    ))
+                    .expect("persist A");
+                if !legacy {
+                    let identity = OAuthImportIdentity {
+                        source: "codex".into(),
+                        alias: alias.as_str().into(),
+                        provider: OPENAI_OAUTH_PROVIDER_NAME.into(),
+                        candidate: None,
+                    };
+                    store
+                        .account_add_claim_receipt(
+                            "original".into(),
+                            "original".into(),
+                            identity.canonical_json().expect("original coordinates"),
+                        )
+                        .await
+                        .expect("claim original");
+                    store
+                        .finalize_account_add_receipt(
+                            "original".into(),
+                            AccountAddReceiptResponse {
+                                descriptor: accounts.get(&alias).expect("A").clone(),
+                            },
+                        )
+                        .await
+                        .expect("commit A");
+                } else {
+                    // The legacy default slot is explicitly repairable without a receipt.
+                    let mut expired = accounts.get(&alias).expect("A").clone();
+                    expired.status = CredentialStatus::Expired;
+                    accounts.replace(expired).expect("legacy slot");
+                }
+            }
+            let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+            let published_before = snapshot
+                .lock()
+                .expect("prior execution publication")
+                .clone();
+            let meter = UsageReportService::with_clock(
+                snapshot.clone(),
+                None,
+                Arc::new(ReqwestUsageMeterHttp::new()),
+                Box::new(|| 1_777_075_200_000),
+            )
+            .with_account_store(store.clone());
+            let mut replacement = openai_import_test_bundle(
+                b"synthetic-B",
+                b"synthetic-refresh-B",
+                if add { 1 } else { 2 },
+            );
+            replacement.identity.subject_hash =
+                blake3::hash(b"synthetic-account-B").to_hex().to_string();
+            replacement.identity.display_identity = "account B".into();
+            let mut providers = test_provider_registry();
+            let refresh_fences = RefreshFenceRegistry::default();
+            let mut discoveries = AutomaticCatalogDiscoveryQueue::new(false);
+            let (sink, mut frames) = channel_sink();
+            // No management subscriber or active plan recipient is installed.
+            // Meter behavior must still fence the durable pending intake.
+            let route = LoginRoute {
+                request_id: RequestId::new("replacement"),
+                sink,
+            };
+            if add {
+                handle_oauth_add(
+                    &refresh_fences,
+                    &store,
+                    &mut accounts,
+                    vault.clone(),
+                    &snapshot,
+                    None,
+                    &mut providers,
+                    &mut discoveries,
+                    &empty_source_registry(),
+                    &empty_source_snapshot(),
+                    "synthetic",
+                    &HashSet::new(),
+                    OAuthAddJob {
+                        command_id: "replacement".into(),
+                        provider: OPENAI_OAUTH_PROVIDER_NAME.into(),
+                        display_alias: alias.as_str().into(),
+                        claim: Some(OAuthReadyClaim::for_account_test(
+                            OPENAI_OAUTH_PROVIDER_NAME,
+                            alias.as_str(),
+                            replacement,
+                        )),
+                        route,
+                    },
+                )
+                .await;
+            } else {
+                handle_oauth_import(
+                    &store,
+                    &mut accounts,
+                    vault.clone(),
+                    &snapshot,
+                    None,
+                    &mut providers,
+                    &mut discoveries,
+                    &HashSet::new(),
+                    &refresh_fences,
+                    &HashSet::new(),
+                    OAuthImportJob {
+                        command_id: "replacement".into(),
+                        source: "codex".into(),
+                        route,
+                    },
+                    Some(OAuthImportMaterial {
+                        bundle: replacement,
+                        source_fingerprint: [7; 32],
+                        kimi_device_id: None,
+                        claude_native_owner: false,
+                    }),
+                    response,
+                    matches!(response, OAuthCommitResponse::ImportDevice)
+                        .then(|| "synthetic-confirmed-candidate".into()),
+                    Some([7; 32]),
+                    ClaudeNativeReadEvent::Ordinary,
+                    Arc::new(StrictNoNativeCredentialStore),
+                )
+                .await;
+            }
+            let frame = frames.try_recv().expect("handler response");
+            if fail_receipt {
+                assert_eq!(expect_error(frame).0, ERROR_CODE_PROVIDER_ERROR);
+                vault
+                    .writer
+                    .lock()
+                    .expect("writer")
+                    .take()
+                    .expect("receipt failed under owned contention")
+                    .execute_batch("ROLLBACK")
+                    .expect("release writer");
+                assert!(store.profile_fault().is_none());
+            } else {
+                assert!(!matches!(
+                    frame,
+                    WireFrame::Response {
+                        body: ResponseBody::Error { .. },
+                        ..
+                    }
+                ));
+            }
+            if fail_receipt {
+                assert_eq!(
+                    *snapshot.lock().expect("failed replacement publication"),
+                    published_before,
+                    "failed OAuth replacement preserves its predecessor until resolution"
+                );
+            }
+            let resolved = resolve_account(
+                &store,
+                &mut accounts,
+                vault.as_ref(),
+                &snapshot,
+                None,
+                &mut providers,
+                &mut discoveries,
+                OPENAI_OAUTH_PROVIDER_NAME,
+                None,
                 None,
             )
-            .await;
-        return;
-    }
-    async fn serve_once(listener: TcpListener) -> usize {
-        let Ok(Ok((mut stream, _))) =
-            tokio::time::timeout(Duration::from_secs(4), listener.accept()).await
-        else {
-            return 0;
-        };
-        let mut request = [0_u8; 2048];
-        let _ = stream.read(&mut request).await;
-        let _ = stream
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
-            .await;
-        1
-    }
-    let first = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("first catalog");
-    let second = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("selected catalog");
-    let first_origin = format!("http://{}", first.local_addr().expect("first address"));
-    let selected_url = format!(
-        "http://{}/v1/models",
-        second.local_addr().expect("second address")
-    );
-    let first_task = tokio::spawn(serve_once(first));
-    let second_task = tokio::spawn(serve_once(second));
-    let output = tokio::process::Command::new(std::env::current_exe().expect("test executable"))
-        .arg("production_catalog_uses_the_destination_chosen_before_discovery")
-        .arg("--nocapture")
-        .env(CHILD, "1")
-        .env("HAIDER_TEST_FAKE_OAUTH_ORIGIN", first_origin)
-        .env("HAIDER_CATALOG_SELECTED_URL", selected_url)
-        .output()
-        .await
-        .expect("catalog child");
-    assert!(
-        output.status.success(),
-        "{} {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        first_task.await.expect("first task"),
-        0,
-        "re-deciding the destination sent a bearer to the wrong origin"
-    );
-    assert_eq!(
-        second_task.await.expect("second task"),
-        1,
-        "selected destination received the catalog request"
-    );
-}
-
-#[tokio::test]
-async fn turn_factory_refuses_non_live_issued_bundle() {
-    let (broker, descriptor) =
-        crate::oauth::non_live_issued_broker_for_sendpoint(OPENAI_OAUTH_PROVIDER_NAME).await;
-    let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(vec![descriptor.clone()]));
-    let factory = AccountsProviderFactory::with_broker(
-        snapshot,
-        VaultProvision::Unsupported,
-        Arc::new(ProductionAccountBuilder::default()),
-        broker,
-    );
-    let error = factory
-        .resolve_secret(&descriptor)
-        .await
-        .expect_err("turn credential refused");
-    assert_eq!(error.code, ErrorCode::Unauthorized);
-}
-
-#[test]
-fn custom_catalog_refuses_an_oauth_bundle_before_vault_or_discovery() {
-    let vault = VaultTouchCounter::new();
-    let alias = CredentialAlias::new("custom-catalog-crosswire");
-    let bundle = haider_accounts::OAuthTokenBundleV1::new(
-        "customprov".into(),
-        "http://127.0.0.1:45678".into(),
-        "synthetic-audience".into(),
-        None,
-        "Bearer".into(),
-        Zeroizing::new(b"fake-custom-catalog-access".to_vec()),
-        None,
-        u64::MAX - 1,
-        None,
-        Vec::new(),
-        haider_accounts::OAuthIdentityV1 {
-            subject_hash: "synthetic-subject".into(),
-            display_identity: "Synthetic".into(),
-        },
-        1,
-    )
-    .expect("synthetic bundle");
-    vault
-        .put(&alias, &bundle.encode().expect("encode"))
-        .expect("seed bundle");
-    let mut descriptor = CredentialDescriptor {
-        incarnation: 0,
-        credential_digest: None,
-
-        alias: alias.clone(),
-        provider: "customprov".into(),
-        base_url: Some("http://127.0.0.1:9".into()),
-        auth_method: AuthMethod::OAuth,
-        identity: "Synthetic".into(),
-        status: CredentialStatus::Ok,
-        active: true,
-        label: None,
-        account_identity: None,
-        created_at_ms: None,
-    };
-    assert!(matches!(
-        custom_catalog_api_key(&vault, &descriptor)
-            .expect_err("OAuth bundle cannot supply a custom catalog API key"),
-        CustomCatalogKeyError::WrongAuthMethod
-    ));
-    assert_eq!(vault.resolves(), 0, "no secret reached the discoverer");
-
-    descriptor.auth_method = AuthMethod::ApiKey;
-    vault.put(&alias, b"synthetic-api-key").expect("seed key");
-    assert_eq!(
-        custom_catalog_api_key(&vault, &descriptor)
-            .expect("API key still resolves")
-            .expose_secret(),
-        b"synthetic-api-key"
-    );
-}
-
-#[tokio::test]
-async fn auth_retry_refuses_non_live_issued_bundle() {
-    let (broker, descriptor) =
-        crate::oauth::non_live_issued_broker_for_sendpoint(OPENAI_OAUTH_PROVIDER_NAME).await;
-    let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(vec![descriptor.clone()]));
-    let factory = AccountsProviderFactory::with_broker(
-        snapshot,
-        VaultProvision::Unsupported,
-        Arc::new(ProductionAccountBuilder::default()),
-        broker,
-    );
-    let metadata = haider_protocol::session::SessionMetadataV1 {
-        resolved_model: None,
-        model_catalog_key: None,
-
-        selection_epoch: None,
-        route_reset_epoch: None,
-        budget_clamp_notice_epoch: None,
-        resolved_route_alias: None,
-        resolved_route_seen: false,
-        launch_origin: None,
-        workspace_allocation: None,
-        provider_base_url: None,
-        provider_rebind_id: None,
-        cwd: "/tmp/non-live-issuer".into(),
-        provider: OPENAI_OAUTH_PROVIDER_NAME.into(),
-        account_alias: Some(descriptor.alias.as_str().into()),
-        model: "gpt-5.6-sol".into(),
-        max_tokens: 64,
-        max_tokens_source: None,
-        permission_overrides: None,
-        interaction_mode: Default::default(),
-        system_prompt_version: None,
-        title: None,
-        effort: None,
-        fast: false,
-        cache_policy: Default::default(),
-        context_economy: Default::default(),
-        created_at_ms: 1,
-        agent_type: None,
-    };
-    let resolver = AccountsAttemptResolver::new(
-        factory,
-        metadata,
-        ProviderTuning::default(),
-        Some([0; 32]),
-        false,
-    );
-    let decision = resolver
-        .resolve(
-            &descriptor.alias,
-            &ProviderError::new(ProviderErrorKind::Authentication, "synthetic 401"),
-        )
-        .await
-        .expect("typed refusal yields stop");
-    assert!(matches!(
-        decision,
-        haider_core::ProviderAttemptDecision::Stop
-    ));
-}
-
-#[test]
-fn startup_refresh_and_login_legacy_probes_share_the_hardened_source() {
-    let source = include_str!("accounts.rs");
-    let implementation = source
-        .split("impl LegacyAnthropicProfileSource for ProductionLegacyAnthropicProfile")
-        .nth(1)
-        .expect("production profile source");
-    assert!(
-        implementation
-            .split("/// When a legacy identity upgrade runs.")
-            .next()
-            .expect("impl body")
-            .contains(
-                "crate::oauth::legacy_anthropic_profile_identity(access_token, issuer).await"
+            .await
+            .expect("production resolver");
+            assert_eq!(resolved.descriptor.identity, "account B");
+            let saved = vault.memory.resolve(&alias).expect("saved B bundle");
+            let saved = haider_accounts::OAuthTokenBundleV1::decode(saved.expose_secret())
+                .expect("synthetic bundle");
+            assert_eq!(
+                saved.identity.subject_hash,
+                blake3::hash(b"synthetic-account-B").to_hex().to_string()
+            );
+            assert_eq!(
+                snapshot.lock().expect("execution snapshot")[0],
+                resolved.descriptor
+            );
+            assert_eq!(resolved.quota_account.is_none(), fail_receipt);
+            let reloaded =
+                AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                    .expect("reload JSON store");
+            assert_eq!(reloaded.get(&alias), Some(&resolved.descriptor));
+            assert_eq!(
+                meter
+                    .current_identity(OPENAI_OAUTH_PROVIDER_NAME, &alias)
+                    .await
+                    .is_none(),
+                fail_receipt,
+                "failed intake has no usable quota identity; successful control remains metered"
+            );
+            check_saved_account_wait_decisions(
+                store.clone(),
+                accounts,
+                vault,
+                snapshot,
+                &alias,
+                resolved.quota_account,
             )
-    );
-    for (path, needle) in [
-        (
-            "startup",
-            "&ProductionLegacyAnthropicProfile,\n        IdentityUpgradeScope::Startup",
-        ),
-        (
-            "account refresh",
-            "&ProductionLegacyAnthropicProfile,\n                    &snapshot",
-        ),
-        (
-            "login legacy match",
-            "&ProductionLegacyAnthropicProfile,\n            &requested_alias",
-        ),
-    ] {
-        assert!(
-            source.contains(needle),
-            "{path} bypassed the hardened legacy profile source"
-        );
+            .await;
+            store.close().await.expect("close");
+        }
     }
+}
+
+#[tokio::test]
+async fn intake_meter_production_oauth_add_failed_receipt() {
+    oauth_intake_meter_receipt_boundary(OAuthCommitResponse::Add, true).await;
+}
+
+#[tokio::test]
+async fn intake_meter_production_legacy_import_failed_receipt() {
+    oauth_intake_meter_receipt_boundary(OAuthCommitResponse::ImportLegacy, false).await;
+}
+
+#[tokio::test]
+async fn intake_meter_production_confirmed_import_failed_receipt() {
+    oauth_intake_meter_receipt_boundary(OAuthCommitResponse::ImportDevice, false).await;
+}
+
+#[test]
+fn separate_usage_windows_on_one_alias_merge_durably_without_overwriting_models() {
+    let opus = merged_limited_status(None, 10_000, Some("weekly_opus".into()), false, 1_000);
+    let both = merged_limited_status(
+        Some(&opus),
+        9_000,
+        Some("weekly_sonnet".into()),
+        false,
+        1_000,
+    );
+    let restored: CredentialStatus =
+        serde_json::from_value(serde_json::to_value(&both).expect("status wire"))
+            .expect("restore status");
+    assert_eq!(
+        haider_accounts::limited_status_for_model(&restored, Some("claude-opus-4"), 1_000),
+        Some((10_000, Some("weekly_opus"), false))
+    );
+    assert_eq!(
+        haider_accounts::limited_status_for_model(&restored, Some("claude-sonnet-4"), 1_000),
+        Some((9_000, Some("weekly_sonnet"), false))
+    );
+    assert!(
+        haider_accounts::limited_status_for_model(&restored, Some("claude-haiku-4"), 1_000)
+            .is_none()
+    );
+    let refreshed = merged_limited_status(
+        Some(&restored),
+        11_000,
+        Some("weekly_opus".into()),
+        false,
+        1_000,
+    );
+    let CredentialStatus::Limited {
+        additional_windows, ..
+    } = refreshed
+    else {
+        panic!("limited status");
+    };
+    assert_eq!(additional_windows.len(), 1, "one saved Sonnet window");
+    assert_eq!(
+        additional_windows[0].window.as_deref(),
+        Some("weekly_sonnet")
+    );
 }
 
 pub(super) fn test_store_dir() -> tempfile::TempDir {
@@ -387,6 +554,135 @@ pub(super) fn empty_source_registry() -> Arc<StdMutex<CredentialSourceRegistry>>
 
 pub(super) fn empty_source_snapshot() -> AccountSourcesSnapshot {
     Arc::new(StdMutex::new(Vec::new()))
+}
+
+#[test]
+fn daemon_descriptor_store_reserves_incarnations_on_disk() {
+    let directory = test_store_dir();
+    let json = JsonFileStore::new(directory.path());
+    let counter = json.path().with_extension("incarnation-counter");
+    let mut accounts =
+        AccountStore::new(DescriptorStore::Json(json)).expect("open durable account store");
+    let mut descriptor = CredentialDescriptor {
+        incarnation: 0,
+        credential_digest: Some("synthetic-A".into()),
+        alias: CredentialAlias::new("first"),
+        provider: "synthetic".into(),
+        base_url: None,
+        auth_method: AuthMethod::ApiKey,
+        identity: "first".into(),
+        status: CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    accounts.add(descriptor.clone()).expect("add first account");
+    let first = accounts
+        .get(&CredentialAlias::new("first"))
+        .expect("first account")
+        .incarnation;
+    assert_eq!(
+        std::fs::read_to_string(&counter)
+            .expect("read incarnation counter")
+            .trim(),
+        first.to_string()
+    );
+    accounts
+        .remove(&CredentialAlias::new("first"))
+        .expect("remove first account");
+    drop(accounts);
+    let mut restarted =
+        AccountStore::new(DescriptorStore::Json(JsonFileStore::new(directory.path())))
+            .expect("reopen durable account store");
+    descriptor.alias = CredentialAlias::new("second");
+    descriptor.credential_digest = Some("synthetic-B".into());
+    restarted.add(descriptor).expect("add second account");
+    assert!(
+        restarted
+            .get(&CredentialAlias::new("second"))
+            .expect("second account")
+            .incarnation
+            > first
+    );
+    assert!(counter.exists());
+}
+
+#[test]
+fn poisoned_source_registry_cannot_disable_authenticated_catalog_fence() {
+    let registry = empty_source_registry();
+    let poisoned = Arc::clone(&registry);
+    assert!(
+        std::thread::spawn(move || {
+            let _guard = poisoned.lock().expect("fixture lock");
+            panic!("intentional registry poison");
+        })
+        .join()
+        .is_err()
+    );
+    let descriptor = CredentialDescriptor {
+        incarnation: 1,
+        credential_digest: Some("synthetic-digest".into()),
+        alias: CredentialAlias::new("linked"),
+        provider: "kimi-oauth".into(),
+        base_url: None,
+        auth_method: AuthMethod::OAuth,
+        identity: "fixture".into(),
+        status: CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    let error = linked_source_for_catalog(&registry, Some(&descriptor))
+        .expect_err("an unavailable source registry cannot make discovery unlinked");
+    assert_eq!(error.code, ErrorCode::CredentialMissing);
+    assert!(
+        linked_source_for_catalog(&registry, None)
+            .expect("public catalog has no linked source")
+            .is_none()
+    );
+}
+
+#[test]
+fn endpoint_boundary_mints_active_and_inactive_aliases_only_for_its_provider() {
+    let mut accounts = memory_accounts();
+    for (alias, provider, active) in [
+        ("active", "custom", true),
+        ("inactive", "custom", false),
+        ("other", "unrelated", true),
+    ] {
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: Some(format!("synthetic-{alias}")),
+                alias: CredentialAlias::new(alias),
+                provider: provider.into(),
+                base_url: None,
+                auth_method: AuthMethod::ApiKey,
+                identity: alias.into(),
+                status: CredentialStatus::Ok,
+                active,
+                label: None,
+                account_identity: None,
+                created_at_ms: None,
+            })
+            .expect("add fixture");
+    }
+    let before = accounts
+        .list()
+        .iter()
+        .map(|row| (row.alias.clone(), row.incarnation))
+        .collect::<std::collections::HashMap<_, _>>();
+    mint_provider_incarnations(&mut accounts, "custom").expect("mint profile boundary");
+    for row in accounts.list() {
+        let prior = before[&row.alias];
+        if row.provider == "custom" {
+            assert!(row.incarnation > prior, "{}", row.alias);
+        } else {
+            assert_eq!(row.incarnation, prior);
+        }
+    }
 }
 
 #[test]
@@ -550,6 +846,107 @@ pub(super) fn memory_accounts() -> AccountStore<Box<dyn StoreLike>> {
     }
     let store: Box<dyn StoreLike> = Box::new(Ephemeral(StdMutex::new(Vec::new())));
     AccountStore::new(store).unwrap_or_else(|error| panic!("accounts: {error:?}"))
+}
+
+#[test]
+fn provider_availability_tracks_active_credential_health() {
+    let mut accounts = memory_accounts();
+    let alias = CredentialAlias::new("subscription-health");
+    accounts
+        .add(CredentialDescriptor {
+            incarnation: 0,
+            credential_digest: None,
+            alias: alias.clone(),
+            provider: ANTHROPIC_OAUTH_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: AuthMethod::OAuth,
+            identity: "fixture".into(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        })
+        .expect("add fixture credential");
+    assert!(provider_credential_ready_for_summary(&accounts)(
+        ANTHROPIC_OAUTH_PROVIDER_NAME
+    ));
+    accounts
+        .set_status(
+            &alias,
+            CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
+        )
+        .expect("rate-limit credential");
+    assert!(
+        provider_credential_ready_for_summary(&accounts)(ANTHROPIC_OAUTH_PROVIDER_NAME),
+        "a temporary quota window keeps the subscription selectable"
+    );
+    accounts
+        .set_status(&alias, CredentialStatus::Expired)
+        .expect("expire credential");
+    assert!(!provider_credential_ready_for_summary(&accounts)(
+        ANTHROPIC_OAUTH_PROVIDER_NAME
+    ));
+    accounts
+        .add(CredentialDescriptor {
+            incarnation: 0,
+            credential_digest: None,
+            alias: CredentialAlias::new("offline-descriptor"),
+            provider: BEDROCK_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: AuthMethod::ApiKey,
+            identity: "offline fixture".into(),
+            status: CredentialStatus::Expired,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        })
+        .expect("add offline fixture");
+    assert!(
+        !provider_credential_ready_for_summary(&accounts)(BEDROCK_PROVIDER_NAME),
+        "expired credentials are definite negative evidence for every configured provider"
+    );
+    for (alias, provider) in [
+        (alias, ANTHROPIC_OAUTH_PROVIDER_NAME),
+        (
+            CredentialAlias::new("offline-descriptor"),
+            BEDROCK_PROVIDER_NAME,
+        ),
+    ] {
+        for (status, selectable) in [
+            (CredentialStatus::Ok, true),
+            (
+                CredentialStatus::Limited {
+                    until_ms: u64::MAX,
+                    window: None,
+                    reset_unknown: false,
+                    additional_windows: vec![],
+                },
+                true,
+            ),
+            (CredentialStatus::Expired, false),
+            (CredentialStatus::Revoked, false),
+            (
+                CredentialStatus::NeedsAttention {
+                    reason: haider_protocol::credential::CredentialAttentionReason::SourceGone,
+                },
+                false,
+            ),
+        ] {
+            accounts.set_status(&alias, status).expect("set health");
+            assert_eq!(
+                provider_credential_ready_for_summary(&accounts)(provider),
+                selectable,
+                "credential health policy for {provider}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1038,6 +1435,232 @@ async fn account_switch_a_b_a_never_projects_the_previous_accounts_catalog() {
     assert_eq!(models.len(), 7);
 }
 
+/// Astra B1: a Kimi Code home source names the credential SOURCE
+/// (`kimi:<source suffix>`), not the account. A different account signing in
+/// at the same source (the credential digest changes)
+/// must start a new catalog: the previous account's live rows are cleared, a
+/// late completion started under A's key is fenced, A's durable row is never
+/// read under B's key after a restart, and this holds whether or not the
+/// sweep manages to delete A's row. An unchanged source re-read keeps its
+/// catalog.
+/// MUTATION CHECK: omit the incarnation from the key; A and B collide.
+#[tokio::test]
+async fn same_source_account_replacement_never_serves_the_previous_accounts_rows() {
+    let kimi = haider_provider::KIMI_OAUTH_PROVIDER_NAME;
+    let row = |slug: &str| DiscoveredModel {
+        slug: slug.into(),
+        display_name: slug.into(),
+        context_window: None,
+        max_output_tokens: None,
+        description: None,
+        default_effort: None,
+        supported_efforts: Vec::new(),
+        visible: true,
+        priority: None,
+        use_responses_lite: None,
+        extensions: None,
+    };
+    let source_account = |captured_at: u64, credential: &str| CredentialDescriptor {
+        incarnation: 0,
+        credential_digest: Some(format!("synthetic-credential-{credential}")),
+        alias: CredentialAlias::new("kimi-code-home"),
+        provider: kimi.into(),
+        base_url: None,
+        auth_method: AuthMethod::OAuth,
+        identity: "kimi:0123456789abcdef".into(),
+        status: CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: Some(AccountIdentity {
+            subject_hash: None,
+            email: None,
+            display_name: Some("Kimi Code subscription".into()),
+            account_id: Some("kimi:0123456789abcdef".into()),
+            plan: None,
+            issuer: Some("https://auth.kimi.com".into()),
+            captured_at,
+            verified: false,
+        }),
+        created_at_ms: None,
+    };
+    let registry = || {
+        ProviderRegistry::new(
+            Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
+            initial_provider_profiles(
+                &std::collections::BTreeSet::from([kimi.to_owned()]),
+                "unused",
+            ),
+            Arc::new(CachedProviderModelSource::default()),
+        )
+        .expect("provider registry")
+    };
+    let has_row = |providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>| {
+        providers
+            .summary(kimi, &|_| true)
+            .expect("kimi summary")
+            .models
+            .contains(&"a-only".to_owned())
+    };
+
+    for prune_succeeds in [true, false] {
+        let dir = test_store_dir();
+        let store = open_store(dir.path()).await;
+        let mut providers = registry();
+        let mut accounts = memory_accounts();
+        accounts.add(source_account(1_000, "A")).expect("account A");
+        let key_a = ProviderModelCacheKey::for_account(
+            kimi,
+            accounts
+                .get(&CredentialAlias::new("kimi-code-home"))
+                .expect("A"),
+        );
+        let producer_a = catalog_producer("test-profile", kimi, &accounts, &providers)
+            .expect("A catalog producer");
+        store
+            .put_provider_models(key_a.clone().into(), "[]".into(), Some("a-etag".into()), 1)
+            .await
+            .expect("A's durable catalog");
+        providers.replace_discovered_models(kimi.to_owned(), vec![row("a-only")], 1);
+        let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
+
+        // An unchanged source re-read is the same account: nothing moves.
+        let before = accounts.list().to_vec();
+        accounts
+            .replace(source_account(1_000, "A"))
+            .expect("unchanged re-read");
+        finish_catalog_account_mutation(&store, &before, &accounts, &mut providers, &mut pending)
+            .await;
+        assert!(has_row(&providers), "an unchanged source keeps its catalog");
+        assert!(refresh_completion_is_current(
+            &producer_a,
+            "test-profile",
+            &accounts,
+            &providers
+        ));
+
+        // Account B signs in at the same source: the file is rewritten.
+        if !prune_succeeds {
+            store
+                .clone()
+                .close()
+                .await
+                .expect("close store: the sweep will fail");
+        }
+        let before = accounts.list().to_vec();
+        accounts
+            .replace(source_account(1_000, "B"))
+            .expect("account B at the same source");
+        finish_catalog_account_mutation(&store, &before, &accounts, &mut providers, &mut pending)
+            .await;
+        let key_b = ProviderModelCacheKey::for_account(
+            kimi,
+            accounts
+                .get(&CredentialAlias::new("kimi-code-home"))
+                .expect("B"),
+        );
+        let producer_b = catalog_producer("test-profile", kimi, &accounts, &providers)
+            .expect("B catalog producer");
+        assert_ne!(
+            key_a, key_b,
+            "a same-source account replacement is a new catalog"
+        );
+        assert!(
+            !has_row(&providers),
+            "A's live rows are gone at the replacement"
+        );
+        assert!(
+            !refresh_completion_is_current(&producer_a, "test-profile", &accounts, &providers),
+            "a flight started under A's key is fenced after the replacement"
+        );
+        assert!(refresh_completion_is_current(
+            &producer_b,
+            "test-profile",
+            &accounts,
+            &providers
+        ));
+
+        // Restart hydration reads B's key only.
+        let reopened = if prune_succeeds {
+            store.clone()
+        } else {
+            open_store(dir.path()).await
+        };
+        assert!(
+            reopened
+                .provider_models(key_b.clone().into())
+                .await
+                .expect("B hydration read")
+                .is_none(),
+            "restart never hydrates A's rows as B's (prune_succeeds={prune_succeeds})"
+        );
+        assert_eq!(
+            reopened
+                .provider_models(key_a.clone().into())
+                .await
+                .expect("A row read")
+                .is_some(),
+            !prune_succeeds,
+            "a successful sweep deletes A's row; a failed one leaves it unreadable"
+        );
+        reopened.close().await.expect("close");
+
+        // A removed alias can later be reused with byte-identical source
+        // content. Its retired producer must still be rejected, including
+        // when the earlier prune failed.
+        accounts
+            .remove(&CredentialAlias::new("kimi-code-home"))
+            .expect("remove B");
+        accounts
+            .add(source_account(1_000, "B"))
+            .expect("re-add same alias and bytes");
+        assert!(!refresh_completion_is_current(
+            &producer_b,
+            "test-profile",
+            &accounts,
+            &providers
+        ));
+    }
+}
+
+/// A login whose provider returns no account coordinate (Kimi, Grok without
+/// an ID token, Anthropic) gets a synthetic identity from its grant: stable
+/// across refresh of that grant, distinct for every new login, and Anthropic
+/// keeps its released spelling.
+#[test]
+fn grant_identity_is_a_per_login_account_boundary() {
+    let grant = |access: &[u8]| haider_accounts::OAuthIdentityV1 {
+        subject_hash: blake3::hash(access).to_hex().to_string(),
+        display_identity: "Kimi Code subscription".into(),
+    };
+    let kimi = haider_provider::KIMI_OAUTH_PROVIDER_NAME;
+    let first =
+        crate::oauth::grant_account_identity(kimi, "https://auth.kimi.com", &grant(b"a"), 1);
+    let again =
+        crate::oauth::grant_account_identity(kimi, "https://auth.kimi.com", &grant(b"a"), 1);
+    let other =
+        crate::oauth::grant_account_identity(kimi, "https://auth.kimi.com", &grant(b"b"), 2);
+    assert_eq!(first, again);
+    assert_ne!(first.account_id, other.account_id);
+    assert!(
+        first
+            .account_id
+            .as_deref()
+            .is_some_and(|id| id.starts_with("kimi-oauth:grant-"))
+    );
+    let anthropic = crate::oauth::grant_account_identity(
+        ANTHROPIC_OAUTH_PROVIDER_NAME,
+        "https://claude.ai",
+        &grant(b"a"),
+        1,
+    );
+    assert!(
+        anthropic
+            .account_id
+            .as_deref()
+            .is_some_and(|id| id.starts_with("anthropic:") && !id.contains("grant"))
+    );
+}
+
 #[tokio::test]
 async fn new_active_alias_clears_fetched_rows_but_inactive_replacement_does_not() {
     let dir = test_store_dir();
@@ -1364,834 +1987,6 @@ fn oauth_bundle() -> haider_accounts::OAuthTokenBundleV1 {
     .expect("OAuth bundle")
 }
 
-fn stable_test_identity(email: &str, account_id: Option<&str>) -> AccountIdentity {
-    AccountIdentity {
-        subject_hash: None,
-        email: Some(email.to_owned()),
-        display_name: Some("Account Owner".to_owned()),
-        account_id: account_id.map(str::to_owned),
-        plan: Some("pro".to_owned()),
-        issuer: Some("https://issuer.example.test".to_owned()),
-        captured_at: 1,
-        verified: true,
-    }
-}
-
-#[tokio::test]
-async fn oauth_relogin_reuses_stable_identity_alias_and_makes_it_active() {
-    let mut accounts = memory_accounts();
-    let old_alias = CredentialAlias::new("old-default");
-    let canonical_alias = CredentialAlias::new("codex-existing");
-    for (alias, active, identity) in [
-        (
-            old_alias.clone(),
-            true,
-            stable_test_identity("other@example.test", Some("other-account")),
-        ),
-        (
-            canonical_alias.clone(),
-            false,
-            stable_test_identity("support@splutter.ai", Some("acct-973")),
-        ),
-    ] {
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: None,
-
-                alias,
-                provider: "fake-oauth".to_owned(),
-                base_url: None,
-                auth_method: AuthMethod::OAuth,
-                identity: identity.summary(),
-                status: CredentialStatus::Ok,
-                active,
-                label: None,
-                account_identity: Some(identity),
-                created_at_ms: None,
-            })
-            .expect("seed OAuth account");
-    }
-    let bundle = oauth_bundle().with_account_identity(stable_test_identity(
-        "SUPPORT@splutter.ai",
-        Some("acct-973"),
-    ));
-    let requested_alias = CredentialAlias::new("fake-oauth-3");
-    let selected = oauth_alias_for_identity(&accounts, "fake-oauth", &requested_alias, &bundle);
-    assert_eq!(selected, canonical_alias);
-
-    let vault: Arc<dyn Vault> = Arc::new(MemoryVault::new());
-    persist_oauth_bundle(
-        &mut accounts,
-        vault,
-        "fake-oauth",
-        &selected,
-        &bundle,
-        None,
-        OAuthBundleIntake::Interactive,
-    )
-    .await
-    .expect("interactive OAuth commit");
-
-    assert_eq!(accounts.list().len(), 2, "re-login must not add a row");
-    assert_eq!(
-        accounts
-            .active_for_provider("fake-oauth")
-            .map(|descriptor| &descriptor.alias),
-        Some(&canonical_alias)
-    );
-}
-
-#[test]
-fn oauth_provider_without_stable_identity_keeps_requested_alias() {
-    let accounts = memory_accounts();
-    let requested_alias = CredentialAlias::new("kimi-oauth-2");
-    assert_eq!(
-        oauth_alias_for_identity(&accounts, "fake-oauth", &requested_alias, &oauth_bundle()),
-        requested_alias
-    );
-
-    let current = stable_test_identity("owner@example.test", Some("account-a"));
-    let different_account = stable_test_identity("OWNER@example.test", Some("account-b"));
-    assert!(
-        !current.same_stable_principal(&different_account),
-        "different provider account IDs are authoritative over a reused email"
-    );
-    let legacy = stable_test_identity("OWNER@example.test", None);
-    assert!(
-        current.same_stable_principal(&legacy),
-        "email bridges a legacy row that predates stable account-ID capture"
-    );
-}
-
-#[test]
-fn email_only_bridge_does_not_merge_distinct_workspace_accounts() {
-    let mut accounts = memory_accounts();
-    for (alias, id, active) in [
-        ("legacy-email", None, true),
-        ("known-workspace", Some("user=a;workspace=one"), false),
-    ] {
-        let identity = stable_test_identity("owner@example.test", id);
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: None,
-
-                alias: CredentialAlias::new(alias),
-                provider: "fake-oauth".to_owned(),
-                base_url: None,
-                auth_method: AuthMethod::OAuth,
-                identity: identity.summary(),
-                status: CredentialStatus::Ok,
-                active,
-                label: None,
-                account_identity: Some(identity),
-                created_at_ms: None,
-            })
-            .expect("seed account");
-    }
-    let incoming = oauth_bundle().with_account_identity(stable_test_identity(
-        "owner@example.test",
-        Some("user=a;workspace=two"),
-    ));
-    let requested = CredentialAlias::new("new-workspace");
-    assert_eq!(
-        oauth_alias_for_identity(&accounts, "fake-oauth", &requested, &incoming),
-        requested
-    );
-}
-
-#[test]
-fn openai_same_workspace_relogin_matches_user_only() {
-    let mut accounts = memory_accounts();
-    let existing = CredentialAlias::new("openai-user-a");
-    let a = haider_provider::openai_user_account_coordinate("user-a", Some("team"));
-    let b = haider_provider::openai_user_account_coordinate("user-b", Some("team"));
-    accounts
-        .add(CredentialDescriptor {
-            incarnation: 0,
-            credential_digest: None,
-
-            alias: existing.clone(),
-            provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
-            base_url: None,
-            auth_method: AuthMethod::OAuth,
-            identity: "user-a@example.test".into(),
-            status: CredentialStatus::Ok,
-            active: true,
-            label: None,
-            account_identity: Some(stable_test_identity("user-a@example.test", Some(&a))),
-            created_at_ms: None,
-        })
-        .expect("seed first workspace member");
-    let requested = CredentialAlias::new("openai-new-login");
-    let same =
-        oauth_bundle().with_account_identity(stable_test_identity("user-a@example.test", Some(&a)));
-    assert_eq!(
-        oauth_alias_for_identity(&accounts, OPENAI_OAUTH_PROVIDER_NAME, &requested, &same),
-        existing
-    );
-    let other =
-        oauth_bundle().with_account_identity(stable_test_identity("user-b@example.test", Some(&b)));
-    assert_eq!(
-        oauth_alias_for_identity(&accounts, OPENAI_OAUTH_PROVIDER_NAME, &requested, &other),
-        requested
-    );
-}
-
-#[tokio::test]
-async fn openai_team_members_keep_separate_vault_rows_and_relogin_selects_existing_user() {
-    let dir = test_store_dir();
-    let store = open_store(dir.path()).await;
-    let vault = Arc::new(MemoryVault::new());
-    let (mut actor, snapshot, _management) = start_oauth_import_test_actor(
-        &store,
-        Arc::clone(&vault),
-        HashSet::new(),
-        RefreshFenceRegistry::default(),
-    );
-    let commands = actor.commands();
-    let (sink, mut frames) = channel_sink();
-    for (user, requested, expected) in [
-        ("user-a", "openai-member-a", "openai-member-a"),
-        ("user-b", "openai-member-b", "openai-member-b"),
-        ("user-b", "openai-member-b-again", "openai-member-b"),
-    ] {
-        let coordinate = haider_provider::openai_user_account_coordinate(user, Some("shared-team"));
-        let email = format!("{user}@example.test");
-        let bundle = openai_import_test_bundle(b"synthetic-access", b"synthetic-refresh", 1)
-            .with_account_identity(stable_test_identity(&email, Some(&coordinate)));
-        commands
-            .send(AccountCommand::AddOAuth(Box::new(OAuthAddJob {
-                command_id: format!("login-{requested}"),
-                provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
-                display_alias: requested.to_owned(),
-                claim: Some(OAuthReadyClaim::for_account_test(
-                    OPENAI_OAUTH_PROVIDER_NAME,
-                    requested,
-                    bundle,
-                )),
-                route: LoginRoute {
-                    request_id: RequestId::new(format!("request-{requested}")),
-                    sink: Arc::clone(&sink),
-                },
-            })))
-            .await
-            .expect("send synthetic login");
-        let response = tokio::time::timeout(Duration::from_secs(2), frames.recv())
-            .await
-            .expect("login deadline")
-            .expect("login response");
-        assert!(
-            matches!(response, WireFrame::Response { body: ResponseBody::AccountAdd { descriptor }, .. } if descriptor.alias.as_str() == expected && descriptor.active)
-        );
-    }
-    {
-        let rows = snapshot.lock().expect("account snapshot");
-        assert_eq!(rows.len(), 2, "same-user re-login must update in place");
-        assert_eq!(rows.iter().filter(|row| row.active).count(), 1);
-        assert!(
-            rows.iter()
-                .any(|row| row.alias.as_str() == "openai-member-b" && row.active)
-        );
-    }
-    assert!(
-        vault
-            .resolve(&CredentialAlias::new("openai-member-a"))
-            .is_ok()
-    );
-    assert!(
-        vault
-            .resolve(&CredentialAlias::new("openai-member-b"))
-            .is_ok()
-    );
-    actor.shutdown().await;
-    store.close().await.expect("close store");
-}
-
-#[test]
-fn upgraded_legacy_anthropic_row_is_reused_without_deleting_duplicates() {
-    let mut accounts = memory_accounts();
-    let old = CredentialAlias::new("anthropic-oauth-2");
-    let duplicate = CredentialAlias::new("anthropic-oauth-3");
-    let stable = "account=person-uuid;organization=team-uuid";
-    for (alias, id, active) in [
-        (old.clone(), "anthropic:old-hash", true),
-        (duplicate.clone(), stable, false),
-    ] {
-        let identity = stable_test_identity("owner@example.test", Some(id));
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: None,
-
-                alias,
-                provider: ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
-                base_url: None,
-                auth_method: AuthMethod::OAuth,
-                identity: identity.summary(),
-                status: CredentialStatus::Ok,
-                active,
-                label: None,
-                account_identity: Some(identity),
-                created_at_ms: None,
-            })
-            .expect("seed legacy row");
-    }
-    accounts
-        .set_identity(
-            &old,
-            Some(stable_test_identity("owner@example.test", Some(stable))),
-        )
-        .expect("profile upgrade");
-    let incoming = oauth_bundle()
-        .with_account_identity(stable_test_identity("owner@example.test", Some(stable)));
-    let requested = CredentialAlias::new("anthropic-oauth-4");
-    assert_eq!(
-        oauth_alias_for_identity(
-            &accounts,
-            ANTHROPIC_OAUTH_PROVIDER_NAME,
-            &requested,
-            &incoming
-        ),
-        old
-    );
-    assert_eq!(
-        accounts.list().len(),
-        2,
-        "both existing credentials remain for explicit removal"
-    );
-}
-
-#[tokio::test]
-async fn legacy_anthropic_profiles_upgrade_each_own_vault_bundle() {
-    struct FakeProfile;
-    #[async_trait::async_trait]
-    impl LegacyAnthropicProfileSource for FakeProfile {
-        async fn identity(&self, access_token: &[u8], _issuer: &str) -> Option<AccountIdentity> {
-            access_token.starts_with(b"synthetic-legacy-").then(|| {
-                stable_test_identity(
-                    "owner@example.test",
-                    Some("account=owner;organization=team"),
-                )
-            })
-        }
-    }
-    let mut accounts = memory_accounts();
-    let vault = MemoryVault::new();
-    for (alias, token, active) in [
-        ("anthropic-oauth-2", b"synthetic-legacy-a".as_slice(), true),
-        ("anthropic-oauth-3", b"synthetic-legacy-b".as_slice(), false),
-        ("anthropic-oauth-4", b"synthetic-legacy-c".as_slice(), false),
-        ("anthropic-oauth-5", b"synthetic-legacy-d".as_slice(), false),
-        ("anthropic-oauth-6", b"synthetic-legacy-e".as_slice(), false),
-    ] {
-        let alias = CredentialAlias::new(alias);
-        let identity = stable_test_identity("owner@example.test", Some("anthropic:old-hash"));
-        // `-6` models a row whose refresh is in flight (durably Expired).
-        let status = if alias.as_str() == "anthropic-oauth-6" {
-            CredentialStatus::Expired
-        } else {
-            CredentialStatus::Ok
-        };
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: None,
-
-                alias: alias.clone(),
-                provider: ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
-                base_url: None,
-                auth_method: AuthMethod::OAuth,
-                identity: identity.summary(),
-                status,
-                active,
-                label: None,
-                account_identity: Some(identity),
-                created_at_ms: None,
-            })
-            .expect("seed legacy account");
-        let bundle = haider_accounts::OAuthTokenBundleV1::new(
-            ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
-            "https://claude.ai".to_owned(),
-            "test-audience".to_owned(),
-            None,
-            "Bearer".to_owned(),
-            Zeroizing::new(token.to_vec()),
-            None,
-            u64::MAX,
-            None,
-            vec!["user:inference".to_owned()],
-            haider_accounts::OAuthIdentityV1 {
-                subject_hash: "legacy-subject".to_owned(),
-                display_identity: "Claude".to_owned(),
-            },
-            1,
-        )
-        .expect("synthetic bundle");
-        vault
-            .put(&alias, &bundle.encode().expect("encode bundle"))
-            .expect("seed secret");
-    }
-    let fences = RefreshFenceRegistry::default();
-    let in_flight = CredentialAlias::new("anthropic-oauth-6");
-    assert!(
-        upgrade_legacy_anthropic_identities(
-            &mut accounts,
-            &vault,
-            &fences,
-            &FakeProfile,
-            IdentityUpgradeScope::Live,
-        )
-        .await
-    );
-    // A live upgrade must not bump the generation under an in-flight refresh:
-    // that refresh's rotated token would be rejected as stale and lost.
-    let untouched = haider_accounts::OAuthTokenBundleV1::decode(
-        vault
-            .resolve(&in_flight)
-            .expect("in-flight bundle")
-            .expose_secret(),
-    )
-    .expect("decode in-flight bundle");
-    assert_eq!(untouched.generation, 1);
-    assert_eq!(fences.current(&in_flight), 0);
-    assert_eq!(
-        accounts
-            .get(&in_flight)
-            .and_then(|row| row.account_identity.as_ref())
-            .and_then(|identity| identity.account_id.as_deref()),
-        Some("anthropic:old-hash")
-    );
-    // At actor startup no refresh can be in flight, so the row upgrades.
-    assert!(
-        upgrade_legacy_anthropic_identities(
-            &mut accounts,
-            &vault,
-            &fences,
-            &FakeProfile,
-            IdentityUpgradeScope::Startup,
-        )
-        .await
-    );
-    assert_eq!(
-        accounts.list().len(),
-        5,
-        "migration never deletes credentials"
-    );
-    for row in accounts.list() {
-        assert_eq!(
-            row.account_identity
-                .as_ref()
-                .and_then(|identity| identity.account_id.as_deref()),
-            Some("account=owner;organization=team")
-        );
-        let stored = vault.resolve(&row.alias).expect("upgraded vault bundle");
-        let stored = haider_accounts::OAuthTokenBundleV1::decode(stored.expose_secret())
-            .expect("decode bundle");
-        assert_eq!(stored.generation, 2);
-        assert_eq!(fences.current(&row.alias), 1);
-        assert_eq!(
-            stored
-                .account_identity
-                .as_ref()
-                .and_then(|identity| identity.email.as_deref()),
-            Some("owner@example.test")
-        );
-    }
-    let incoming = oauth_bundle().with_account_identity(stable_test_identity(
-        "owner@example.test",
-        Some("account=owner;organization=team"),
-    ));
-    assert_eq!(
-        oauth_alias_for_identity(
-            &accounts,
-            ANTHROPIC_OAUTH_PROVIDER_NAME,
-            &CredentialAlias::new("anthropic-oauth-7"),
-            &incoming
-        ),
-        CredentialAlias::new("anthropic-oauth-2"),
-        "a fresh login reuses the first upgraded row instead of adding another"
-    );
-}
-
-/// MUTATION CHECK: probe legacy rows sequentially without the per-probe
-/// budget. Expected runtime failure: the hanging profile endpoint never
-/// returns, so the pass (and actor startup) stalls past the deadline.
-#[tokio::test(start_paused = true)]
-async fn legacy_profile_probes_run_concurrently_within_one_budget() {
-    struct HangingProfile;
-    #[async_trait::async_trait]
-    impl LegacyAnthropicProfileSource for HangingProfile {
-        async fn identity(&self, access_token: &[u8], _issuer: &str) -> Option<AccountIdentity> {
-            if access_token == b"synthetic-legacy-hang" {
-                std::future::pending::<()>().await;
-            }
-            Some(stable_test_identity(
-                "owner@example.test",
-                Some("account=owner;organization=team"),
-            ))
-        }
-    }
-    let mut accounts = memory_accounts();
-    let vault = MemoryVault::new();
-    for (alias, token) in [
-        ("anthropic-hang", b"synthetic-legacy-hang".as_slice()),
-        ("anthropic-ok", b"synthetic-legacy-ok".as_slice()),
-    ] {
-        let alias = CredentialAlias::new(alias);
-        let identity = stable_test_identity("owner@example.test", Some("anthropic:old-hash"));
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: None,
-
-                alias: alias.clone(),
-                provider: ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
-                base_url: None,
-                auth_method: AuthMethod::OAuth,
-                identity: identity.summary(),
-                status: CredentialStatus::Ok,
-                active: false,
-                label: None,
-                account_identity: Some(identity),
-                created_at_ms: None,
-            })
-            .expect("seed legacy account");
-        let bundle = haider_accounts::OAuthTokenBundleV1::new(
-            ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
-            "https://claude.ai".to_owned(),
-            "test-audience".to_owned(),
-            None,
-            "Bearer".to_owned(),
-            Zeroizing::new(token.to_vec()),
-            None,
-            u64::MAX,
-            None,
-            vec!["user:inference".to_owned()],
-            haider_accounts::OAuthIdentityV1 {
-                subject_hash: "legacy-subject".to_owned(),
-                display_identity: "Claude".to_owned(),
-            },
-            1,
-        )
-        .expect("synthetic bundle");
-        vault
-            .put(&alias, &bundle.encode().expect("encode bundle"))
-            .expect("seed secret");
-    }
-    let fences = RefreshFenceRegistry::default();
-    let started = tokio::time::Instant::now();
-    let changed = tokio::time::timeout(
-        LEGACY_PROFILE_PROBE_BUDGET * 2,
-        upgrade_legacy_anthropic_identities(
-            &mut accounts,
-            &vault,
-            &fences,
-            &HangingProfile,
-            IdentityUpgradeScope::Startup,
-        ),
-    )
-    .await
-    .expect("a pass is bounded by one probe budget");
-    assert!(changed);
-    assert!(started.elapsed() <= LEGACY_PROFILE_PROBE_BUDGET + Duration::from_millis(100));
-    let id = |alias: &str| {
-        accounts
-            .get(&CredentialAlias::new(alias))
-            .and_then(|row| row.account_identity.as_ref())
-            .and_then(|identity| identity.account_id.clone())
-    };
-    assert_eq!(
-        id("anthropic-ok").as_deref(),
-        Some("account=owner;organization=team")
-    );
-    assert_eq!(
-        id("anthropic-hang").as_deref(),
-        Some("anthropic:old-hash"),
-        "an unanswered probe leaves the row for a later pass"
-    );
-}
-
-#[test]
-fn legacy_openai_workspace_row_upgrades_from_its_own_id_token() {
-    let id_token = |sub: &str| {
-        let claims = format!(
-            r#"{{"sub":"{sub}","email":"{sub}@example.test","https://api.openai.com/auth":{{"chatgpt_account_id":"shared-team"}}}}"#
-        );
-        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims);
-        Zeroizing::new(format!("e30.{payload}.signature").into_bytes())
-    };
-    let mut accounts = memory_accounts();
-    let vault = MemoryVault::new();
-    for (alias, sub, status) in [
-        ("openai-legacy-a", "user-a", CredentialStatus::Ok),
-        ("openai-legacy-b", "user-b", CredentialStatus::Expired),
-    ] {
-        let alias = CredentialAlias::new(alias);
-        // Pre-repair rows stored the shared workspace id alone.
-        let legacy = stable_test_identity(&format!("{sub}@example.test"), Some("shared-team"));
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: None,
-
-                alias: alias.clone(),
-                provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
-                base_url: None,
-                auth_method: AuthMethod::OAuth,
-                identity: legacy.summary(),
-                status,
-                active: false,
-                label: None,
-                account_identity: Some(legacy),
-                created_at_ms: None,
-            })
-            .expect("seed legacy OpenAI row");
-        let bundle = openai_import_test_bundle(b"synthetic-access", b"synthetic-refresh", 1)
-            .with_id_token(id_token(sub));
-        vault
-            .put(&alias, &bundle.encode().expect("encode bundle"))
-            .expect("seed secret");
-    }
-    let fences = RefreshFenceRegistry::default();
-    let coordinate = |accounts: &AccountStore<Box<dyn StoreLike>>, alias: &str| {
-        accounts
-            .get(&CredentialAlias::new(alias))
-            .and_then(|row| row.account_identity.as_ref())
-            .and_then(|identity| identity.account_id.clone())
-    };
-    // A row linked to an enrolled source is explicitly skipped: its source
-    // owns the token and reconciliation rewrites the row from it.
-    let linked = HashSet::from(["openai-legacy-a".to_owned()]);
-    assert!(!upgrade_legacy_openai_identities(
-        &mut accounts,
-        &vault,
-        &fences,
-        &linked,
-        IdentityUpgradeScope::Live,
-    ));
-    assert_eq!(
-        coordinate(&accounts, "openai-legacy-a").as_deref(),
-        Some("shared-team")
-    );
-    assert_eq!(fences.current(&CredentialAlias::new("openai-legacy-a")), 0);
-    assert!(upgrade_legacy_openai_identities(
-        &mut accounts,
-        &vault,
-        &fences,
-        &HashSet::new(),
-        IdentityUpgradeScope::Live,
-    ));
-    let user_a = haider_provider::openai_user_account_coordinate("user-a", Some("shared-team"));
-    assert_eq!(
-        coordinate(&accounts, "openai-legacy-a"),
-        Some(user_a.clone())
-    );
-    assert_eq!(
-        coordinate(&accounts, "openai-legacy-b").as_deref(),
-        Some("shared-team"),
-        "a live upgrade skips a row whose refresh may be in flight"
-    );
-    assert_eq!(fences.current(&CredentialAlias::new("openai-legacy-b")), 0);
-    assert!(upgrade_legacy_openai_identities(
-        &mut accounts,
-        &vault,
-        &fences,
-        &HashSet::new(),
-        IdentityUpgradeScope::Startup,
-    ));
-    let user_b = haider_provider::openai_user_account_coordinate("user-b", Some("shared-team"));
-    assert_eq!(
-        coordinate(&accounts, "openai-legacy-b"),
-        Some(user_b.clone())
-    );
-    // The two members of one workspace stay distinct, and each login
-    // selects its own upgraded row.
-    for (sub, coordinate, expected) in [
-        ("user-a", user_a, "openai-legacy-a"),
-        ("user-b", user_b, "openai-legacy-b"),
-    ] {
-        let incoming =
-            openai_import_test_bundle(b"fresh", b"fresh-refresh", 1).with_account_identity(
-                stable_test_identity(&format!("{sub}@example.test"), Some(&coordinate)),
-            );
-        assert_eq!(
-            oauth_alias_for_identity(
-                &accounts,
-                OPENAI_OAUTH_PROVIDER_NAME,
-                &CredentialAlias::new("openai-oauth-new"),
-                &incoming,
-            ),
-            CredentialAlias::new(expected)
-        );
-    }
-}
-
-#[tokio::test]
-async fn explicit_anthropic_identity_refresh_persists_upgrade_across_repeats() {
-    struct FakeProfile;
-    #[async_trait::async_trait]
-    impl LegacyAnthropicProfileSource for FakeProfile {
-        async fn identity(&self, access_token: &[u8], _issuer: &str) -> Option<AccountIdentity> {
-            (access_token == b"synthetic-refresh-access").then(|| {
-                stable_test_identity(
-                    "owner@example.test",
-                    Some("account=owner;organization=team"),
-                )
-            })
-        }
-    }
-    let store_dir = test_store_dir();
-    let store = open_store(store_dir.path()).await;
-    let mut accounts = memory_accounts();
-    let alias = CredentialAlias::new("anthropic-legacy-refresh");
-    let legacy = stable_test_identity("owner@example.test", Some("anthropic:old-hash"));
-    accounts
-        .add(CredentialDescriptor {
-            incarnation: 0,
-            credential_digest: None,
-
-            alias: alias.clone(),
-            provider: ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
-            base_url: None,
-            auth_method: AuthMethod::OAuth,
-            identity: legacy.summary(),
-            status: CredentialStatus::Ok,
-            active: true,
-            label: None,
-            account_identity: Some(legacy),
-            created_at_ms: None,
-        })
-        .expect("seed legacy row");
-    let bundle = haider_accounts::OAuthTokenBundleV1::new(
-        ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
-        "https://claude.ai".to_owned(),
-        "test-audience".to_owned(),
-        None,
-        "Bearer".to_owned(),
-        Zeroizing::new(b"synthetic-refresh-access".to_vec()),
-        None,
-        u64::MAX,
-        None,
-        vec!["user:inference".to_owned()],
-        haider_accounts::OAuthIdentityV1 {
-            subject_hash: "legacy-subject".to_owned(),
-            display_identity: "Claude".to_owned(),
-        },
-        1,
-    )
-    .expect("synthetic bundle");
-    let vault = MemoryVault::new();
-    vault
-        .put(&alias, &bundle.encode().expect("encode bundle"))
-        .expect("seed secret");
-    let fences = RefreshFenceRegistry::default();
-    let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
-    let management = ManagementSnapshot::new(0, accounts.list().to_vec(), Vec::new());
-    let mut providers = test_provider_registry();
-    let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
-    let source_registry = empty_source_registry();
-    for revision in 1..=2 {
-        let (sink, mut frames) = channel_sink();
-        handle_refresh_identity(
-            &store,
-            &mut accounts,
-            &vault,
-            &fences,
-            &FakeProfile,
-            &snapshot,
-            Some(&management),
-            RefreshIdentityCatalogContext {
-                providers: &mut providers,
-                pending: &mut pending,
-                source_registry: &source_registry,
-            },
-            RefreshIdentityJob {
-                alias: alias.as_str().to_owned(),
-                route: LoginRoute {
-                    request_id: RequestId::new(format!("refresh-anthropic-{revision}")),
-                    sink,
-                },
-            },
-        )
-        .await;
-        let WireFrame::Response {
-            body: ResponseBody::AccountRefresh { descriptor, .. },
-            ..
-        } = frames.try_recv().expect("refresh response")
-        else {
-            panic!("expected account refresh response");
-        };
-        assert_eq!(
-            descriptor
-                .account_identity
-                .as_ref()
-                .and_then(|identity| identity.account_id.as_deref()),
-            Some("account=owner;organization=team")
-        );
-    }
-    let stored = vault.resolve(&alias).expect("upgraded bundle");
-    let stored =
-        haider_accounts::OAuthTokenBundleV1::decode(stored.expose_secret()).expect("decode bundle");
-    assert_eq!(stored.generation, 2, "repeat must not re-upgrade");
-    assert_eq!(fences.current(&alias), 1);
-    assert_eq!(
-        stored
-            .account_identity
-            .as_ref()
-            .and_then(|identity| identity.account_id.as_deref()),
-        Some("account=owner;organization=team")
-    );
-    store.close().await.expect("close store");
-}
-
-#[tokio::test]
-async fn abandoned_oauth_stage_sweep_preserves_recent_stage_and_other_secrets() {
-    let vault = Arc::new(MemoryVault::new());
-    let accounts = memory_accounts();
-    let old = oauth_staging_alias("old-stage");
-    let recent = oauth_staging_alias("recent-stage");
-    let ordinary = CredentialAlias::new("ordinary-account");
-    let ordinary_stage_named = oauth_staging_alias("ordinary-stage-named");
-    let undated = oauth_staging_alias("old-format-stage");
-    put_oauth_staging(vault.clone(), &old, &oauth_bundle())
-        .await
-        .expect("stage old");
-    put_oauth_staging(vault.clone(), &recent, &oauth_bundle())
-        .await
-        .expect("stage recent");
-    vault
-        .put(&ordinary, b"synthetic-other-secret")
-        .expect("put ordinary");
-    vault
-        .put(&ordinary_stage_named, b"synthetic-not-an-oauth-bundle")
-        .expect("put unrelated stage-named value");
-    vault
-        .put(
-            &undated,
-            &oauth_bundle().encode().expect("old format stage"),
-        )
-        .expect("put undated stage");
-    let stored = vault.resolve(&old).expect("old stage");
-    let mut aged = Zeroizing::new(stored.expose_secret().to_vec());
-    let timestamp = OAUTH_STAGE_MARKER.len();
-    aged[timestamp..timestamp + 8].copy_from_slice(&0_u64.to_le_bytes());
-    vault.put(&old, &aged).expect("age stage");
-    sweep_abandoned_oauth_stages(vault.as_ref(), &accounts);
-    assert!(vault.resolve(&old).is_err());
-    assert!(vault.resolve(&undated).is_err());
-    let recent_secret = vault.resolve(&recent).expect("fresh stage retained");
-    assert!(
-        haider_accounts::OAuthTokenBundleV1::decode(oauth_stage_payload(
-            recent_secret.expose_secret()
-        ))
-        .is_ok()
-    );
-    assert!(vault.resolve(&ordinary).is_ok());
-    assert!(vault.resolve(&ordinary_stage_named).is_ok());
-}
-
 // MUTATION CHECK (W5a/B6a provider dispatch): remove either native API-key
 // arm from `build_account_provider`. Expected failure: OpenAI or Gemini
 // resolution returns InvalidArgument before capabilities identify the native
@@ -2380,8 +2175,8 @@ async fn production_account_factory_dispatches_native_api_key_providers() {
 
 /// MUTATION CHECK: route a pinned session through `active_for_provider`.
 /// The mutable active alias then replaces the exact inactive alias below.
-#[test]
-fn selected_session_account_bypasses_mutable_active_account() {
+#[tokio::test]
+async fn selected_session_account_bypasses_mutable_active_account() {
     let selected_alias = CredentialAlias::new("selected-openai");
     let active_alias = CredentialAlias::new("active-openai");
     let selected = CredentialDescriptor {
@@ -2413,6 +2208,7 @@ fn selected_session_account_bypasses_mutable_active_account() {
     );
     let resolved = factory
         .resolve_selected_account(OPENAI_PROVIDER_NAME, selected_alias.as_str())
+        .await
         .expect("selected account resolves");
     assert_eq!(resolved.descriptor.alias, selected_alias);
     assert!(resolved.rotation.is_none());
@@ -3020,6 +2816,187 @@ async fn undeclared_catalog_windows_still_yield_a_daemon_compaction_threshold() 
 #[tokio::test]
 async fn compaction_promotion_factory_requires_signed_in_strictly_larger_same_provider_lane() {
     check_compaction_promotion_policy(false).await;
+}
+
+#[tokio::test]
+async fn configured_unverified_is_excluded_from_compaction_promotion() {
+    check_compaction_promotion_policy(true).await;
+}
+
+async fn check_compaction_promotion_policy(unverified: bool) {
+    let provider = "promotion-fixture";
+    let alias = CredentialAlias::new("promotion-fixture-key");
+    let summary = ProviderSummaryWire {
+        catalog_scope: None,
+        configured_models: Vec::new(),
+        static_models: Vec::new(),
+        provider: provider.to_owned(),
+        api_family: ProviderApiFamilyWire::OpenAiChatCompletions,
+        endpoint: Some("http://127.0.0.1:11434/v1".to_owned()),
+        response_open_timeout_ms: None,
+        chunk_idle_timeout_ms: None,
+        semantic_progress_timeout_ms: None,
+        models: vec!["model-small".to_owned(), "model-large".to_owned()],
+        model_details: vec![
+            ModelDetailWire {
+                source: None,
+                name: "model-small".to_owned(),
+                display_name: None,
+                context_window: Some(32_000),
+                max_output_tokens: Some(8_192),
+                max_output_tokens_source: None,
+                supported_efforts: Vec::new(),
+                default_effort: None,
+                supported_speeds: Vec::new(),
+                supports_thinking_type: None,
+                supports_vision: None,
+            },
+            ModelDetailWire {
+                source: None,
+                name: "model-large".to_owned(),
+                display_name: None,
+                context_window: Some(128_000),
+                max_output_tokens: Some(32_768),
+                max_output_tokens_source: None,
+                supported_efforts: Vec::new(),
+                default_effort: None,
+                supported_speeds: Vec::new(),
+                supports_thinking_type: None,
+                supports_vision: None,
+            },
+        ],
+        catalog: haider_rpc::ProviderCatalogKindWire::Unknown,
+        inventory: haider_rpc::ModelInventoryWire::Static,
+        inventory_authority: haider_rpc::ModelInventoryAuthorityWire::Unknown,
+        auth_methods: vec![AuthMethod::ApiKey],
+        availability: haider_rpc::ProviderAvailabilityWire::Available,
+        availability_reason: None,
+        default_model: Some("model-small".to_owned()),
+        enabled: true,
+        trust: haider_rpc::ProviderTrustWire::Full,
+    };
+    let mut summary = summary;
+    if unverified {
+        summary.inventory = haider_rpc::ModelInventoryWire::Configured;
+        summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Advisory;
+        summary.availability_reason =
+            Some("configured (unverified): server returned 404 for /models".into());
+    }
+    let metadata = haider_protocol::session::SessionMetadataV1 {
+        resolved_model: None,
+        selection_epoch: None,
+        route_reset_epoch: None,
+        budget_clamp_notice_epoch: None,
+        resolved_route_alias: None,
+        resolved_route_seen: false,
+        launch_origin: None,
+        workspace_allocation: None,
+        provider_base_url: None,
+        provider_rebind_id: None,
+        cwd: "/tmp/compaction-promotion".to_owned(),
+        provider: provider.to_owned(),
+        account_alias: None,
+        model_catalog_key: None,
+        model: "model-small".to_owned(),
+        max_tokens: 64,
+        max_tokens_source: None,
+        permission_overrides: None,
+        interaction_mode: Default::default(),
+        system_prompt_version: None,
+        title: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        context_economy: Default::default(),
+        created_at_ms: 1,
+        agent_type: None,
+    };
+    let resilience = |model: &str| AccountsResilienceConfig {
+        fallback_chain: Vec::new(),
+        promotion_targets: HashMap::from([(
+            provider.to_owned(),
+            ProviderTargetV1 {
+                provider: provider.to_owned(),
+                model: Some(model.to_owned()),
+            },
+        )]),
+    };
+
+    let unsigned = AccountsProviderFactory::new_with_management(
+        Arc::new(StdMutex::new(Vec::new())),
+        ManagementSnapshot::new(0, Vec::new(), vec![summary.clone()]),
+        VaultProvision::Available(Arc::new(MemoryVault::default()) as Arc<dyn Vault>),
+        Arc::new(ProductionAccountBuilder::default()),
+    )
+    .with_resilience(resilience("model-large"));
+    assert!(
+        unsigned
+            .resolve_compaction_promotion(&metadata)
+            .await
+            .is_none()
+    );
+
+    let descriptor = CredentialDescriptor {
+        incarnation: 0,
+        credential_digest: None,
+        alias: alias.clone(),
+        provider: provider.to_owned(),
+        base_url: None,
+        auth_method: AuthMethod::ApiKey,
+        identity: "promotion fixture".to_owned(),
+        status: CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    let vault = Arc::new(MemoryVault::default());
+    vault.put(&alias, b"promotion-secret").expect("seed key");
+    let signed = AccountsProviderFactory::new_with_management(
+        Arc::new(StdMutex::new(vec![descriptor.clone()])),
+        ManagementSnapshot::new(0, vec![descriptor], vec![summary]),
+        VaultProvision::Available(vault as Arc<dyn Vault>),
+        Arc::new(ProductionAccountBuilder::default()),
+    );
+    let promoted = signed
+        .clone()
+        .with_resilience(resilience("model-large"))
+        .resolve_compaction_promotion(&metadata)
+        .await;
+    if unverified {
+        assert!(
+            promoted.is_none(),
+            "configured (unverified) must never be promoted automatically"
+        );
+        return;
+    }
+    let promoted = promoted.expect("signed larger promotion");
+    assert_eq!(promoted.provider_name, provider);
+    assert_eq!(promoted.model, "model-large");
+    assert_eq!(promoted.context_window, Some(128_000));
+    assert_eq!(promoted.account, alias);
+    assert_eq!(
+        promoted.cause,
+        haider_core::ProviderPairSwitchCause::CompactionGuard
+    );
+
+    assert!(
+        signed
+            .clone()
+            .with_resilience(resilience("model-small"))
+            .resolve_compaction_promotion(&metadata)
+            .await
+            .is_none(),
+        "the current/equal-window model is not a promotion"
+    );
+    assert!(
+        signed
+            .with_resilience(resilience("model-with-unknown-window"))
+            .resolve_compaction_promotion(&metadata)
+            .await
+            .is_none(),
+        "unknown catalog windows cannot prove a larger promotion"
+    );
 }
 
 fn keyless_summary(provider: &str, origin: &str) -> ProviderSummaryWire {
@@ -3803,6 +3780,9 @@ async fn retryable_rotation_bookkeeping_failure_waits_instead_of_killing_the_tur
     let primary_alias = CredentialAlias::new("wedged-primary");
     let alternate_alias = CredentialAlias::new("wedged-backup");
     let descriptor = |alias: CredentialAlias, active: bool| CredentialDescriptor {
+        // The refusing store cannot perform a legacy-row migration. Seed
+        // already-migrated rows to exercise the intended rotation failure.
+        incarnation: if active { 1 } else { 2 },
         credential_digest: None,
         alias,
         provider: OPENAI_PROVIDER_NAME.into(),
@@ -3813,9 +3793,6 @@ async fn retryable_rotation_bookkeeping_failure_waits_instead_of_killing_the_tur
         active,
         label: None,
         account_identity: None,
-        // The refusing store cannot perform a legacy-row migration. Seed
-        // already-migrated rows to exercise the intended rotation failure.
-        incarnation: if active { 1 } else { 2 },
         created_at_ms: None,
     };
     let descriptors = vec![
@@ -3853,6 +3830,11 @@ async fn retryable_rotation_bookkeeping_failure_waits_instead_of_killing_the_tur
         actor.commands(),
     )
     .expect("broker");
+    let quota_account = broker
+        .resolve_selected_account(OPENAI_PROVIDER_NAME, primary_alias.as_str())
+        .await
+        .expect("capture the originating request's actual account")
+        .quota_account;
     let factory = AccountsProviderFactory::with_broker(
         Arc::clone(&snapshot),
         VaultProvision::Available(vault as Arc<dyn Vault>),
@@ -3893,7 +3875,8 @@ async fn retryable_rotation_bookkeeping_failure_waits_instead_of_killing_the_tur
         ProviderTuning::default(),
         None,
         false,
-    );
+    )
+    .with_quota_account(quota_account);
 
     let decision = resolver
         .resolve(
@@ -4116,6 +4099,145 @@ async fn fallback_chain_refuses_non_health_provider_failures() {
     }
 }
 
+#[tokio::test]
+async fn limited_primary_without_alternate_reaches_turn_preflight_without_upstream_request() {
+    let alias = CredentialAlias::new("limited-preflight-primary");
+    let until_ms = unix_ms_after(Duration::from_secs(600));
+    let descriptor = CredentialDescriptor {
+        credential_digest: None,
+        incarnation: 0,
+        alias: alias.clone(),
+        provider: OPENAI_PROVIDER_NAME.into(),
+        base_url: None,
+        auth_method: AuthMethod::ApiKey,
+        identity: "preflight fixture".into(),
+        status: CredentialStatus::Limited {
+            until_ms,
+            window: Some("weekly".into()),
+            reset_unknown: false,
+            additional_windows: Vec::new(),
+        },
+        active: true,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    let snapshot = Arc::new(StdMutex::new(vec![descriptor]));
+    let vault = Arc::new(MemoryVault::new());
+    vault
+        .put(&alias, b"local-fixture-only")
+        .expect("local secret");
+    let factory = AccountsProviderFactory::new(
+        Arc::clone(&snapshot),
+        VaultProvision::Available(vault.clone() as Arc<dyn Vault>),
+        Arc::new(ProductionAccountBuilder::default()),
+    );
+    let metadata = haider_protocol::session::SessionMetadataV1 {
+        model_catalog_key: None,
+        resolved_model: None,
+        selection_epoch: None,
+        route_reset_epoch: None,
+        budget_clamp_notice_epoch: None,
+        resolved_route_alias: None,
+        resolved_route_seen: false,
+        launch_origin: None,
+        workspace_allocation: None,
+        provider_base_url: None,
+        provider_rebind_id: None,
+        cwd: "/tmp/limit-preflight".into(),
+        provider: OPENAI_PROVIDER_NAME.into(),
+        account_alias: None,
+        model: "gpt-5-test".into(),
+        max_tokens: 64,
+        max_tokens_source: None,
+        permission_overrides: None,
+        interaction_mode: Default::default(),
+        system_prompt_version: None,
+        title: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        context_economy: Default::default(),
+        created_at_ms: 1,
+        agent_type: None,
+    };
+    let resolved = factory
+        .resolve_for_turn(&metadata)
+        .await
+        .expect("a limited alias reaches the core park preflight");
+    assert_eq!(resolved.account_alias.as_deref(), Some(alias.as_str()));
+    assert!(resolved.initial_rotation.is_none());
+    let preflight = factory
+        .limited_usage_limit(OPENAI_PROVIDER_NAME, alias.as_str(), "gpt-5-test")
+        .expect("typed preflight reset from the local descriptor");
+    assert_eq!(preflight.window, "weekly");
+    assert_eq!(preflight.resets_at_ms, Some(until_ms));
+    let alternate = CredentialAlias::new("ready-active-alternate");
+    vault
+        .put(&alternate, b"local-backup-fixture")
+        .expect("backup secret");
+    {
+        let mut descriptors = snapshot.lock().expect("descriptor snapshot");
+        descriptors[0].active = false;
+        let mut backup = descriptors[0].clone();
+        backup.alias = alternate;
+        backup.active = true;
+        backup.status = CredentialStatus::Ok;
+        descriptors.push(backup);
+    }
+    let mut pinned = metadata.clone();
+    pinned.account_alias = Some(alias.as_str().to_owned());
+    let selected = factory
+        .resolve_for_turn(&pinned)
+        .await
+        .expect("pinned limited alias");
+    assert_eq!(selected.account_alias.as_deref(), Some(alias.as_str()));
+    assert!(
+        selected.initial_rotation.is_none(),
+        "an explicit pin never rotates to the active alternate"
+    );
+    assert_eq!(
+        factory
+            .limited_usage_limit(OPENAI_PROVIDER_NAME, alias.as_str(), "gpt-5-test")
+            .expect("pinned preflight")
+            .resets_at_ms,
+        Some(until_ms)
+    );
+    {
+        let mut descriptors = snapshot.lock().expect("descriptor snapshot");
+        let _ = descriptors.pop().expect("remove active alternate");
+        descriptors[0].active = true;
+    }
+    snapshot.lock().expect("descriptor snapshot")[0].status = CredentialStatus::Limited {
+        until_ms: u64::MAX,
+        window: Some("weekly".into()),
+        reset_unknown: false,
+        additional_windows: Vec::new(),
+    };
+    let absurd = factory
+        .limited_usage_limit(OPENAI_PROVIDER_NAME, alias.as_str(), "gpt-5-test")
+        .expect("local status still parks");
+    assert_eq!(absurd.resets_at_ms, None, "bad local deadlines re-probe");
+    snapshot.lock().expect("descriptor snapshot")[0].status = CredentialStatus::Limited {
+        until_ms,
+        window: None,
+        reset_unknown: false,
+        additional_windows: Vec::new(),
+    };
+    assert!(
+        factory
+            .limited_usage_limit(OPENAI_PROVIDER_NAME, alias.as_str(), "gpt-5-test")
+            .is_none(),
+        "plain transient cooldowns do not invent a usage park on the next run"
+    );
+    let error = factory
+        .resolve_for_turn(&metadata)
+        .await
+        .err()
+        .expect("ordinary credential cooldown retains its typed failure");
+    assert_eq!(error.code, ErrorCode::CredentialLimited);
+}
+
 /// MUTATION CHECK (W5c.1 resolver-backed factory): bypass
 /// `CredentialBroker::resolve_account` and restore direct active-snapshot
 /// resolution. Expected failure: the limited active alias is rejected or
@@ -4141,7 +4263,12 @@ async fn factory_uses_checked_resolver_and_durably_selects_one_limited_alternate
             base_url: None,
             auth_method: AuthMethod::ApiKey,
             identity: "limited fixture".into(),
-            status: CredentialStatus::Limited { until_ms: u64::MAX },
+            status: CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
             active: true,
             label: None,
             account_identity: None,
@@ -4278,9 +4405,44 @@ async fn factory_uses_checked_resolver_and_durably_selects_one_limited_alternate
             cause: haider_protocol::credential::RotationCause::RateLimit,
         })
     );
+    factory
+        .record_usage_park(
+            "synthetic-no-auth",
+            &haider_provider::UsageLimitInfo {
+                window: "weekly".into(),
+                resets_at_ms: Some(unix_ms_after(Duration::from_secs(60))),
+                source: haider_provider::UsageLimitSource::BodyTyped,
+                credit_offer: false,
+            },
+            None,
+        )
+        .await
+        .expect("a no-auth route has no stored status to mark");
+    factory
+        .record_usage_park(
+            alternate_alias.as_str(),
+            &haider_provider::UsageLimitInfo {
+                window: "weekly".into(),
+                resets_at_ms: Some(unix_ms_after(Duration::from_secs(300))),
+                source: haider_provider::UsageLimitSource::BodyTyped,
+                credit_offer: false,
+            },
+            resolved.quota_account.as_ref(),
+        )
+        .await
+        .expect("record failed rotated account independent of rotation budget");
+    assert!(
+        snapshot
+            .lock()
+            .expect("snapshot")
+            .iter()
+            .any(|descriptor| descriptor.alias == alternate_alias
+                && matches!(descriptor.status, CredentialStatus::Limited { .. }))
+    );
     let refresh_rotation = broker
         .resolve_account(
             ANTHROPIC_PROVIDER_NAME,
+            None,
             Some((refresh_failed_alias.clone(), RotationTrigger::RefreshFailed)),
         )
         .await
@@ -4415,34 +4577,47 @@ async fn auth_aware_factory_routes_sanctioned_oauth_descriptors_to_subscription_
     let resolver_snapshot = Arc::clone(&snapshot);
     let status_task = tokio::spawn(async move {
         while let Some(command) = status_receiver.recv().await {
-            if let AccountCommand::ResolveCredential {
-                provider,
-                failure: None,
-                completed,
-            } = command
-            {
-                let result = resolver_snapshot
-                    .lock()
-                    .ok()
-                    .and_then(|descriptors| {
-                        descriptors
-                            .iter()
-                            .find(|descriptor| descriptor.provider == provider && descriptor.active)
-                            .cloned()
-                    })
-                    .map(|descriptor| ResolvedAccount {
-                        descriptor,
-                        rotation: None,
-                    })
-                    .ok_or_else(|| {
-                        HaiderError::new(
-                            ErrorCode::CredentialMissing,
-                            "test resolver has no active descriptor",
-                            false,
-                        )
-                    });
-                let _ = completed.send(result);
-            }
+            let (provider, selected, completed) = match command {
+                AccountCommand::ResolveCredential {
+                    provider,
+                    failure: None,
+                    completed,
+                    ..
+                } => (provider, None, completed),
+                AccountCommand::ResolveSelectedCredential {
+                    provider,
+                    alias,
+                    completed,
+                } => (provider, Some(alias), completed),
+                _ => continue,
+            };
+            let result = resolver_snapshot
+                .lock()
+                .ok()
+                .and_then(|descriptors| {
+                    descriptors
+                        .iter()
+                        .find(|descriptor| {
+                            descriptor.provider == provider
+                                && selected
+                                    .as_ref()
+                                    .map_or(descriptor.active, |alias| &descriptor.alias == alias)
+                        })
+                        .cloned()
+                })
+                .map(|descriptor| ResolvedAccount {
+                    descriptor,
+                    rotation: None,
+                    quota_account: None,
+                })
+                .ok_or_else(|| {
+                    HaiderError::new(
+                        ErrorCode::CredentialMissing,
+                        "test resolver has no selected descriptor",
+                        false,
+                    )
+                });
+            let _ = completed.send(result);
         }
     });
     let broker = CredentialBroker::new(
@@ -4487,7 +4662,11 @@ async fn auth_aware_factory_routes_sanctioned_oauth_descriptors_to_subscription_
         created_at_ms: 1,
         agent_type: None,
     };
-    let (_, _, openai_access_fingerprint, openai_keyless) = factory
+    let ResolvedAccountProvider {
+        oauth_access_fingerprint: openai_access_fingerprint,
+        active_no_auth: openai_keyless,
+        ..
+    } = factory
         .resolve_provider(
             &metadata(OPENAI_OAUTH_PROVIDER_NAME, "gpt-oauth"),
             &ProviderTuning::default(),
@@ -4499,7 +4678,11 @@ async fn auth_aware_factory_routes_sanctioned_oauth_descriptors_to_subscription_
         Some(*blake3::hash(b"OPENAI_FACTORY_ACCESS_SENTINEL_18a4").as_bytes())
     );
     assert!(!openai_keyless);
-    let (_, _, anthropic_access_fingerprint, anthropic_keyless) = factory
+    let ResolvedAccountProvider {
+        oauth_access_fingerprint: anthropic_access_fingerprint,
+        active_no_auth: anthropic_keyless,
+        ..
+    } = factory
         .resolve_provider(
             &metadata(ANTHROPIC_OAUTH_PROVIDER_NAME, "claude-oauth"),
             &ProviderTuning::default(),
@@ -5586,7 +5769,7 @@ fn login_job(
     }
 }
 
-fn expect_error(frame: WireFrame) -> (String, bool) {
+pub(super) fn expect_error(frame: WireFrame) -> (String, bool) {
     match frame {
         WireFrame::Response {
             body: ResponseBody::Error {
@@ -5598,14 +5781,13 @@ fn expect_error(frame: WireFrame) -> (String, bool) {
     }
 }
 
-/// A failed receipt/revision commit cannot publish externally mutated account
-/// state under the prior management revision.
+/// A failed receipt/revision commit retains the prior management revision,
+/// while the execution snapshot reflects the externally persisted account.
 ///
 /// MUTATION CHECK: move `publish_management_snapshot` above
 /// `finalize_login_receipt` in `finalize_and_respond`. Expected runtime
-/// failure: after the injected store close, the descriptor appears in both
-/// published snapshots even though the response is an error and revision is
-/// still zero.
+/// failure: after receipt finalization is refused, the management descriptor appears
+/// even though the response is an error and its revision is still zero.
 #[tokio::test]
 async fn login_publishes_only_after_receipt_and_revision_commit() {
     struct HeldSuccessValidator {
@@ -5674,7 +5856,9 @@ async fn login_publishes_only_after_receipt_and_revision_commit() {
         .expect("send login");
 
     entered.notified().await;
-    store.clone().close().await.expect("close receipt store");
+    let database =
+        rusqlite::Connection::open(dir.path().join("store.sqlite")).expect("fixture database");
+    database.execute_batch("CREATE TRIGGER login_pause_finalization BEFORE UPDATE OF state ON command_receipts WHEN NEW.command_id = 'publish-order-command' AND NEW.state = 'committed' BEGIN SELECT RAISE(ABORT, 'synthetic finalization failure'); END;").expect("refuse receipt finalization after lifecycle intent and account persistence");
     release.notify_one();
     let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
@@ -5687,7 +5871,11 @@ async fn login_publishes_only_after_receipt_and_revision_commit() {
         !vault.list().expect("vault list").is_empty(),
         "external vault mutation must have succeeded before finalization failed"
     );
-    assert!(snapshot.lock().expect("resolver snapshot").is_empty());
+    assert_eq!(
+        snapshot.lock().expect("resolver snapshot").len(),
+        1,
+        "execution sees the externally saved account despite the failed receipt"
+    );
     let view = management.read().expect("management snapshot");
     assert_eq!(view.revision, 0);
     assert!(view.descriptors.is_empty());
@@ -7005,7 +7193,15 @@ async fn refresh_cas_ignores_benign_status_and_selection_changes() {
         })
         .expect("add other descriptor");
     accounts
-        .set_status(&alias, CredentialStatus::Limited { until_ms: 123_456 })
+        .set_status(
+            &alias,
+            CredentialStatus::Limited {
+                until_ms: 123_456,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
+        )
         .expect("limit captured descriptor");
     accounts
         .select(&other_alias)
@@ -7068,8 +7264,13 @@ async fn refresh_cas_ignores_benign_status_and_selection_changes() {
     );
     assert!(!current.active);
     assert!(matches!(
-        current.status,
-        CredentialStatus::Limited { until_ms: 123_456 }
+        &current.status,
+        CredentialStatus::Limited {
+            until_ms: 123_456,
+            window: None,
+            reset_unknown: false,
+            additional_windows,
+        } if additional_windows.is_empty()
     ));
     let stored = vault.resolve(&alias).expect("rotated vault");
     assert_eq!(
@@ -7655,113 +7856,6 @@ async fn durable_remove_fences_late_refresh_across_same_alias_readd() {
     }
 
     actor.shutdown().await;
-}
-
-/// A same-principal interactive add replaces an existing alias while an old
-/// broker refresh still holds generation 1 and fence epoch 0.
-#[tokio::test]
-async fn oauth_relogin_advances_generation_and_fences_late_refresh() {
-    let alias = CredentialAlias::new("existing-oauth");
-    let identity = stable_test_identity("same@example.test", Some("user=same;workspace=team"));
-    let old = oauth_bundle().with_account_identity(identity.clone());
-    let descriptor = CredentialDescriptor {
-        incarnation: 0,
-        credential_digest: None,
-
-        alias: alias.clone(),
-        provider: "fake-oauth".into(),
-        base_url: None,
-        auth_method: AuthMethod::OAuth,
-        identity: old.identity.display_identity.clone(),
-        status: CredentialStatus::Ok,
-        active: true,
-        label: None,
-        account_identity: Some(identity.clone()),
-        created_at_ms: None,
-    };
-    let mut accounts = memory_accounts();
-    accounts.add(descriptor.clone()).expect("seed descriptor");
-    let dir = test_store_dir();
-    let store = open_store(dir.path()).await;
-    let vault = Arc::new(MemoryVault::new());
-    vault
-        .put(&alias, &old.encode().expect("old bundle"))
-        .expect("seed vault");
-    let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
-    let fences = RefreshFenceRegistry::default();
-    let mut actor = start_account_actor(AccountActorConfig {
-        store: store.clone(),
-        accounts,
-        vault: vault.clone() as Arc<dyn Vault>,
-        validator: Arc::new(ProviderCredentialValidator),
-        snapshot,
-        management: None,
-        device_discovery: DeviceDiscoverySnapshot::new(false),
-        profile_id: "relogin-race".into(),
-        default_model: "unused".into(),
-        providers: test_provider_registry(),
-        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
-        reserved_aliases: HashSet::new(),
-        refresh_fences: fences.clone(),
-        source_registry: empty_source_registry(),
-        source_snapshot: empty_source_snapshot(),
-    });
-    let commands = actor.commands();
-    let (sink, mut frames) = channel_sink();
-    let mut fresh = oauth_bundle().with_account_identity(identity);
-    fresh.generation = 1;
-    commands
-        .send(AccountCommand::AddOAuth(Box::new(OAuthAddJob {
-            command_id: "same-principal-relogin".into(),
-            provider: "fake-oauth".into(),
-            display_alias: "new-requested-alias".into(),
-            claim: Some(OAuthReadyClaim::for_account_test(
-                "fake-oauth",
-                "new-requested-alias",
-                fresh,
-            )),
-            route: LoginRoute {
-                request_id: RequestId::new("relogin-race-request"),
-                sink,
-            },
-        })))
-        .await
-        .expect("send re-login");
-    assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv()).await.expect("response deadline").expect("response"),
-        WireFrame::Response { body: ResponseBody::AccountAdd { descriptor }, .. } if descriptor.alias == alias
-    ));
-    let committed = haider_accounts::OAuthTokenBundleV1::decode(
-        vault.resolve(&alias).expect("fresh secret").expose_secret(),
-    )
-    .expect("fresh bundle");
-    assert_eq!(committed.generation, 2);
-    assert_eq!(fences.current(&alias), 1);
-    let mut late = oauth_bundle();
-    late.generation = 2;
-    let (completed, result) = tokio::sync::oneshot::channel();
-    commands
-        .send(AccountCommand::ApplyOAuthRefresh {
-            descriptor,
-            expected: OAuthRefreshFence {
-                fence_epoch: 0,
-                generation: 1,
-                issuer: old.issuer.clone(),
-                audience: old.audience.clone(),
-                resource: old.resource.clone(),
-                subject_hash: old.identity.subject_hash.clone(),
-            },
-            encoded_bundle: late.encode().expect("late bundle"),
-            completed,
-        })
-        .await
-        .expect("send stale refresh");
-    assert!(matches!(
-        result.await.expect("refresh response"),
-        Err(RefreshApplyError::Stale)
-    ));
-    actor.shutdown().await;
-    store.close().await.expect("close store");
 }
 
 /// An omitted API alias is command-derived before secret validation and is
@@ -9633,6 +9727,86 @@ async fn recovered_authenticated_custom_catalog_without_account_has_no_durable_r
     store.close().await.expect("close");
 }
 
+#[tokio::test]
+async fn legacy_staged_configure_receipt_restores_only_explicit_models() {
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    let model_source = Arc::new(CachedProviderModelSource::default());
+    let provider_store: Box<dyn ProviderRegistryStoreLike> = Box::new(TestProviderStore::default());
+    let mut providers =
+        ProviderRegistry::new(provider_store, Vec::new(), model_source).expect("provider registry");
+    let requested = ProviderConfigureInput {
+        provider: "legacy-staged-router".into(),
+        api_family: Some(ProviderApiFamilyWire::OpenAiChatCompletions),
+        origin: Some("https://router.example.invalid/v1".into()),
+        auth_requirement: Some(ProviderAuthRequirementWire::ApiKey),
+        enabled: true,
+        models: vec!["explicit-static".into()],
+        default_model: Some("explicit-static".into()),
+        response_open_timeout_ms: None,
+        chunk_idle_timeout_ms: None,
+        semantic_progress_timeout_ms: None,
+        trust: None,
+    };
+    let (request_json, request_digest) = command_json(&ProviderConfigureIdentity {
+        input: requested.clone(),
+        expected_revision: 0,
+    })
+    .expect("request identity");
+    let mut contaminated = requested;
+    contaminated.models = vec!["staged-B-private".into()];
+    contaminated.default_model = Some("staged-B-private".into());
+    let recovery = ProviderConfigureRecovery {
+        input: contaminated,
+        previous_auth_requirement: None,
+        previous_origin: None,
+        discovered_models: Some(vec![DiscoveredModel {
+            slug: "staged-B-private".into(),
+            display_name: "staged B".into(),
+            context_window: None,
+            max_output_tokens: None,
+            description: None,
+            default_effort: None,
+            supported_efforts: Vec::new(),
+            visible: true,
+            priority: None,
+            use_responses_lite: None,
+            extensions: None,
+        }]),
+        discovered_etag: None,
+        catalog_producer: None,
+        revision_unchanged: false,
+        revision_unchanged_response: None,
+    };
+    store
+        .management_claim_receipt::<ProviderReceipt>(
+            "legacy-staged".into(),
+            PROVIDER_CONFIGURE_METHOD.into(),
+            request_digest,
+            request_json,
+            Some(serde_json::to_string(&recovery).expect("recovery JSON")),
+            Some(0),
+        )
+        .await
+        .expect("claim receipt");
+    reconcile_provider_receipts(&store, "test-profile", &memory_accounts(), &mut providers)
+        .await
+        .expect("recover legacy configure");
+    let summary = providers
+        .summary("legacy-staged-router", &|_| false)
+        .expect("summary");
+    assert!(summary.models.contains(&"explicit-static".into()));
+    assert!(!summary.models.contains(&"staged-B-private".into()));
+    assert!(
+        store
+            .provider_models("legacy-staged-router".into())
+            .await
+            .expect("catalog")
+            .is_none()
+    );
+    store.close().await.expect("close");
+}
+
 struct UnusedIdentityVerifier;
 
 #[async_trait::async_trait]
@@ -10071,19 +10245,21 @@ fn refresh_oauth_bundle() -> haider_accounts::OAuthTokenBundleV1 {
     refresh_oauth_bundle_with_access(b"MODEL_REFRESH_ACCESS_SENTINEL_73c1")
 }
 
-pub(super) fn refresh_oauth_bundle_with_access(
-    access_token: &[u8],
-) -> haider_accounts::OAuthTokenBundleV1 {
-    haider_accounts::OAuthTokenBundleV1::new(
+#[test]
+fn oauth_intake_digest_covers_refresh_and_id_token_bytes() {
+    let first = refresh_oauth_bundle();
+    assert_eq!(
+        oauth_credential_digest(&first),
+        oauth_credential_digest(&refresh_oauth_bundle())
+    );
+    let changed_refresh = haider_accounts::OAuthTokenBundleV1::new(
         OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
         "http://127.0.0.1:32111".to_owned(),
         "model-refresh-audience".to_owned(),
         Some("model-refresh-resource".to_owned()),
         "Bearer".to_owned(),
-        Zeroizing::new(access_token.to_vec()),
-        Some(Zeroizing::new(
-            b"MODEL_REFRESH_UNUSED_REFRESH_SENTINEL_442a".to_vec(),
-        )),
+        Zeroizing::new(b"MODEL_REFRESH_ACCESS_SENTINEL_73c1".to_vec()),
+        Some(Zeroizing::new(b"different-synthetic-refresh".to_vec())),
         u64::MAX - 1,
         Some(u64::MAX),
         vec!["inference".to_owned()],
@@ -10091,134 +10267,18 @@ pub(super) fn refresh_oauth_bundle_with_access(
             subject_hash: "model-refresh-subject".to_owned(),
             display_identity: "model refresh fixture".to_owned(),
         },
-        1,
+        2,
     )
-    .expect("model refresh bundle")
-}
-
-#[test]
-fn model_refresh_skips_dead_default_and_honours_explicit_alias() {
-    let mut accounts = memory_accounts();
-    for (alias, status, active) in [
-        ("dead-default", CredentialStatus::Expired, true),
-        ("live-fallback", CredentialStatus::Ok, false),
-        ("live-explicit", CredentialStatus::Ok, false),
-    ] {
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: None,
-
-                alias: CredentialAlias::new(alias),
-                provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
-                base_url: None,
-                auth_method: AuthMethod::OAuth,
-                identity: format!("{alias}@example.invalid"),
-                status,
-                active,
-                label: None,
-                account_identity: None,
-                created_at_ms: None,
-            })
-            .expect("seed account");
-    }
-
-    let aliases = |account_alias: Option<&CredentialAlias>| {
-        model_refresh_candidates(
-            &accounts,
-            OPENAI_OAUTH_PROVIDER_NAME,
-            AuthMethod::OAuth,
-            account_alias,
-        )
-        .expect("refresh candidates")
-        .into_iter()
-        .map(|descriptor| descriptor.alias.as_str().to_owned())
-        .collect::<Vec<_>>()
-    };
-    // The dead default is skipped entirely while healthy accounts exist.
-    assert_eq!(aliases(None), ["live-fallback", "live-explicit"]);
-    let explicit = CredentialAlias::new("live-explicit");
-    assert_eq!(aliases(Some(&explicit)), ["live-explicit"]);
-    assert_eq!(
-        catalog_auth_failure_message(Some(&CredentialAlias::new("dead-default"))),
-        "account `dead-default` cannot authenticate the model catalog; switch to a live account or re-authenticate it"
+    .expect("changed refresh bundle");
+    assert_ne!(
+        oauth_credential_digest(&first),
+        oauth_credential_digest(&changed_refresh)
     );
-}
-
-#[test]
-fn rate_limited_default_serves_catalog_and_alternate_requires_matching_auth() {
-    let mut accounts = memory_accounts();
-    for (alias, status, active, auth_method) in [
-        (
-            "limited-default",
-            CredentialStatus::Limited { until_ms: u64::MAX },
-            true,
-            AuthMethod::OAuth,
-        ),
-        (
-            "wrong-auth",
-            CredentialStatus::Ok,
-            false,
-            AuthMethod::ApiKey,
-        ),
-        ("live-oauth", CredentialStatus::Ok, false, AuthMethod::OAuth),
-    ] {
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: None,
-
-                alias: CredentialAlias::new(alias),
-                provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
-                base_url: None,
-                auth_method,
-                identity: alias.to_owned(),
-                status,
-                active,
-                label: None,
-                account_identity: None,
-                created_at_ms: None,
-            })
-            .expect("seed account");
-    }
-    let candidates = model_refresh_candidates(
-        &accounts,
-        OPENAI_OAUTH_PROVIDER_NAME,
-        AuthMethod::OAuth,
-        None,
-    )
-    .expect("candidates");
-    assert_eq!(
-        candidates
-            .iter()
-            .map(|row| row.alias.as_str())
-            .collect::<Vec<_>>(),
-        ["limited-default", "live-oauth"]
-    );
-    let live = CredentialAlias::new("live-oauth");
-    assert!(provider_has_other_usable_account(
-        &accounts,
-        OPENAI_OAUTH_PROVIDER_NAME,
-        &live,
-        &ProviderAuthRequirementWire::OAuth
-    ));
-    accounts
-        .set_status(&live, CredentialStatus::Expired)
-        .expect("expire alternate");
-    assert!(!provider_has_other_usable_account(
-        &accounts,
-        OPENAI_OAUTH_PROVIDER_NAME,
-        &CredentialAlias::new("limited-default"),
-        &ProviderAuthRequirementWire::OAuth
-    ));
-    assert!(
-        !provider_has_other_usable_account(
-            &accounts,
-            OPENAI_OAUTH_PROVIDER_NAME,
-            &CredentialAlias::new("limited-default"),
-            &ProviderAuthRequirementWire::None
-        ),
-        "a credential-free catalog has no account-specific failure to isolate"
+    let changed_id =
+        refresh_oauth_bundle().with_id_token(Zeroizing::new(b"synthetic-id-token".to_vec()));
+    assert_ne!(
+        oauth_credential_digest(&first),
+        oauth_credential_digest(&changed_id)
     );
 }
 
@@ -10779,7 +10839,10 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         .commands()
         .send(AccountCommand::ResolveCredential {
             provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+            model: None,
             failure: None,
+            quota_account: None,
+            require_quota_match: false,
             completed,
         })
         .await
@@ -11911,66 +11974,6 @@ async fn marked_expired_import_commits_a_fresher_source_and_resolves_it() {
     store.close().await.expect("close");
 }
 
-/// MUTATION CHECK: remove the provably-different-account guard from
-/// `handle_oauth_import_heal`. Expected runtime failure: resolving member A's
-/// expired import returns member B's access token (or commits B elsewhere).
-#[tokio::test(flavor = "current_thread")]
-async fn import_heal_never_hands_an_alias_another_members_token() {
-    let fixture_dir = test_store_dir();
-    let source_path = fixture_dir.path().join("codex-auth.json");
-    std::fs::write(
-        &source_path,
-        codex_member_fixture("member-a", "synthetic-access-a"),
-    )
-    .expect("write Codex fixture");
-    if run_oauth_import_env_child(
-        "accounts::accounts_tests::import_heal_never_hands_an_alias_another_members_token",
-        &[("HAIDER_CODEX_AUTH_PATH", &source_path)],
-    ) {
-        return;
-    }
-    let source_path = std::path::PathBuf::from(
-        std::env::var_os("HAIDER_CODEX_AUTH_PATH").expect("isolated Codex path"),
-    );
-    let store_dir = test_store_dir();
-    let store = open_store(store_dir.path()).await;
-    let vault = Arc::new(MemoryVault::new());
-    let (mut actor, broker, snapshot, refresh_fences) = start_oauth_import_heal_test_actor(
-        &store,
-        Arc::clone(&vault),
-        import_refresh_catalog("http://127.0.0.1:1/token"),
-    );
-    let descriptor = import_codex_for_heal(&actor).await;
-    mark_import_expired(&actor, vault.as_ref(), &refresh_fences, &descriptor).await;
-    std::fs::write(
-        &source_path,
-        codex_member_fixture("member-b", "synthetic-access-b"),
-    )
-    .expect("switch Codex login to member B");
-
-    let resolved = broker.resolve(&descriptor).await;
-    assert!(
-        !matches!(&resolved, Ok(access) if access.expose_secret() == b"synthetic-access-b"),
-        "member A's alias must never resolve member B's token"
-    );
-    // A failed own-lineage refresh may leave A expired or tombstoned, but
-    // never holding B's token.
-    if let Ok(stored) = vault.resolve(&descriptor.alias)
-        && let Ok(stored) = haider_accounts::OAuthTokenBundleV1::decode(stored.expose_secret())
-    {
-        assert_ne!(stored.access_token(), b"synthetic-access-b");
-    }
-    assert_eq!(
-        snapshot.lock().expect("snapshot").len(),
-        1,
-        "a background heal never creates another member's account"
-    );
-
-    assert!(broker.shutdown().await);
-    actor.shutdown().await;
-    store.close().await.expect("close");
-}
-
 /// MUTATION CHECK: drop the own-refresh fallback after a same-token source
 /// read, fail to carry the import-source fingerprint through rotation, or
 /// treat the unchanged auth.json predecessor as fresher on the next due
@@ -12815,103 +12818,6 @@ async fn malformed_and_missing_imports_name_paths_and_commit_nothing() {
     store.close().await.expect("close");
 }
 
-fn codex_member_fixture(member: &str, access: &str) -> Vec<u8> {
-    let claims = format!(
-        r#"{{"sub":"{member}","email":"{member}@example.test","https://api.openai.com/auth":{{"chatgpt_account_id":"shared-team","chatgpt_plan_type":"team"}}}}"#
-    );
-    let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims);
-    serde_json::json!({
-        "tokens": {
-            "id_token": format!("e30.{payload}.signature"),
-            "access_token": access,
-            "refresh_token": format!("{access}-refresh"),
-            "account_id": "shared-team",
-        }
-    })
-    .to_string()
-    .into_bytes()
-}
-
-/// MUTATION CHECK: make `oauth_import_retarget` return `None`. Expected
-/// runtime failure: member B's import overwrites member A's `openai-oauth`
-/// credential (one row, A's vault bytes replaced) instead of adding a row.
-#[tokio::test(flavor = "current_thread")]
-async fn codex_import_of_another_workspace_member_never_overwrites_the_first() {
-    let fixture_dir = test_store_dir();
-    let source_path = fixture_dir.path().join("codex-auth.json");
-    std::fs::write(
-        &source_path,
-        codex_member_fixture("member-a", "synthetic-access-a"),
-    )
-    .expect("write Codex fixture");
-    if run_oauth_import_env_child(
-        "accounts::accounts_tests::codex_import_of_another_workspace_member_never_overwrites_the_first",
-        &[("HAIDER_CODEX_AUTH_PATH", &source_path)],
-    ) {
-        return;
-    }
-    let source_path = std::path::PathBuf::from(
-        std::env::var_os("HAIDER_CODEX_AUTH_PATH").expect("isolated Codex path"),
-    );
-    let store_dir = test_store_dir();
-    let store = open_store(store_dir.path()).await;
-    let vault = Arc::new(MemoryVault::new());
-    let (mut actor, snapshot, _management) = start_oauth_import_test_actor(
-        &store,
-        Arc::clone(&vault),
-        HashSet::new(),
-        RefreshFenceRegistry::default(),
-    );
-    let access = |alias: &str| {
-        let stored = vault
-            .resolve(&CredentialAlias::new(alias))
-            .expect("vaulted import");
-        haider_accounts::OAuthTokenBundleV1::decode(stored.expose_secret())
-            .expect("decode import")
-            .access_token()
-            .to_vec()
-    };
-    for (step, member, expected_alias, expected_rows) in [
-        (1, "member-a", "openai-oauth", 1),
-        (2, "member-b", "openai-oauth-2", 2),
-        (3, "member-b", "openai-oauth-2", 2),
-        (4, "member-a", "openai-oauth", 2),
-    ] {
-        std::fs::write(
-            &source_path,
-            codex_member_fixture(member, &format!("synthetic-access-{member}-{step}")),
-        )
-        .expect("rewrite Codex fixture");
-        let (sink, mut frames) = channel_sink();
-        send_oauth_import(&actor.commands(), sink, &format!("import-{step}"), "codex").await;
-        match tokio::time::timeout(Duration::from_secs(2), frames.recv())
-            .await
-            .expect("import deadline")
-            .expect("import response")
-        {
-            WireFrame::Response {
-                body: ResponseBody::AccountOAuthImport { descriptor, .. },
-                ..
-            } => assert_eq!(descriptor.alias.as_str(), expected_alias, "step {step}"),
-            other => panic!("unexpected import response at step {step}: {other:?}"),
-        }
-        assert_eq!(
-            snapshot.lock().expect("snapshot").len(),
-            expected_rows,
-            "step {step}"
-        );
-        assert_eq!(
-            access(expected_alias),
-            format!("synthetic-access-{member}-{step}").into_bytes()
-        );
-    }
-    // Each member's credential stayed in its own row throughout.
-    assert_eq!(access("openai-oauth"), b"synthetic-access-member-a-4");
-    assert_eq!(access("openai-oauth-2"), b"synthetic-access-member-b-3");
-    actor.shutdown().await;
-    store.close().await.expect("close");
-}
-
 /// MUTATION CHECK: skip the import's pending-login reservation check.
 /// Expected runtime failure: the command commits `openai-oauth` over the
 /// durable in-flight login instead of returning retryable `busy`.
@@ -13509,6 +13415,14 @@ async fn provider_remove_commits_replays_fences_and_beats_restart_resurrection()
             ..
         } if provider == "custom-lab"
     ));
+    assert!(
+        store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("lifecycle records")
+            .is_empty(),
+        "successful provider removal must finish despite its superseded configure receipt"
+    );
     let view = management.read().expect("management view");
     assert_eq!(view.revision, 1);
     assert!(
@@ -14765,7 +14679,10 @@ fn enterprise_summary(provider: &str, endpoint: Option<&str>) -> ProviderSummary
     }
 }
 
-fn enterprise_metadata(provider: &str, model: &str) -> haider_protocol::session::SessionMetadataV1 {
+pub(super) fn enterprise_metadata(
+    provider: &str,
+    model: &str,
+) -> haider_protocol::session::SessionMetadataV1 {
     haider_protocol::session::SessionMetadataV1 {
         resolved_model: None,
         selection_epoch: None,
@@ -14949,15 +14866,16 @@ async fn lv2_gcloud_refresh_source_refreshes_vault_and_surfaces_failure() {
         .put(&alias, b"STALE_GCLOUD_TOKEN_00aa")
         .expect("seed stale token");
     let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(Vec::new()));
-    let (status_commands, _status_receiver) = mpsc::channel(4);
+    let (status_commands, status_receiver) = mpsc::channel(4);
     let gcloud = Arc::new(ScriptedGcloud::default());
+    gcloud.set_account_id("synthetic-account@example.invalid");
     gcloud.push_token(b"FRESH_GCLOUD_TOKEN_11bb");
     gcloud.push_failure("gcloud exited with exit status: 1: Reauthentication required");
     let broker = CredentialBroker::new(
         vault.clone() as Arc<dyn Vault>,
         crate::oauth::isolated_oauth_catalog_for_test(),
         Arc::clone(&snapshot),
-        status_commands,
+        status_commands.clone(),
     )
     .expect("credential broker")
     .with_gcloud_source(gcloud.clone() as Arc<dyn crate::gcloud::GcloudAccessTokenSource>)
@@ -14977,6 +14895,43 @@ async fn lv2_gcloud_refresh_source_refreshes_vault_and_surfaces_failure() {
         account_identity: None,
         created_at_ms: None,
     };
+    let mut descriptor = descriptor;
+    let mut identity = api_key_identity("vertex", b"STALE_GCLOUD_TOKEN_00aa");
+    identity.account_id = Some("synthetic-account@example.invalid".into());
+    descriptor.account_identity = Some(identity);
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    let mut accounts = memory_accounts();
+    accounts.add(descriptor).expect("seed descriptor");
+    let descriptor = accounts.get(&alias).expect("stored descriptor").clone();
+    let (stop, forced) = watch::channel(false);
+    let config = AccountActorConfig {
+        store: store.clone(),
+        accounts,
+        vault: vault.clone(),
+        validator: Arc::new(ProviderCredentialValidator),
+        snapshot: snapshot.clone(),
+        management: None,
+        device_discovery: DeviceDiscoverySnapshot::new(true),
+        profile_id: "gcloud-refresh".into(),
+        default_model: "unused".into(),
+        providers: test_provider_registry(),
+        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+        reserved_aliases: HashSet::new(),
+        refresh_fences: RefreshFenceRegistry::default(),
+        source_registry: empty_source_registry(),
+        source_snapshot: empty_source_snapshot(),
+    };
+    let task = tokio::spawn(run_account_actor(
+        config,
+        status_commands,
+        status_receiver,
+        forced,
+        None,
+        Arc::new(ProductionProviderModelDiscoverer),
+        gcloud.clone(),
+        Arc::new(StubAccountClaudeNative::unavailable()),
+    ));
     let refreshed = broker
         .refresh_after_auth_failure(&descriptor, None)
         .await
@@ -15007,6 +14962,30 @@ async fn lv2_gcloud_refresh_source_refreshes_vault_and_surfaces_failure() {
         b"FRESH_GCLOUD_TOKEN_11bb"
     );
 
+    gcloud.set_account_id("synthetic-other-account@example.invalid");
+    gcloud.push_token(b"OTHER_GCLOUD_ACCOUNT_TOKEN_22cc");
+    assert!(
+        broker
+            .refresh_after_auth_failure(&descriptor, None)
+            .await
+            .is_err(),
+        "a changed source must not retry the old account"
+    );
+    let updated = snapshot
+        .lock()
+        .expect("current snapshot")
+        .iter()
+        .find(|row| row.alias == alias)
+        .expect("updated descriptor")
+        .clone();
+    assert_ne!(updated.incarnation, descriptor.incarnation);
+    assert_eq!(
+        updated
+            .account_identity
+            .as_ref()
+            .and_then(|identity| identity.account_id.as_deref()),
+        Some("synthetic-other-account@example.invalid")
+    );
     // Every OTHER ApiKey descriptor keeps the classic refusal — and never
     // touches the shell-out source.
     let plain = CredentialDescriptor {
@@ -15028,7 +15007,10 @@ async fn lv2_gcloud_refresh_source_refreshes_vault_and_surfaces_failure() {
         .await
         .expect_err("plain keys stay non-refreshable");
     assert!(refused.message.contains("authentication failed"));
-    assert_eq!(gcloud.calls(), 2, "the plain-key refusal never shells out");
+    assert_eq!(gcloud.calls(), 3, "the plain-key refusal never shells out");
+    stop.send_replace(true);
+    task.await.expect("join account actor");
+    store.close().await.expect("close store");
 }
 
 /// LAW (LA-x, env-bridge half): with `AWS_BEARER_TOKEN_BEDROCK` set and no
@@ -15082,6 +15064,29 @@ async fn la_env_bridge_imports_aws_bearer_token_bedrock() {
             .filter(|descriptor| descriptor.provider == "bedrock")
             .count(),
         1
+    );
+    // The deterministic alias may already belong to a different provider.
+    // Startup must preserve that account and its synthetic vault material.
+    let collision_vault: Arc<dyn Vault> = Arc::new(MemoryVault::default());
+    collision_vault
+        .put(&descriptor.alias, b"synthetic existing key")
+        .expect("seed existing account");
+    let mut collision = memory_accounts();
+    let mut other = descriptor.clone();
+    other.provider = "anthropic".into();
+    collision.add(other).expect("occupied alias");
+    import_bedrock_env_bearer(
+        &mut collision,
+        &VaultProvision::Available(collision_vault.clone()),
+    );
+    assert_eq!(collision.list().len(), 1);
+    assert_eq!(collision.list()[0].provider, "anthropic");
+    assert_eq!(
+        collision_vault
+            .resolve(&descriptor.alias)
+            .expect("existing credential")
+            .expose_secret(),
+        b"synthetic existing key"
     );
 }
 
@@ -15749,6 +15754,115 @@ async fn management_publications_notify_watchers_with_the_new_revision() {
     assert_eq!(snapshot.read().expect("view").revision, 11);
 }
 
+struct ManagementWatchFrameSink {
+    refuse_signal: bool,
+    frames: StdMutex<Vec<haider_rpc::WireFrame>>,
+    closed: std::sync::atomic::AtomicBool,
+    signal_attempted: tokio::sync::Notify,
+}
+
+impl crate::session_hub::FrameSink for ManagementWatchFrameSink {
+    fn try_send(
+        &self,
+        frame: haider_rpc::WireFrame,
+    ) -> Result<(), crate::session_hub::FrameSendError> {
+        if matches!(frame, haider_rpc::WireFrame::AccountsChanged { .. }) {
+            self.signal_attempted.notify_one();
+            if self.refuse_signal {
+                return Err(crate::session_hub::FrameSendError);
+            }
+        }
+        self.frames.lock().expect("frames").push(frame);
+        Ok(())
+    }
+
+    fn close_after_required_delivery_failure(&self) {
+        self.closed
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// MUTATION: omit the transport close after refusing a management signal.
+/// The client then keeps an accepted watch that can no longer notify it.
+/// A delivered signal is a negative control: its connection stays open.
+#[tokio::test]
+async fn management_watch_closes_after_required_signal_refusal() {
+    for refuse_signal in [false, true] {
+        let root = tempfile::tempdir().expect("temp store");
+        let store = SqliteStoreHandle::open(root.path())
+            .await
+            .expect("store opens");
+        let hub = crate::session_hub::SessionHub::new(
+            store.clone(),
+            crate::session_hub::SessionHubConfig::default(),
+        )
+        .expect("hub opens");
+        let management = crate::accounts::ManagementSnapshot::new(0, Vec::new(), Vec::new());
+        hub.install_accounts(crate::accounts::AccountsFacade {
+            login: None,
+            oauth: None,
+            snapshot: Arc::new(StdMutex::new(Vec::new())),
+            management: management.clone(),
+            vault_supported: false,
+            discovery_disabled: true,
+            device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(false),
+            sources: Arc::new(StdMutex::new(Vec::new())),
+            vault: None,
+        })
+        .expect("accounts install");
+        let sink = Arc::new(ManagementWatchFrameSink {
+            refuse_signal,
+            frames: StdMutex::new(Vec::new()),
+            closed: std::sync::atomic::AtomicBool::new(false),
+            signal_attempted: tokio::sync::Notify::new(),
+        });
+        let connection = hub
+            .open_connection(
+                std::collections::BTreeSet::from([haider_rpc::Capability::View]),
+                sink.clone(),
+                crate::accounts::ConnectionTransport::LocalSameUid,
+            )
+            .expect("watch connection opens");
+        connection
+            .request(
+                haider_rpc::RequestId::new("management-watch"),
+                haider_rpc::RequestBody::AccountListWatch {},
+            )
+            .await
+            .expect("watch registers");
+        assert!(sink.frames.lock().expect("frames").iter().any(|frame| {
+            matches!(
+                frame,
+                haider_rpc::WireFrame::Response {
+                    body: haider_rpc::ResponseBody::AccountListWatch { accepted: true },
+                    ..
+                }
+            )
+        }));
+        assert!(!sink.closed.load(std::sync::atomic::Ordering::Acquire));
+        management.publish_accounts(1, Vec::new());
+        tokio::time::timeout(Duration::from_secs(5), sink.signal_attempted.notified())
+            .await
+            .expect("publication attempts delivery");
+        assert_eq!(
+            sink.closed.load(std::sync::atomic::Ordering::Acquire),
+            refuse_signal
+        );
+        assert_eq!(
+            sink.frames.lock().expect("frames").iter().any(|frame| {
+                matches!(
+                    frame,
+                    haider_rpc::WireFrame::AccountsChanged { revision: 1 }
+                )
+            }),
+            !refuse_signal
+        );
+        connection.close().await.expect("watch connection closes");
+        hub.shutdown().await.expect("hub stops");
+        store.close().await.expect("store closes");
+    }
+}
+
 /// PER-TURN CREDENTIAL RESOLUTION (R6/R8, pinned v0.0.938): every logical
 /// turn resolves its provider's CURRENTLY-ACTIVE credential from live account
 /// state. Making a different account active takes effect on the very next
@@ -15929,91 +16043,6 @@ pub(super) fn write_linked_codex_source(root: &std::path::Path, account_id: &str
         serde_json::to_vec(&document).expect("encode Codex source"),
     )
     .expect("write Codex source");
-}
-
-#[test]
-fn interactive_oauth_promotion_retains_but_disables_external_source() {
-    let profile = test_store_dir();
-    let root = profile.path().join("codex-owned-before-relogin");
-    write_linked_codex_source(&root, "acct-promotion-973", "owner@example.test");
-    let source_path = root.join("auth.json");
-    let source_before = std::fs::read(&source_path).expect("read source before promotion");
-
-    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
-    registry
-        .enroll(CredentialSourceKind::CodexHome, &root, Some("Codex source"))
-        .expect("enroll source");
-    let mut accounts = memory_accounts();
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("reconcile source");
-    let alias = CredentialAlias::new(
-        registry.records()[0]
-            .account_alias
-            .as_deref()
-            .expect("linked alias"),
-    );
-    let registry = Arc::new(StdMutex::new(registry));
-    let snapshot = empty_source_snapshot();
-
-    promote_linked_alias_to_haider_oauth(&registry, &snapshot, &accounts, &alias)
-        .expect("promote interactive OAuth account");
-
-    let registry_guard = registry.lock().expect("registry lock");
-    let retained = &registry_guard.records()[0];
-    assert!(
-        !retained.enabled,
-        "the enrollment remains but cannot reconcile"
-    );
-    assert_eq!(
-        retained.account_alias, None,
-        "source is no longer its owner"
-    );
-    assert_eq!(
-        std::fs::read(&source_path).expect("read retained source"),
-        source_before,
-        "promotion never rewrites or removes the external credential file"
-    );
-    drop(registry_guard);
-    let wires = snapshot.lock().expect("snapshot lock");
-    assert!(wires.iter().any(|source| {
-        source.kind == "codex_home" && source.account_alias.is_none() && source.health == "disabled"
-    }));
-    assert!(wires.iter().any(|source| {
-        source.kind == "haider_oauth" && source.account_alias.as_ref() == Some(&alias)
-    }));
-    drop(wires);
-
-    {
-        let mut registry = registry.lock().expect("registry lock");
-        registry
-            .enroll(
-                CredentialSourceKind::CodexHome,
-                &root,
-                Some("Codex source re-enrolled"),
-            )
-            .expect("explicitly re-enroll source");
-        reconcile_credential_sources(&mut registry, &mut accounts)
-            .expect("reconcile re-enrolled source");
-        let source_alias = CredentialAlias::new(
-            registry.records()[0]
-                .account_alias
-                .as_deref()
-                .expect("new linked alias"),
-        );
-        assert_ne!(
-            source_alias, alias,
-            "re-enrollment cannot take the OAuth alias"
-        );
-        assert!(accounts.get(&source_alias).is_some());
-    }
-    assert!(
-        accounts.get(&alias).is_some(),
-        "the promoted credential is retained"
-    );
-    assert_eq!(
-        accounts.list().len(),
-        2,
-        "re-enrollment is an explicit split"
-    );
 }
 
 #[test]
@@ -16300,6 +16329,191 @@ pub(super) fn write_linked_kimi_source(
         serde_json::to_vec(&document).expect("encode Kimi source"),
     )
     .expect("write Kimi source");
+}
+
+fn kimi_rewrite_with_mtime_mints_incarnation(
+    first: std::time::SystemTime,
+    second: std::time::SystemTime,
+) {
+    let profile = test_store_dir();
+    let root = profile.path().join("kimi-source");
+    let file = root.join("credentials/kimi-code.json");
+    let write = |access: &str, modified: std::time::SystemTime| {
+        write_linked_kimi_source(&root, access, "kimi-code.json");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .expect("open source")
+            .set_times(std::fs::FileTimes::new().set_modified(modified))
+            .expect("set source mtime");
+    };
+    write("synthetic-A", first);
+    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
+    registry
+        .enroll(CredentialSourceKind::KimiCodeHome, &root, None)
+        .expect("enroll source");
+    let mut accounts = memory_accounts();
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("A scan");
+    let first = accounts
+        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+        .expect("linked account remains present")
+        .incarnation;
+    write("synthetic-B", second);
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("B scan");
+    assert!(
+        accounts
+            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+            .expect("linked account remains present")
+            .incarnation
+            > first
+    );
+}
+
+#[test]
+fn linked_kimi_equal_mtime_rewrite_mints_incarnation() {
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    kimi_rewrite_with_mtime_mints_incarnation(time, time);
+}
+
+#[test]
+fn linked_kimi_zero_mtime_rewrite_mints_incarnation() {
+    kimi_rewrite_with_mtime_mints_incarnation(std::time::UNIX_EPOCH, std::time::UNIX_EPOCH);
+}
+
+#[test]
+#[cfg(unix)]
+fn linked_kimi_unrepresentable_mtime_rewrite_mints_incarnation() {
+    let time = std::time::UNIX_EPOCH - std::time::Duration::from_secs(1);
+    kimi_rewrite_with_mtime_mints_incarnation(time, time);
+}
+
+#[test]
+fn linked_kimi_nanosecond_mtime_collision_mints_incarnation() {
+    let base = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    kimi_rewrite_with_mtime_mints_incarnation(
+        base + std::time::Duration::from_nanos(100),
+        base + std::time::Duration::from_nanos(200),
+    );
+}
+
+#[test]
+fn vanished_linked_source_reappearing_with_identical_bytes_keeps_a_new_incarnation() {
+    let profile = test_store_dir();
+    let root = profile.path().join("kimi-source");
+    let file = root.join("credentials/kimi-code.json");
+    write_linked_kimi_source(&root, "synthetic-A", "kimi-code.json");
+    let bytes = std::fs::read(&file).expect("read original credential bytes");
+    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
+    registry
+        .enroll(CredentialSourceKind::KimiCodeHome, &root, None)
+        .expect("enroll source");
+    let mut accounts = memory_accounts();
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("initial scan");
+    let original = accounts
+        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+        .expect("linked account remains present")
+        .incarnation;
+    std::fs::remove_file(&file).expect("remove source file");
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("missing scan");
+    let vanished = accounts
+        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+        .expect("linked account remains present")
+        .incarnation;
+    assert!(vanished > original);
+    assert!(
+        accounts
+            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+            .expect("linked account remains present")
+            .credential_digest
+            .is_none()
+    );
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("repeat missing scan");
+    assert_eq!(
+        accounts
+            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+            .expect("linked account remains present")
+            .incarnation,
+        vanished
+    );
+    std::fs::write(&file, bytes).expect("restore same credential bytes");
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("return scan");
+    assert!(
+        accounts
+            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+            .expect("linked account remains present")
+            .incarnation
+            > vanished,
+        "re-adoption after a missing source is another unproven intake"
+    );
+}
+
+#[test]
+fn partial_linked_source_preserves_incarnation_until_a_different_intake() {
+    let profile = test_store_dir();
+    let root = profile.path().join("kimi-source");
+    let file = root.join("credentials/kimi-code.json");
+    write_linked_kimi_source(&root, "synthetic-A", "kimi-code.json");
+    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
+    registry
+        .enroll(CredentialSourceKind::KimiCodeHome, &root, None)
+        .expect("enroll source");
+    let mut accounts = memory_accounts();
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("initial scan");
+    let original = accounts
+        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+        .expect("linked account remains present")
+        .incarnation;
+    std::fs::write(&file, b"{").expect("partial rewrite");
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("invalid scan");
+    let invalidated = accounts
+        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+        .expect("linked account remains present")
+        .incarnation;
+    assert_eq!(
+        invalidated, original,
+        "a partial write is not an account replacement"
+    );
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("repeat invalid scan");
+    assert_eq!(
+        accounts
+            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+            .expect("linked account remains present")
+            .incarnation,
+        invalidated
+    );
+    write_linked_kimi_source(&root, "synthetic-B", "kimi-code.json");
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("recovered scan");
+    let recovered = accounts
+        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+        .expect("linked account remains present");
+    assert!(recovered.incarnation > original);
+    assert!(recovered.credential_digest.is_some());
+}
+
+#[test]
+fn linked_codex_retained_last_refresh_mints_for_different_account() {
+    let profile = test_store_dir();
+    let root = profile.path().join("codex-source");
+    write_linked_codex_source(&root, "workspace-A", "a@example.test");
+    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
+    registry
+        .enroll(CredentialSourceKind::CodexHome, &root, None)
+        .expect("enroll source");
+    let mut accounts = memory_accounts();
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("A scan");
+    let first = accounts
+        .active_for_provider(OPENAI_OAUTH_PROVIDER_NAME)
+        .expect("linked account remains present")
+        .incarnation;
+    write_linked_codex_source(&root, "workspace-B", "b@example.test");
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("B scan");
+    assert!(
+        accounts
+            .active_for_provider(OPENAI_OAUTH_PROVIDER_NAME)
+            .expect("linked account remains present")
+            .incarnation
+            > first
+    );
 }
 
 /// The operator vocabulary for `haider account source add`. Every durable
@@ -16945,7 +17159,13 @@ async fn an_agent_owned_account_never_resolves_a_vault_secret_or_mints_a_placeho
         Arc::new(ProductionAccountBuilder::with_antigravity_root(root)),
     );
 
-    let (resolved, provider, fingerprint, keyless) = factory
+    let ResolvedAccountProvider {
+        account: resolved,
+        provider,
+        oauth_access_fingerprint: fingerprint,
+        active_no_auth: keyless,
+        ..
+    } = factory
         .resolve_provider(
             &antigravity_metadata("gemini-3.8-flash-high"),
             &ProviderTuning::default(),
@@ -17079,8 +17299,8 @@ fn a_secret_bearing_construction_for_the_supervised_agent_fails_closed() {
 /// MUTATION CHECK: drop the provider comparison from
 /// `resolve_selected_account`. Expected runtime failure: the API-key `gemini`
 /// alias is accepted for a `google-antigravity` session.
-#[test]
-fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias() {
+#[tokio::test]
+async fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias() {
     let work = antigravity_descriptor("google-antigravity-work");
     let personal = antigravity_descriptor("google-antigravity-personal");
     let gemini_key = CredentialDescriptor {
@@ -17111,6 +17331,7 @@ fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias()
     for descriptor in [&work, &personal] {
         let selected = factory
             .resolve_selected_account(GOOGLE_ANTIGRAVITY_PROVIDER_NAME, descriptor.alias.as_str())
+            .await
             .expect("an explicit Google alias selects deterministically");
         assert_eq!(selected.descriptor.alias, descriptor.alias);
         assert!(selected.rotation.is_none(), "an explicit pin never rotates");
@@ -17119,10 +17340,12 @@ fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias()
     // Another provider's alias is refused, in BOTH directions.
     let error = factory
         .resolve_selected_account(GOOGLE_ANTIGRAVITY_PROVIDER_NAME, gemini_key.alias.as_str())
+        .await
         .expect_err("an API-key gemini alias is not a Google Antigravity account");
     assert_eq!(error.code, ErrorCode::InvalidArgument);
     let error = factory
         .resolve_selected_account(GEMINI_PROVIDER_NAME, work.alias.as_str())
+        .await
         .expect_err("a Google Antigravity alias is not an API-key gemini account");
     assert_eq!(error.code, ErrorCode::InvalidArgument);
 
@@ -17134,11 +17357,13 @@ fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias()
     assert!(
         factory
             .resolve_selected_account(GOOGLE_ANTIGRAVITY_PROVIDER_NAME, work.alias.as_str())
+            .await
             .is_err(),
         "the removed alias is gone"
     );
     let survivor = factory
         .resolve_selected_account(GOOGLE_ANTIGRAVITY_PROVIDER_NAME, personal.alias.as_str())
+        .await
         .expect("the surviving Google alias is untouched");
     assert_eq!(survivor.descriptor.alias, personal.alias);
 
@@ -18331,6 +18556,4118 @@ async fn public_catalog_refresh_bypasses_credentials_and_keeps_provider_failures
     }
     while tasks.join_next().await.is_some() {}
     store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn keyless_typed_usage_limit_and_transient_429_do_not_require_a_stored_credential() {
+    let provider = "ollama";
+    let metadata = haider_protocol::session::SessionMetadataV1 {
+        model_catalog_key: None,
+        resolved_model: None,
+        selection_epoch: None,
+        route_reset_epoch: None,
+        budget_clamp_notice_epoch: None,
+        resolved_route_alias: None,
+        resolved_route_seen: false,
+        launch_origin: None,
+        workspace_allocation: None,
+        provider_base_url: None,
+        provider_rebind_id: None,
+        cwd: "/tmp/keyless-dispatch".to_owned(),
+        provider: provider.to_owned(),
+        account_alias: None,
+        model: "llama3.1:8b".to_owned(),
+        max_tokens: 64,
+        max_tokens_source: None,
+        permission_overrides: None,
+        interaction_mode: Default::default(),
+        system_prompt_version: None,
+        title: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        context_economy: Default::default(),
+        created_at_ms: 1,
+        agent_type: None,
+    };
+    let factory = AccountsProviderFactory::new_with_management(
+        Arc::new(StdMutex::new(Vec::new())),
+        ManagementSnapshot::new(
+            0,
+            Vec::new(),
+            vec![keyless_summary(provider, "http://127.0.0.1:11434/v1")],
+        ),
+        VaultProvision::Available(Arc::new(MemoryVault::default()) as Arc<dyn Vault>),
+        Arc::new(ProductionAccountBuilder::default()),
+    );
+    let resolver =
+        AccountsAttemptResolver::new(factory, metadata, ProviderTuning::default(), None, true);
+    for limit in [
+        None,
+        Some(haider_provider::UsageLimitInfo {
+            window: "weekly".into(),
+            resets_at_ms: Some(unix_ms_after(Duration::from_secs(5))),
+            source: haider_provider::UsageLimitSource::BodyTyped,
+            credit_offer: false,
+        }),
+    ] {
+        let error =
+            haider_provider::ProviderError::new(ProviderErrorKind::RateLimited, "fake limit")
+                .with_usage_limit(limit);
+        assert!(matches!(
+            resolver
+                .resolve(&CredentialAlias::new(provider), &error)
+                .await
+                .expect("no credential bookkeeping"),
+            haider_core::ProviderAttemptDecision::Wait
+        ));
+    }
+}
+
+#[tokio::test]
+async fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
+    let (resolver, current) = fallback_chain_resolver_fixture();
+    let factory = resolver.factory;
+    let mut metadata = resolver.metadata;
+    metadata.account_alias = None;
+    metadata.provider_base_url = None;
+    let now = unix_ms_after(Duration::ZERO);
+    let descriptor = CredentialDescriptor {
+        credential_digest: None,
+        incarnation: 0,
+        alias: CredentialAlias::new("new-alternate"),
+        provider: metadata.provider.clone(),
+        base_url: None,
+        auth_method: AuthMethod::OAuth,
+        identity: "synthetic".into(),
+        status: CredentialStatus::Ok,
+        active: false,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    let mut current_descriptor = descriptor.clone();
+    current_descriptor.alias = current.clone();
+    let legacy_context = haider_core::UsageMeterAccount {
+        descriptor: current_descriptor,
+        revision: None,
+    };
+    for (status, model, expected) in [
+        (CredentialStatus::Ok, "claude-sonnet-4", true),
+        (CredentialStatus::Expired, "claude-sonnet-4", false),
+        (
+            CredentialStatus::NeedsAttention {
+                reason: CredentialAttentionReason::SourceGone,
+            },
+            "claude-sonnet-4",
+            false,
+        ),
+        (CredentialStatus::Revoked, "claude-sonnet-4", false),
+        (
+            CredentialStatus::Limited {
+                until_ms: now - 1,
+                window: Some("weekly".into()),
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+            "claude-sonnet-4",
+            true,
+        ),
+        (
+            CredentialStatus::Limited {
+                until_ms: now + 18_000_000,
+                window: Some("weekly".into()),
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+            "claude-sonnet-4",
+            false,
+        ),
+        (
+            CredentialStatus::Limited {
+                until_ms: now + 18_000_000,
+                window: Some("weekly_opus".into()),
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+            "claude-sonnet-4",
+            true,
+        ),
+        (
+            CredentialStatus::Limited {
+                until_ms: now + 18_000_000,
+                window: Some("weekly_opus".into()),
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+            "claude-opus-4",
+            false,
+        ),
+    ] {
+        let mut alternate = descriptor.clone();
+        alternate.status = status;
+        *factory.snapshot.lock().expect("snapshot") = vec![alternate];
+        metadata.model = model.into();
+        assert_eq!(
+            matches!(
+                AutomaticAlternate {
+                    descriptors: &factory.snapshot.lock().expect("snapshot"),
+                    provider: &metadata.provider,
+                    model: Some(&metadata.model),
+                }
+                .on_limited(&current, u64::MAX),
+                RotationDecision::RotateTo(_)
+            ),
+            expected,
+            "model={model}"
+        );
+    }
+    metadata.model = "claude-sonnet-4".into();
+    for (sonnet_reset, expected) in [(now - 1, true), (now + 18_000_000, false)] {
+        let mut alternate = descriptor.clone();
+        alternate.status = CredentialStatus::Limited {
+            until_ms: now + 18_000_000,
+            window: Some("weekly_opus".into()),
+            reset_unknown: false,
+            additional_windows: vec![haider_protocol::credential::LimitedWindowV1 {
+                until_ms: sonnet_reset,
+                window: Some("weekly_sonnet".into()),
+                reset_unknown: false,
+            }],
+        };
+        *factory.snapshot.lock().expect("snapshot") = vec![alternate];
+        assert_eq!(
+            matches!(
+                AutomaticAlternate {
+                    descriptors: &factory.snapshot.lock().expect("snapshot"),
+                    provider: &metadata.provider,
+                    model: Some(&metadata.model),
+                }
+                .on_limited(&current, u64::MAX),
+                RotationDecision::RotateTo(_)
+            ),
+            expected,
+            "all simultaneous windows that cover the requested model must free"
+        );
+    }
+    *factory.snapshot.lock().expect("snapshot") = vec![descriptor.clone()];
+    metadata.account_alias = Some(current.as_str().into());
+    assert!(
+        factory
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await
+            .is_none(),
+        "pinned alias stays pinned"
+    );
+    metadata.account_alias = None;
+    metadata.provider_base_url = Some("http://127.0.0.1:9".into());
+    assert!(
+        factory
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await
+            .is_none(),
+        "pinned origin stays pinned"
+    );
+    metadata.provider_base_url = None;
+    let mut repaired = descriptor.clone();
+    repaired.alias = current.clone();
+    *factory.snapshot.lock().expect("snapshot") = vec![repaired];
+    assert_eq!(
+        factory
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await,
+        Some(haider_protocol::state::RunResumeCauseV1::Reset),
+        "same alias re-authentication clears the wait"
+    );
+    metadata.provider_base_url = None;
+    let mut other = descriptor;
+    other.provider = "unrelated".into();
+    *factory.snapshot.lock().expect("snapshot") = vec![other];
+    assert!(
+        factory
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn parked_current_quota_refresh_preserves_timer_and_unknown_cadence() {
+    let (resolver, current) = fallback_chain_resolver_fixture();
+    let factory = resolver.factory;
+    let mut metadata = resolver.metadata;
+    metadata.model = "claude-sonnet-4".into();
+    metadata.account_alias = Some(current.as_str().into());
+    metadata.provider_base_url = None;
+    let now = unix_ms_after(Duration::ZERO);
+    let future = now + 18_000_000;
+    let past = now - 1;
+    let limited =
+        |window: &str, until_ms, reset_unknown, additional_windows| CredentialStatus::Limited {
+            until_ms,
+            window: Some(window.into()),
+            reset_unknown,
+            additional_windows,
+        };
+    let sonnet = |until_ms| haider_protocol::credential::LimitedWindowV1 {
+        until_ms,
+        window: Some("weekly_sonnet".into()),
+        reset_unknown: false,
+    };
+    for (status, parked_window, parked_until, expected) in [
+        (
+            limited("weekly_sonnet", past, false, vec![]),
+            "weekly_sonnet",
+            Some(future),
+            true,
+        ),
+        (
+            limited("weekly_opus", future, false, vec![sonnet(past)]),
+            "weekly_sonnet",
+            Some(future),
+            true,
+        ),
+        (
+            limited("weekly_opus", future, false, vec![]),
+            "weekly_sonnet",
+            Some(future),
+            true,
+        ),
+        (
+            limited("weekly_sonnet", future, false, vec![]),
+            "weekly_sonnet",
+            Some(future),
+            false,
+        ),
+        (
+            limited("weekly_opus", future, false, vec![sonnet(future)]),
+            "weekly_sonnet",
+            Some(future),
+            false,
+        ),
+        (
+            limited("session_5h", future, false, vec![sonnet(past)]),
+            "weekly_sonnet",
+            Some(future),
+            false,
+        ),
+        // The ordinary reset retains its existing timer and per-run jitter.
+        (
+            limited("weekly_sonnet", past, false, vec![]),
+            "weekly_sonnet",
+            Some(past),
+            false,
+        ),
+        // Expired unknown cooldowns retain the bounded Reprobe cadence.
+        (
+            limited("weekly_sonnet", past, true, vec![]),
+            "weekly_sonnet",
+            None,
+            false,
+        ),
+        (
+            limited("weekly", past, true, vec![]),
+            "weekly_sonnet",
+            Some(future),
+            false,
+        ),
+        // A scope mismatch in an unchanged provider error is not a new event.
+        (
+            limited("weekly_opus", future, false, vec![]),
+            "weekly_opus",
+            Some(future),
+            false,
+        ),
+        (
+            limited("weekly_opus", future, true, vec![]),
+            "weekly_opus",
+            None,
+            false,
+        ),
+        (
+            limited("weekly_opus", future, false, vec![]),
+            "weekly_sonnet",
+            None,
+            true,
+        ),
+    ] {
+        let descriptor = CredentialDescriptor {
+            credential_digest: None,
+            incarnation: 0,
+            alias: current.clone(),
+            provider: metadata.provider.clone(),
+            base_url: None,
+            auth_method: AuthMethod::OAuth,
+            identity: "synthetic".into(),
+            status,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        };
+        *factory.snapshot.lock().expect("snapshot") = vec![descriptor];
+        let parked_limit = haider_provider::UsageLimitInfo {
+            window: parked_window.into(),
+            resets_at_ms: parked_until,
+            source: haider_provider::UsageLimitSource::Unknown,
+            credit_offer: false,
+        };
+        let legacy_context = haider_core::UsageMeterAccount {
+            descriptor: factory.snapshot.lock().expect("snapshot")[0].clone(),
+            revision: None,
+        };
+        assert_eq!(
+            factory
+                .parked_account_resume_cause(
+                    &metadata,
+                    current.as_str(),
+                    Some(&parked_limit),
+                    Some(&legacy_context),
+                    None
+                )
+                .await,
+            expected.then_some(haider_protocol::state::RunResumeCauseV1::Reset),
+            "window={parked_window}, original={parked_until:?}"
+        );
+    }
+    let legacy_context = haider_core::UsageMeterAccount {
+        descriptor: factory.snapshot.lock().expect("snapshot")[0].clone(),
+        revision: None,
+    };
+    assert!(
+        factory
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await
+            .is_none(),
+        "a quota refresh needs the original park context"
+    );
+}
+
+// Production receipt-failure regression adapted from the independent Astra probe.
+#[tokio::test]
+async fn astra_gate_fixed_display_failed_receipt_held_plan() {
+    production_api_intake_meter_receipt_boundary(true).await;
+}
+
+#[tokio::test]
+async fn intake_meter_production_legacy_api_failed_receipt() {
+    production_api_intake_meter_receipt_boundary(false).await;
+}
+
+async fn production_api_intake_meter_receipt_boundary(with_receipt: bool) {
+    use crate::haider_code_plan::PlanMeterValues;
+    use crate::usage_report::{ReqwestUsageMeterHttp, UsageMeterHttp, UsageReportService};
+    use haider_core::UsageLimitMeter;
+    use haider_protocol::usage::{HaiderCodePlanSnapshotV1, HaiderCodeWeeklyAllowanceV1};
+    struct SyntheticSuccess {
+        lock_path: Option<std::path::PathBuf>,
+        writer: StdMutex<Option<rusqlite::Connection>>,
+    }
+    #[async_trait::async_trait]
+    impl CredentialValidator for SyntheticSuccess {
+        fn supports(&self, provider: &str) -> bool {
+            provider == "haider-code"
+        }
+        async fn validate(
+            &self,
+            _: &str,
+            _: &str,
+            secret: &[u8],
+            _: Option<&str>,
+        ) -> Result<ValidatedIdentity, ValidationError> {
+            assert_eq!(secret, b"ASTRA_SYNTHETIC_REPLACEMENT");
+            if let Some(path) = &self.lock_path {
+                let connection =
+                    rusqlite::Connection::open(path).expect("independent synthetic writer");
+                connection
+                    .execute_batch("BEGIN IMMEDIATE")
+                    .expect("real SQLite write contention after receipt claim");
+                *self.writer.lock().expect("owned writer") = Some(connection);
+            }
+            Ok(ValidatedIdentity {
+                identity: "haider code api key".into(),
+            })
+        }
+    }
+    let mut inherited = Vec::new();
+    for fail_receipt in [false, true] {
+        for credits in [0.0, 5.0] {
+            let dir = test_store_dir();
+            let store = open_store(dir.path()).await;
+            let alias = CredentialAlias::new("astra-held-rekey");
+            let mut accounts =
+                AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                    .expect("real synthetic descriptor file store");
+            accounts
+                .add(CredentialDescriptor {
+                    credential_digest: None,
+                    incarnation: 0,
+                    alias: alias.clone(),
+                    provider: "haider-code".into(),
+                    base_url: None,
+                    auth_method: AuthMethod::ApiKey,
+                    identity: "haider code api key".into(),
+                    status: CredentialStatus::Ok,
+                    active: true,
+                    label: None,
+                    account_identity: Some(api_key_identity(
+                        "haider-code",
+                        b"ASTRA_SYNTHETIC_ORIGINAL",
+                    )),
+                    created_at_ms: None,
+                })
+                .expect("seed synthetic account A");
+            let original = accounts.get(&alias).expect("original").clone();
+            let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+            let vault = MemoryVault::new();
+            vault
+                .put(&alias, b"ASTRA_SYNTHETIC_ORIGINAL")
+                .expect("seed synthetic vault");
+            if with_receipt {
+                store
+                    .account_add_claim_receipt(
+                        "astra-initial".into(),
+                        "astra-initial".into(),
+                        serde_json::json!({"alias":alias,"provider":"haider-code"}).to_string(),
+                    )
+                    .await
+                    .expect("claim initial");
+                store
+                    .finalize_account_add_receipt(
+                        "astra-initial".into(),
+                        haider_store::AccountAddReceiptResponse {
+                            descriptor: original.clone(),
+                        },
+                    )
+                    .await
+                    .expect("commit initial");
+            }
+            let now = 1_777_075_200_000;
+            let meter = UsageReportService::with_clock(
+                snapshot.clone(),
+                None,
+                Arc::new(ReqwestUsageMeterHttp::new()) as Arc<dyn UsageMeterHttp>,
+                Box::new(move || now),
+            )
+            .with_account_store(store.clone());
+            let original_quota = resolved_quota_account(&store, &original)
+                .await
+                .expect("original quota identity");
+            meter
+                .capture_haider_code_plan_status(
+                    &store,
+                    alias.clone(),
+                    HaiderCodePlanSnapshotV1 {
+                        plan: Some("go".into()),
+                        plan_label: None,
+                        weekly_allowance: Some(HaiderCodeWeeklyAllowanceV1 {
+                            percent_remaining: Some(0.0),
+                            state: None,
+                            resets_at_ms: Some(now + 300_000),
+                            grace_until_ms: None,
+                        }),
+                        usage_credits_usd: Some(credits),
+                        auto_topup_enabled: Some(false),
+                        hold: None,
+                        models_live: None,
+                        refresh_after_s: None,
+                        cached: Some(false),
+                    },
+                    PlanMeterValues::default(),
+                )
+                .await
+                .expect("capture A plan without any network request");
+            assert_eq!(
+                meter.overage_funded("haider-code", &alias).await,
+                credits > 0.0
+            );
+            assert_eq!(
+                meter
+                    .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                    .await
+                    .is_some(),
+                credits == 0.0
+            );
+            let validator = SyntheticSuccess {
+                lock_path: fail_receipt.then(|| dir.path().join("store.sqlite")),
+                writer: StdMutex::new(None),
+            };
+            let mut providers = test_provider_registry();
+            let refresh_fences = RefreshFenceRegistry::default();
+            let mut pending = HashMap::new();
+            let mut discoveries = AutomaticCatalogDiscoveryQueue::new(true);
+            let (sink, mut frames) = channel_sink();
+            handle_login(
+                &refresh_fences,
+                &store,
+                &mut accounts,
+                &vault,
+                &validator,
+                &snapshot,
+                None,
+                &mut providers,
+                "astra-synthetic",
+                "fake-model",
+                &mut pending,
+                &mut discoveries,
+                &HashSet::new(),
+                LoginJob {
+                    command_id: "astra-replacement".into(),
+                    provider: "haider-code".into(),
+                    display_alias: Some(alias.as_str().into()),
+                    validation_model: Some("fake-model".into()),
+                    replace_existing: true,
+                    secret: Some(Zeroizing::new(b"ASTRA_SYNTHETIC_REPLACEMENT".to_vec())),
+                    route: LoginRoute {
+                        request_id: RequestId::new("astra-replacement"),
+                        sink,
+                    },
+                },
+            )
+            .await;
+            let response = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+                .await
+                .expect("response deadline")
+                .expect("response");
+            if fail_receipt {
+                assert_eq!(expect_error(response).0, ERROR_CODE_PROVIDER_ERROR);
+            } else {
+                assert!(matches!(
+                    response,
+                    WireFrame::Response {
+                        body: ResponseBody::AccountLoginApi { .. },
+                        ..
+                    }
+                ));
+            }
+            if fail_receipt {
+                let writer = validator
+                    .writer
+                    .lock()
+                    .expect("owned writer")
+                    .take()
+                    .expect("contention existed");
+                writer
+                    .execute_batch("ROLLBACK")
+                    .expect("release only our synthetic write transaction");
+                assert!(
+                    store.profile_fault().is_none(),
+                    "StoreLocked is transient and does not latch the profile fault fence"
+                );
+                println!("ASTRA_INTAKE real_sqlite_contention_released=true profile_fault=false");
+            }
+            assert_eq!(
+                vault
+                    .resolve(&alias)
+                    .expect("resolved credential")
+                    .expose_secret(),
+                b"ASTRA_SYNTHETIC_REPLACEMENT"
+            );
+            let resolved = resolve_account(
+                &store,
+                &mut accounts,
+                &vault,
+                &snapshot,
+                None,
+                &mut providers,
+                &mut discoveries,
+                "haider-code",
+                None,
+                None,
+            )
+            .await
+            .expect("resolve actual account after login response");
+            assert_eq!(resolved.descriptor.identity, "haider code api key");
+            assert_eq!(
+                resolved.quota_account.is_none(),
+                fail_receipt,
+                "the production resolver fences pending intake metadata"
+            );
+            let snapshot_is_a =
+                snapshot.lock().expect("snapshot")[0].account_identity == original.account_identity;
+            assert!(
+                !snapshot_is_a,
+                "execution snapshot publishes B before finalization; management remains committed separately"
+            );
+            let persisted =
+                AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                    .expect("reload actual descriptor file after replacement");
+            assert_eq!(
+                persisted.get(&alias).expect("persisted B").account_identity,
+                resolved.descriptor.account_identity,
+                "the executable B descriptor was actually saved to disk"
+            );
+            assert_ne!(
+                resolved.descriptor.account_identity,
+                original.account_identity
+            );
+            println!("ASTRA_INTAKE descriptor_file_is_B=true");
+            let funded = meter.overage_funded("haider-code", &alias).await;
+            let limit = meter
+                .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                .await;
+            println!(
+                "ASTRA_INTAKE with_receipt={with_receipt} fail_receipt={fail_receipt} credits={credits} credential_is_B=true snapshot_is_A={} funded={funded} cached_limit={}",
+                snapshot_is_a,
+                limit.is_some()
+            );
+            if !fail_receipt {
+                assert!(
+                    !funded && limit.is_none(),
+                    "successful replacement negative control"
+                );
+            }
+            if funded || limit.is_some() {
+                inherited.push((fail_receipt, credits, funded, limit.is_some()));
+            }
+            if fail_receipt {
+                assert!(
+                    store.account_incarnation_revision(&alias).await.is_ok(),
+                    "receipt failure did not prevent metadata reads"
+                );
+            }
+            store.close().await.expect("close synthetic store");
+            if !with_receipt && fail_receipt {
+                // Reload the actual external descriptor and durable reservation,
+                // then run the production pre-ready reconciliation on MemoryVault.
+                let restarted_store = open_store(dir.path()).await;
+                let mut restarted_accounts = AccountStore::new(Box::new(JsonFileStore::new(
+                    dir.path(),
+                ))
+                    as Box<dyn StoreLike>)
+                .expect("reload B after restart");
+                assert!(
+                    restarted_store
+                        .account_meter_incarnation(&alias)
+                        .await
+                        .expect("pending survived restart")
+                        .is_none()
+                );
+                let restarted_vault: Arc<dyn Vault> = Arc::new(vault);
+                reconcile_login_receipts(
+                    &restarted_store,
+                    &mut restarted_accounts,
+                    &VaultProvision::Available(restarted_vault.clone()),
+                )
+                .await
+                .expect("reconcile external B");
+                refresh_resolver_snapshot(&snapshot, &restarted_accounts);
+                let restarted_meter = UsageReportService::with_clock(
+                    snapshot.clone(),
+                    None,
+                    Arc::new(ReqwestUsageMeterHttp::new()),
+                    Box::new(move || now),
+                )
+                .with_account_store(restarted_store.clone());
+                assert!(
+                    restarted_meter
+                        .current_identity("haider-code", &alias)
+                        .await
+                        .is_none(),
+                    "an in-place re-key remains ambiguous after restart and cannot use A's quota"
+                );
+                assert!(!restarted_meter.overage_funded("haider-code", &alias).await);
+                assert!(
+                    restarted_meter
+                        .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                        .await
+                        .is_none()
+                );
+                // R10 requires a fresh-stage same-command retry for an in-place
+                // re-key. It must retain B's external identity and finish the
+                // reservation before enabling B's own quota context.
+                let retry_validator = SyntheticSuccess {
+                    lock_path: None,
+                    writer: StdMutex::new(None),
+                };
+                let (retry_sink, mut retry_frames) = channel_sink();
+                handle_login(
+                    &refresh_fences,
+                    &restarted_store,
+                    &mut restarted_accounts,
+                    restarted_vault.as_ref(),
+                    &retry_validator,
+                    &snapshot,
+                    None,
+                    &mut providers,
+                    "astra-synthetic",
+                    "fake-model",
+                    &mut HashMap::new(),
+                    &mut discoveries,
+                    &HashSet::new(),
+                    LoginJob {
+                        command_id: "astra-replacement".into(),
+                        provider: "haider-code".into(),
+                        display_alias: Some(alias.as_str().into()),
+                        validation_model: Some("fake-model".into()),
+                        replace_existing: true,
+                        secret: Some(Zeroizing::new(b"ASTRA_SYNTHETIC_REPLACEMENT".to_vec())),
+                        route: LoginRoute {
+                            request_id: RequestId::new("astra-replacement-retry"),
+                            sink: retry_sink,
+                        },
+                    },
+                )
+                .await;
+                assert!(matches!(
+                    retry_frames.try_recv().expect("production retry response"),
+                    WireFrame::Response {
+                        body: ResponseBody::AccountLoginApi { .. },
+                        ..
+                    }
+                ));
+                let repaired = restarted_meter
+                    .current_identity("haider-code", &alias)
+                    .await
+                    .expect("B meter identity after reconciliation");
+                assert!(repaired.matches_descriptor(&resolved.descriptor));
+                let fresh_b = HaiderCodePlanSnapshotV1 {
+                    plan: Some("go".into()),
+                    plan_label: None,
+                    weekly_allowance: Some(HaiderCodeWeeklyAllowanceV1 {
+                        percent_remaining: Some(0.0),
+                        state: None,
+                        resets_at_ms: Some(now + 600_000),
+                        grace_until_ms: None,
+                    }),
+                    usage_credits_usd: Some(7.0),
+                    auto_topup_enabled: Some(false),
+                    hold: None,
+                    models_live: None,
+                    refresh_after_s: None,
+                    cached: Some(false),
+                };
+                restarted_meter
+                    .capture_haider_code_plan_status(
+                        &restarted_store,
+                        alias.clone(),
+                        fresh_b,
+                        PlanMeterValues::default(),
+                    )
+                    .await
+                    .expect("synthetic B funding after repair");
+                assert!(
+                    restarted_meter
+                        .overage_funded_for_request("haider-code", &alias, Some(&repaired))
+                        .await
+                );
+                assert!(
+                    !restarted_meter
+                        .overage_funded_for_request("haider-code", &alias, Some(&original_quota))
+                        .await
+                );
+                assert!(restarted_store.profile_fault().is_none());
+                restarted_store
+                    .close()
+                    .await
+                    .expect("close restarted store");
+            }
+        }
+    }
+    assert!(
+        inherited.is_empty(),
+        "replacement credential inherited original account's held plan: {inherited:?}"
+    );
+}
+
+async fn check_saved_account_wait_decisions(
+    store: SqliteStoreHandle,
+    accounts: AccountStore<Box<dyn StoreLike>>,
+    vault: Arc<dyn Vault>,
+    snapshot: AccountsSnapshot,
+    alias: &CredentialAlias,
+    quota: Option<haider_core::UsageMeterAccount>,
+) {
+    let provider = snapshot.lock().expect("snapshot")[0].provider.clone();
+    let mut actor = start_account_actor(AccountActorConfig {
+        store,
+        accounts,
+        vault: vault.clone(),
+        validator: Arc::new(ProviderCredentialValidator),
+        snapshot: snapshot.clone(),
+        management: None,
+        device_discovery: DeviceDiscoverySnapshot::new(false),
+        profile_id: "saved-account-wait".into(),
+        default_model: "fake-model".into(),
+        providers: test_provider_registry(),
+        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+        reserved_aliases: HashSet::new(),
+        refresh_fences: RefreshFenceRegistry::default(),
+        source_registry: empty_source_registry(),
+        source_snapshot: empty_source_snapshot(),
+    });
+    let broker = CredentialBroker::new(
+        vault.clone(),
+        OAuthProviderCatalog::default(),
+        snapshot.clone(),
+        actor.commands(),
+    )
+    .expect("broker");
+    let factory = AccountsProviderFactory::with_broker(
+        snapshot,
+        VaultProvision::Available(vault),
+        TuningRecordingBuilder::new(),
+        broker,
+    );
+    let mut metadata = enterprise_metadata(&provider, "fake-model");
+    for known in [false, true] {
+        let limit = haider_provider::UsageLimitInfo {
+            window: "weekly".into(),
+            resets_at_ms: known.then(|| unix_ms_after(Duration::from_secs(300))),
+            source: haider_provider::UsageLimitSource::BodyTyped,
+            credit_offer: false,
+        };
+        let health_at_park = factory
+            .record_usage_park(alias.as_str(), &limit, quota.as_ref())
+            .await
+            .expect("record usage wait");
+        for pinned in [false, true] {
+            metadata.account_alias = pinned.then(|| alias.as_str().to_owned());
+            assert_eq!(
+                factory
+                    .parked_account_resume_cause(
+                        &metadata,
+                        alias.as_str(),
+                        Some(&limit),
+                        quota.as_ref(),
+                        health_at_park.as_ref()
+                    )
+                    .await,
+                None,
+                "saved account must retain its provider wait: provider={provider}, known={known}, pinned={pinned}"
+            );
+        }
+    }
+    actor.shutdown().await;
+}
+
+/// Exercise the actor's completion CALL SITE, not just its predicate. A
+/// retired producer must neither publish rows nor write them to SQLite.
+#[tokio::test]
+async fn actor_completion_after_incarnation_mint_rejects_retired_producer() {
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    let mut accounts = memory_accounts();
+    accounts
+        .add(CredentialDescriptor {
+            incarnation: 0,
+            credential_digest: Some("synthetic-A".into()),
+            alias: CredentialAlias::new("work"),
+            provider: KIMI_OAUTH_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: AuthMethod::OAuth,
+            identity: "synthetic".into(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        })
+        .expect("A");
+    let providers = ProviderRegistry::new(
+        Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
+        initial_provider_profiles(
+            &std::collections::BTreeSet::from([KIMI_OAUTH_PROVIDER_NAME.to_owned()]),
+            "unused",
+        ),
+        Arc::new(CachedProviderModelSource::default()),
+    )
+    .expect("authenticated catalog provider");
+    let retired = catalog_producer(
+        "actor-fence",
+        KIMI_OAUTH_PROVIDER_NAME,
+        &accounts,
+        &providers,
+    )
+    .expect("A producer");
+    accounts
+        .mint_incarnation(&CredentialAlias::new("work"))
+        .expect("new incarnation");
+    let current = catalog_producer(
+        "actor-fence",
+        KIMI_OAUTH_PROVIDER_NAME,
+        &accounts,
+        &providers,
+    )
+    .expect("B producer");
+    let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+    let management =
+        ManagementSnapshot::new(0, accounts.list().to_vec(), providers.summaries(&|_| true));
+    let mut actor = start_account_actor(AccountActorConfig {
+        store: store.clone(),
+        accounts,
+        vault: Arc::new(MemoryVault::new()),
+        validator: Arc::new(ProviderCredentialValidator),
+        snapshot,
+        management: Some(management.clone()),
+        device_discovery: DeviceDiscoverySnapshot::new(true),
+        profile_id: "actor-fence".into(),
+        default_model: "unused".into(),
+        providers,
+        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+        reserved_aliases: HashSet::new(),
+        refresh_fences: RefreshFenceRegistry::default(),
+        source_registry: empty_source_registry(),
+        source_snapshot: empty_source_snapshot(),
+    });
+    let current_incarnation = current.incarnation;
+    let expected_active_cache_key = Some(current.cache_key.clone());
+    for (producer, slug, accepted) in [(retired, "a-private", false), (current, "b-current", true)]
+    {
+        let key = producer.cache_key.clone();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        actor
+            .commands()
+            .send(AccountCommand::ProviderModelsRefreshCompleted {
+                provider: KIMI_OAUTH_PROVIDER_NAME.into(),
+                account_alias: producer.alias.clone(),
+                explicit_account: false,
+                expected_active_cache_key: expected_active_cache_key.clone(),
+                producer,
+                cache_key: key.clone(),
+                cached: None,
+                result: ProviderModelsRefreshResult::Discovery(Ok(DiscoveredCatalog {
+                    models: vec![DiscoveredModel {
+                        slug: slug.into(),
+                        display_name: slug.into(),
+                        context_window: None,
+                        max_output_tokens: None,
+                        description: None,
+                        default_effort: None,
+                        supported_efforts: vec![],
+                        visible: true,
+                        priority: None,
+                        use_responses_lite: None,
+                        extensions: None,
+                    }],
+                    etag: None,
+                })),
+                completed: ProviderModelsRefreshCompletion::internal(sender),
+            })
+            .await
+            .expect("completion command");
+        let result = tokio::time::timeout(Duration::from_secs(10), receiver)
+            .await
+            .expect("completion deadline")
+            .expect("completion");
+        assert_eq!(
+            result.is_ok(),
+            accepted,
+            "actor must fence the retired producer"
+        );
+        assert_eq!(
+            store
+                .provider_models(key.into())
+                .await
+                .expect("durable rows")
+                .is_some(),
+            accepted
+        );
+        let view = management.read().expect("management");
+        assert!(
+            !view
+                .providers
+                .iter()
+                .any(|row| row.models.contains(&"a-private".into()))
+        );
+        if accepted {
+            let summary = view
+                .providers
+                .iter()
+                .find(|row| row.provider == KIMI_OAUTH_PROVIDER_NAME)
+                .expect("current summary");
+            let scope = summary
+                .catalog_scope
+                .as_ref()
+                .expect("authenticated catalog owner");
+            assert_eq!(scope.account_alias.as_deref(), Some("work"));
+            assert_eq!(scope.account_incarnation, current_incarnation);
+            assert!(!scope.key.is_empty());
+        }
+    }
+    actor.shutdown().await;
+    store.close().await.expect("close");
+}
+
+#[test]
+fn transient_linked_source_failure_preserves_proof_and_recovery_requeues() {
+    let profile = test_store_dir();
+    let root = profile.path().join("kimi-source");
+    write_linked_kimi_source(&root, "synthetic-A", "kimi-code.json");
+    let file = root.join("credentials/kimi-code.json");
+    let bytes = std::fs::read(&file).expect("source bytes");
+    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("registry");
+    registry
+        .enroll(CredentialSourceKind::KimiCodeHome, &root, None)
+        .expect("enroll");
+    let mut accounts = memory_accounts();
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("initial scan");
+    let original = accounts
+        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+        .expect("A")
+        .clone();
+    std::fs::write(&file, b"{").expect("partial write");
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("partial scan");
+    let partial = accounts
+        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+        .expect("partial")
+        .clone();
+    assert_eq!(original.incarnation, partial.incarnation);
+    assert_eq!(original.credential_digest, partial.credential_digest);
+    std::fs::write(&file, bytes).expect("restore source");
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("recovery");
+    assert_eq!(
+        original.incarnation,
+        accounts
+            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
+            .expect("recovered")
+            .incarnation
+    );
+    let mut providers = ProviderRegistry::new(
+        Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
+        initial_provider_profiles(
+            &std::collections::BTreeSet::from([KIMI_OAUTH_PROVIDER_NAME.to_owned()]),
+            "unused",
+        ),
+        Arc::new(CachedProviderModelSource::default()),
+    )
+    .expect("linked provider registry");
+    let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
+    clear_catalogs_after_account_change(&[partial], &accounts, &mut providers, &mut pending);
+    assert!(pending.providers.contains(KIMI_OAUTH_PROVIDER_NAME));
+}
+
+#[tokio::test]
+async fn same_account_linked_rotation_race_completes_then_reconciles_and_retries() {
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    let root = dir.path().join("grok-source");
+    write_linked_grok_source(&root, "stable-user", "stable@example.test");
+    let mut sources = CredentialSourceRegistry::load(dir.path()).expect("registry");
+    sources
+        .enroll(CredentialSourceKind::GrokHome, &root, None)
+        .expect("enroll");
+    let mut accounts = memory_accounts();
+    reconcile_credential_sources(&mut sources, &mut accounts).expect("A scan");
+    let incarnation = accounts
+        .active_for_provider(GROK_OAUTH_PROVIDER_NAME)
+        .expect("A")
+        .incarnation;
+    let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+    let sources = Arc::new(StdMutex::new(sources));
+    let file = root.join("auth.json");
+    let bytes = std::fs::read_to_string(&file).expect("synthetic source");
+    std::fs::write(
+        &file,
+        bytes.replace("grok-access-token-fixture", "grok-access-token-rotated"),
+    )
+    .expect("same-user rotation");
+    let providers = ProviderRegistry::new(
+        Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
+        initial_provider_profiles(
+            &std::collections::BTreeSet::from([GROK_OAUTH_PROVIDER_NAME.to_owned()]),
+            "unused",
+        ),
+        Arc::new(CachedProviderModelSource::default()),
+    )
+    .expect("linked provider registry");
+    let (commands, mut received) = mpsc::channel(8);
+    let broker = CredentialBroker::new(
+        Arc::new(MemoryVault::new()),
+        OAuthProviderCatalog::default(),
+        snapshot,
+        commands.clone(),
+    )
+    .expect("broker");
+    let discoverer: Arc<dyn ProviderModelDiscoverer> = Arc::new(BlockingModelDiscoverer {
+        started: tokio::sync::Notify::new(),
+        release: tokio::sync::Notify::new(),
+        seen: StdMutex::new(Vec::new()),
+        results: StdMutex::new(std::collections::VecDeque::new()),
+    });
+    let mut tasks = JoinSet::new();
+    let mut routes = HashMap::new();
+    let mut followers = HashMap::new();
+    let mut refreshing = HashSet::new();
+    begin_provider_models_refresh(
+        &store,
+        &accounts,
+        &providers,
+        "race-profile",
+        &sources,
+        Some(&broker),
+        &discoverer,
+        &commands,
+        &mut tasks,
+        &mut routes,
+        &mut followers,
+        &mut refreshing,
+        GROK_OAUTH_PROVIDER_NAME.into(),
+        None,
+        ProviderModelsRefreshCompletion::Automatic,
+    )
+    .await;
+    let first = tokio::time::timeout(Duration::from_secs(10), received.recv())
+        .await
+        .expect("completion deadline")
+        .expect("completion");
+    assert!(matches!(
+        first,
+        AccountCommand::ProviderModelsRefreshCompleted {
+            result: ProviderModelsRefreshResult::Credential(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(10), received.recv())
+            .await
+            .expect("reconcile deadline"),
+        Some(AccountCommand::ReconcileSources)
+    ));
+    reconcile_credential_sources(&mut sources.lock().expect("registry"), &mut accounts)
+        .expect("B scan");
+    assert_eq!(
+        accounts
+            .active_for_provider(GROK_OAUTH_PROVIDER_NAME)
+            .expect("B")
+            .incarnation,
+        incarnation
+    );
+    let retry = tokio::time::timeout(Duration::from_secs(10), received.recv())
+        .await
+        .expect("retry deadline")
+        .expect("retry");
+    let AccountCommand::RetryCatalogAfterSourceReconcile { provider } = retry else {
+        panic!("expected catalog retry");
+    };
+    let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
+    retry_catalog_after_source_reconcile(&provider, &accounts, &providers, &sources, &mut pending);
+    assert!(pending.providers.contains(GROK_OAUTH_PROVIDER_NAME));
+    // An unreadable source must not create an unbounded retry loop.
+    std::fs::write(&file, b"{").expect("partial write");
+    let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
+    retry_catalog_after_source_reconcile(&provider, &accounts, &providers, &sources, &mut pending);
+    assert!(pending.is_empty());
+    while tasks.join_next().await.is_some() {}
+    store.close().await.expect("close");
+}
+
+#[test]
+fn frozen_resilience_selections_are_fenced_by_active_incarnation() {
+    let mut accounts = memory_accounts();
+    accounts
+        .add(CredentialDescriptor {
+            incarnation: 0,
+            credential_digest: Some("synthetic".into()),
+            alias: CredentialAlias::new("work"),
+            provider: OPENAI_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: AuthMethod::ApiKey,
+            identity: "synthetic".into(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        })
+        .expect("A");
+    let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+    let factory = AccountsProviderFactory::new(
+        snapshot.clone(),
+        VaultProvision::Unsupported,
+        Arc::new(ProductionAccountBuilder::default()),
+    )
+    .with_resilience(AccountsResilienceConfig {
+        fallback_chain: vec![ProviderTargetV1 {
+            provider: OPENAI_PROVIDER_NAME.into(),
+            model: Some("a-private".into()),
+        }],
+        promotion_targets: HashMap::new(),
+    });
+    let mut profile = test_provider_registry()
+        .summary(OPENAI_PROVIDER_NAME, &|_| true)
+        .expect("profile");
+    let mut model = profile.model_details[0].clone();
+    model.name = "a-private".into();
+    model.source = Some(haider_rpc::ModelDetailSourceWire::Remote);
+    profile.model_details = vec![model];
+    assert!(factory.resilience_model_is_current(&profile, "a-private"));
+    accounts
+        .mint_incarnation(&CredentialAlias::new("work"))
+        .expect("B");
+    *snapshot.lock().expect("snapshot") = accounts.list().to_vec();
+    assert!(!factory.resilience_model_is_current(&profile, "a-private"));
+    profile.model_details[0].source = Some(haider_rpc::ModelDetailSourceWire::Configured);
+    assert!(
+        factory.resilience_model_is_current(&profile, "a-private"),
+        "explicit configuration survives"
+    );
+}
+
+#[test]
+fn persisted_configured_deployment_turns_share_the_selection_availability_rule() {
+    let mut summary = keyless_summary("azure-test", "https://synthetic.openai.azure.com/openai/v1");
+    summary.models = vec!["my-deployment".into()];
+    summary.inventory = haider_rpc::ModelInventoryWire::Configured;
+    summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Advisory;
+    let management = ManagementSnapshot::new(0, Vec::new(), vec![summary.clone()]);
+    let factory = AccountsProviderFactory::new_with_management(
+        Arc::new(StdMutex::new(Vec::new())),
+        management.clone(),
+        VaultProvision::Unsupported,
+        Arc::new(ProductionAccountBuilder::default()),
+    );
+    let metadata = enterprise_metadata("azure-test", "my-deployment");
+    for (reason, selectable) in [
+        (
+            "model list not fetched — fetch models before selecting",
+            false,
+        ),
+        (
+            "server returned 503 for /models — retry model-list fetch",
+            true,
+        ),
+        (
+            "configured (unverified): server returned 404 for /models",
+            true,
+        ),
+    ] {
+        summary.availability = if selectable {
+            ProviderAvailabilityWire::Available
+        } else {
+            ProviderAvailabilityWire::Unavailable
+        };
+        summary.availability_reason = Some(reason.into());
+        management.publish(
+            1,
+            Vec::new(),
+            vec![summary.clone()],
+            HashMap::new(),
+            HashMap::new(),
+        );
+        let result = factory.admit_persisted_model(&metadata);
+        assert_eq!(result.is_ok(), selectable);
+        if !selectable {
+            assert_eq!(result.expect_err("refusal").message, reason);
+        }
+    }
+    // A FRESH successful empty list is definite negative evidence. (An aged
+    // one is uncertainty and stays selectable by the shared aging rule —
+    // `project_inventory_at_time`; the old fixture time of 1 ms was aged.)
+    let fresh_ms = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_millis(),
+    )
+    .expect("millisecond clock fits u64");
+    summary.inventory = haider_rpc::ModelInventoryWire::Fetched {
+        fetched_at_ms: fresh_ms,
+    };
+    summary.models.clear();
+    summary.availability = ProviderAvailabilityWire::Unavailable;
+    summary.availability_reason = Some("model list is empty".into());
+    management.publish(
+        2,
+        Vec::new(),
+        vec![summary.clone()],
+        HashMap::new(),
+        HashMap::new(),
+    );
+    assert!(factory.admit_persisted_model(&metadata).is_err());
+    summary.endpoint = Some("http://127.0.0.1:18123/v1".into());
+    summary.availability = ProviderAvailabilityWire::Unavailable;
+    management.publish(3, Vec::new(), vec![summary], HashMap::new(), HashMap::new());
+    assert!(
+        factory.admit_persisted_model(&metadata).is_err(),
+        "configured deployments share availability across origins"
+    );
+}
+
+#[test]
+fn management_read_ages_configured_admission_without_rewriting_the_published_list() {
+    let mut summary = keyless_summary("work", "http://127.0.0.1:19373/v1");
+    summary.catalog = haider_rpc::ProviderCatalogKindWire::Custom;
+    summary.configured_models = vec!["deployment".into()];
+    summary.models.clear();
+    summary.model_details.clear();
+    summary.default_model = None;
+    summary.inventory = haider_rpc::ModelInventoryWire::Fetched { fetched_at_ms: 1 };
+    summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Authoritative;
+    summary.availability = ProviderAvailabilityWire::Unavailable;
+    summary.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
+        key: "pending".into(),
+        account_alias: None,
+        account_incarnation: None,
+    });
+    summary.catalog_scope =
+        AccountsProviderFactory::descriptor_catalog_key(&summary, None).map(|key| {
+            haider_rpc::ProviderCatalogScopeWire {
+                target_incarnation: None,
+                source_key: None,
+                key,
+                account_alias: None,
+                account_incarnation: None,
+            }
+        });
+    let management = ManagementSnapshot::new(7, Vec::new(), vec![summary]);
+    let view = management.read().expect("aged view");
+    assert_eq!(view.revision, 7);
+    assert!(view.providers[0].model_is_selectable("deployment"));
+    assert!(
+        crate::model_select::ModelSelectionAuthority::new(None, Some(view.providers))
+            .validate_selection_with_status("work", None, "deployment")
+            .is_ok()
+    );
+    let factory = AccountsProviderFactory::new_with_management(
+        Arc::new(StdMutex::new(Vec::new())),
+        management.clone(),
+        VaultProvision::Unsupported,
+        Arc::new(ProductionAccountBuilder::default()),
+    );
+    assert!(
+        factory
+            .admit_persisted_model(&enterprise_metadata("work", "deployment"))
+            .is_ok()
+    );
+    assert!(
+        management
+            .inspect(|published| published.providers[0].models.is_empty())
+            .expect("raw snapshot")
+    );
+    let mut retired = management.read().expect("aged view").providers.remove(0);
+    retired.catalog_scope.as_mut().expect("producer scope").key = "retired-owner".into();
+    management.publish(8, Vec::new(), vec![retired], HashMap::new(), HashMap::new());
+    assert!(
+        factory
+            .admit_persisted_model(&enterprise_metadata("work", "deployment"))
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn pending_fetched_default_recovery_keeps_its_owner_and_drops_retired_owners() {
+    for (model, retire, expected) in [
+        ("a-private", false, Some("a-private")),
+        ("a-private", true, None),
+        ("configured-deployment", true, Some("configured-deployment")),
+    ] {
+        let dir = test_store_dir();
+        let store = open_store(dir.path()).await;
+        let mut accounts = memory_accounts();
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: Some("synthetic-A".into()),
+                alias: CredentialAlias::new("work"),
+                provider: "work".into(),
+                base_url: None,
+                auth_method: AuthMethod::ApiKey,
+                identity: "synthetic".into(),
+                status: CredentialStatus::Ok,
+                active: true,
+                label: None,
+                account_identity: None,
+                created_at_ms: None,
+            })
+            .expect("A");
+        let mut providers = test_provider_registry();
+        providers
+            .configure(ProviderConfigureInput {
+                provider: "work".into(),
+                api_family: Some(ProviderApiFamilyWire::OpenAiChatCompletions),
+                origin: Some("https://synthetic.example.test/v1".into()),
+                auth_requirement: Some(ProviderAuthRequirementWire::ApiKey),
+                enabled: true,
+                models: vec!["configured-deployment".into()],
+                default_model: Some("configured-deployment".into()),
+                response_open_timeout_ms: None,
+                chunk_idle_timeout_ms: None,
+                semantic_progress_timeout_ms: None,
+                trust: None,
+            })
+            .expect("provider");
+        let owner = catalog_selection_scope("work", &accounts, &providers);
+        providers
+            .reconcile_catalog_scope("work", owner.clone())
+            .expect("scope");
+        if model == "a-private" {
+            providers.replace_discovered_models(
+                "work".into(),
+                vec![DiscoveredModel {
+                    slug: model.into(),
+                    display_name: model.into(),
+                    context_window: None,
+                    max_output_tokens: None,
+                    description: None,
+                    default_effort: None,
+                    supported_efforts: vec![],
+                    visible: true,
+                    priority: None,
+                    use_responses_lite: None,
+                    extensions: None,
+                }],
+                u64::MAX,
+            );
+        } else {
+            providers.models_unsupported("work", "not supported".into());
+        }
+        providers
+            .set_default_model("work", model)
+            .expect("validated selection");
+        let (json, digest) = command_json(&SetDefaultModelIdentity {
+            provider: "work".into(),
+            model: model.into(),
+            expected_revision: 0,
+        })
+        .expect("identity");
+        store
+            .management_claim_receipt::<ProviderReceipt>(
+                "pending-default".into(),
+                ACCOUNT_SET_DEFAULT_MODEL_METHOD.into(),
+                digest,
+                json,
+                Some(
+                    serde_json::to_string(&SetDefaultModelRecovery {
+                        catalog_selection_key: owner,
+                    })
+                    .expect("recovery"),
+                ),
+                Some(0),
+            )
+            .await
+            .expect("claim");
+        if retire {
+            accounts
+                .mint_incarnation(&CredentialAlias::new("work"))
+                .expect("B");
+        }
+        providers.clear_discovered_models("work");
+        reconcile_provider_receipts(&store, "test-profile", &accounts, &mut providers)
+            .await
+            .expect("crash recovery");
+        assert_eq!(
+            providers
+                .get("work")
+                .expect("profile")
+                .default_model
+                .as_deref(),
+            expected
+        );
+        assert_eq!(
+            providers.get("work").expect("profile").configured_models,
+            ["configured-deployment"]
+        );
+        assert!(
+            store
+                .management_receipts(ACCOUNT_SET_DEFAULT_MODEL_METHOD.into())
+                .await
+                .expect("receipts")
+                .iter()
+                .all(|row| row.state == "committed")
+        );
+        store.close().await.expect("close");
+    }
+}
+
+/// Exercise the real vault-first login at the descriptor persistence boundary.
+/// A failed commit must not let a discovery read B's bytes as A, even when A
+/// was migrated without a credential digest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn api_key_login_fences_reads_until_commit_or_rollback() {
+    struct HeldDescriptorStore {
+        durable: StdMutex<Vec<CredentialDescriptor>>,
+        armed: std::sync::atomic::AtomicBool,
+        entered: tokio::sync::Notify,
+        released: (StdMutex<bool>, std::sync::Condvar),
+        fail: bool,
+    }
+    struct HeldStore(Arc<HeldDescriptorStore>);
+    impl StoreLike for HeldStore {
+        fn reserve_incarnation(&self, floor: u64) -> Result<u64, HaiderError> {
+            Ok(floor + 1)
+        }
+        fn load(&self) -> Result<Vec<CredentialDescriptor>, HaiderError> {
+            Ok(self.0.durable.lock().expect("durable rows").clone())
+        }
+        fn save(&self, descriptors: &[CredentialDescriptor]) -> Result<(), HaiderError> {
+            if self.0.armed.swap(false, Ordering::AcqRel) {
+                self.0.entered.notify_one();
+                let (lock, wake) = &self.0.released;
+                let (released, _) = wake
+                    .wait_timeout_while(
+                        lock.lock().expect("release lock"),
+                        Duration::from_secs(30),
+                        |released| !*released,
+                    )
+                    .expect("held descriptor commit");
+                assert!(*released, "test released the descriptor commit");
+                if self.0.fail {
+                    return Err(HaiderError::new(
+                        ErrorCode::StoreLocked,
+                        "synthetic descriptor failure",
+                        true,
+                    ));
+                }
+            }
+            *self.0.durable.lock().expect("durable rows") = descriptors.to_vec();
+            Ok(())
+        }
+    }
+    struct SuccessValidator;
+    #[async_trait::async_trait]
+    impl CredentialValidator for SuccessValidator {
+        fn supports(&self, provider: &str) -> bool {
+            provider == "anthropic"
+        }
+        async fn validate(
+            &self,
+            _provider: &str,
+            _model: &str,
+            _secret: &[u8],
+            _endpoint: Option<&str>,
+        ) -> Result<ValidatedIdentity, ValidationError> {
+            Ok(ValidatedIdentity {
+                identity: "synthetic key B".into(),
+            })
+        }
+    }
+    for legacy in [false, true] {
+        for failure in [0, 1, 2] {
+            for prior_missing in [false, true] {
+                let dir = test_store_dir();
+                let store = open_store(dir.path()).await;
+                let alias = CredentialAlias::new("work");
+                let prior = CredentialDescriptor {
+                    incarnation: 1,
+                    credential_digest: (!legacy)
+                        .then(|| blake3::hash(b"SYNTHETIC_KEY_A").to_hex().to_string()),
+                    alias: alias.clone(),
+                    provider: "anthropic".into(),
+                    base_url: None,
+                    auth_method: AuthMethod::ApiKey,
+                    identity: "synthetic key A".into(),
+                    status: CredentialStatus::Ok,
+                    active: true,
+                    label: None,
+                    account_identity: None,
+                    created_at_ms: None,
+                };
+                let held = Arc::new(HeldDescriptorStore {
+                    durable: StdMutex::new(vec![prior.clone()]),
+                    armed: std::sync::atomic::AtomicBool::new(true),
+                    entered: tokio::sync::Notify::new(),
+                    released: (StdMutex::new(false), std::sync::Condvar::new()),
+                    fail: failure == 1,
+                });
+                let backing: Box<dyn StoreLike> = Box::new(HeldStore(Arc::clone(&held)));
+                let mut accounts = AccountStore::new(backing).expect("held accounts");
+                let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(vec![prior.clone()]));
+                let vault = Arc::new(MemoryVault::new());
+                if !prior_missing {
+                    vault.put(&alias, b"SYNTHETIC_KEY_A").expect("seed A");
+                }
+                let fences = RefreshFenceRegistry::default();
+                let (commands, _receiver) = mpsc::channel(2);
+                let broker = CredentialBroker::new_with_fences(
+                    vault.clone() as Arc<dyn Vault>,
+                    OAuthProviderCatalog::default(),
+                    Arc::clone(&snapshot),
+                    commands,
+                    fences.clone(),
+                )
+                .expect("API key broker");
+                if prior_missing {
+                    assert!(broker.resolve(&prior).await.is_err());
+                } else {
+                    assert_eq!(
+                        broker
+                            .resolve(&prior)
+                            .await
+                            .expect("A before replacement")
+                            .expose_secret(),
+                        b"SYNTHETIC_KEY_A"
+                    );
+                }
+                let (sink, mut frames) = channel_sink();
+                let mut job = login_job(
+                    "synthetic-replace",
+                    "synthetic-replace-request",
+                    Some(b"SYNTHETIC_KEY_B"),
+                    &sink,
+                );
+                job.replace_existing = true;
+                let task_store = store.clone();
+                let task_snapshot = Arc::clone(&snapshot);
+                let task_vault = Arc::clone(&vault);
+                let task = tokio::spawn(async move {
+                    handle_login(
+                        &fences,
+                        &task_store,
+                        &mut accounts,
+                        task_vault.as_ref(),
+                        &SuccessValidator,
+                        &task_snapshot,
+                        None,
+                        &mut login_registry(),
+                        "synthetic-profile",
+                        "claude-test",
+                        &mut HashMap::new(),
+                        &mut AutomaticCatalogDiscoveryQueue::new(true),
+                        &HashSet::new(),
+                        job,
+                    )
+                    .await;
+                });
+                let entered =
+                    tokio::time::timeout(Duration::from_secs(10), held.entered.notified()).await;
+                let read =
+                    tokio::time::timeout(Duration::from_secs(10), broker.resolve(&prior)).await;
+                if failure == 2 {
+                    store.clone().close().await.expect("inject receipt failure");
+                }
+                *held.released.0.lock().expect("release commit") = true;
+                held.released.1.notify_all();
+                task.await.expect("login task");
+                entered.expect("replacement reached descriptor commit");
+                assert!(
+                    read.expect("read completed").is_err(),
+                    "legacy={legacy}, failure={failure}, prior_missing={prior_missing}: B cannot be returned under A's descriptor"
+                );
+                let frame = frames.try_recv().expect("login response");
+                if failure == 1 {
+                    assert!(matches!(
+                        frame,
+                        WireFrame::Response {
+                            body: ResponseBody::Error { .. },
+                            ..
+                        }
+                    ));
+                    if prior_missing {
+                        assert!(
+                            broker.resolve(&prior).await.is_err(),
+                            "rollback deleted uncommitted B"
+                        );
+                    } else {
+                        assert_eq!(
+                            broker
+                                .resolve(&prior)
+                                .await
+                                .expect("A after rollback")
+                                .expose_secret(),
+                            b"SYNTHETIC_KEY_A"
+                        );
+                    }
+                } else if failure == 2 {
+                    assert!(matches!(
+                        frame,
+                        WireFrame::Response {
+                            body: ResponseBody::Error { .. },
+                            ..
+                        }
+                    ));
+                    assert_eq!(
+                        snapshot.lock().expect("old published snapshot")[0].incarnation,
+                        prior.incarnation
+                    );
+                    assert_eq!(
+                        vault
+                            .resolve(&alias)
+                            .expect("committed B vault")
+                            .expose_secret(),
+                        b"SYNTHETIC_KEY_B"
+                    );
+                    assert!(
+                        broker.resolve(&prior).await.is_err(),
+                        "failed receipt publication cannot expose B under legacy A"
+                    );
+                } else {
+                    assert!(matches!(
+                        frame,
+                        WireFrame::Response {
+                            body: ResponseBody::AccountLoginApi { .. },
+                            ..
+                        }
+                    ));
+                    assert!(
+                        broker.resolve(&prior).await.is_err(),
+                        "retired descriptor cannot read B"
+                    );
+                    let current = snapshot.lock().expect("snapshot")[0].clone();
+                    assert!(current.incarnation > prior.incarnation);
+                    assert_eq!(
+                        broker
+                            .resolve(&current)
+                            .await
+                            .expect("B after commit")
+                            .expose_secret(),
+                        b"SYNTHETIC_KEY_B"
+                    );
+                }
+                broker.shutdown().await;
+                if failure != 2 {
+                    store.close().await.expect("close store");
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn configured_unverified_is_excluded_from_automatic_failover() {
+    use haider_core::ProviderAttemptResolver as _;
+    let (mut resolver, current) = fallback_chain_resolver_fixture();
+    let mut summary = keyless_summary(
+        OPENAI_PROVIDER_NAME,
+        "https://synthetic.openai.azure.com/openai/v1",
+    );
+    summary.models = vec!["gpt-test".into()];
+    summary.configured_models = vec!["gpt-test".into()];
+    summary.default_model = Some("gpt-test".into());
+    summary.inventory = haider_rpc::ModelInventoryWire::Configured;
+    summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Advisory;
+    summary.availability = ProviderAvailabilityWire::Available;
+    summary.availability_reason =
+        Some("configured (unverified): server returned 404 for /models".into());
+    let management = ManagementSnapshot::new(0, Vec::new(), vec![summary.clone()]);
+    resolver.factory.management = Some(management.clone());
+    let quota = ProviderError::new(ProviderErrorKind::QuotaExhausted, "synthetic quota");
+    assert!(matches!(
+        resolver
+            .resolve_fallback(&current, &quota)
+            .await
+            .expect("decision"),
+        haider_core::ProviderAttemptDecision::Stop
+    ));
+    summary.inventory = haider_rpc::ModelInventoryWire::Fetched {
+        fetched_at_ms: u64::MAX,
+    };
+    management.publish(1, Vec::new(), vec![summary], HashMap::new(), HashMap::new());
+    assert!(matches!(
+        resolver
+            .resolve_fallback(&current, &quota)
+            .await
+            .expect("positive control"),
+        haider_core::ProviderAttemptDecision::Switch(_)
+    ));
+}
+
+#[tokio::test]
+async fn startup_reconciles_legacy_defaults_against_only_active_hydrated_inventory() {
+    for (default, expected) in [
+        ("a-private-beta", Some("a-private-beta")),
+        ("foreign-private", None),
+    ] {
+        let dir = test_store_dir();
+        let store = open_store(dir.path()).await;
+        // The first store open bootstraps schema zero; a real upgrade is a reopen.
+        store.close().await.expect("close seed");
+        let store = open_store(dir.path()).await;
+        let mut profile = removable_provider_profile("work");
+        profile.api_family = ProviderApiFamilyWire::OpenAiChatCompletions;
+        profile.auth_requirement = ProviderAuthRequirementWire::None;
+        profile.base_url = Some("http://127.0.0.1:19373/v1".into());
+        profile.configured_models.clear();
+        profile.default_model = Some(default.into());
+        profile.catalog_selection_key = None;
+        JsonProviderRegistryStore::new(dir.path())
+            .save(&[profile.clone()])
+            .expect("legacy file");
+        let provider_store: Box<dyn ProviderRegistryStoreLike> =
+            Box::new(JsonProviderRegistryStore::new(dir.path()));
+        let providers = ProviderRegistry::new(
+            provider_store,
+            vec![],
+            Arc::new(CachedProviderModelSource::default()),
+        )
+        .expect("registry");
+        let accounts = memory_accounts();
+        let key =
+            active_catalog_cache_key("work", &accounts, &providers).expect("anonymous producer");
+        let models = ["a-private-alpha", "a-private-beta"].map(|slug| DiscoveredModel {
+            slug: slug.into(),
+            display_name: slug.into(),
+            context_window: None,
+            max_output_tokens: None,
+            description: None,
+            default_effort: None,
+            supported_efforts: vec![],
+            visible: true,
+            priority: None,
+            use_responses_lite: None,
+            extensions: None,
+        });
+        store
+            .put_provider_models(
+                key.into(),
+                serde_json::to_string(&models).expect("models"),
+                None,
+                1,
+            )
+            .await
+            .expect("seed active cache");
+        let mut runtime = AccountsRuntime::initialize(
+            &store,
+            &AccountsDependencies {
+                vault: VaultProvision::Unsupported,
+                ..AccountsDependencies::default()
+            },
+            dir.path(),
+            "startup-legacy",
+            "startup-legacy",
+            "unused",
+            &std::collections::BTreeSet::new(),
+            true,
+            None,
+        )
+        .await
+        .expect("startup");
+        let persisted = JsonProviderRegistryStore::new(dir.path())
+            .load()
+            .expect("persisted");
+        let persisted = persisted
+            .iter()
+            .find(|row| row.provider_id == "work")
+            .expect("work");
+        assert_eq!(
+            persisted.default_model.as_deref(),
+            expected,
+            "startup must persist ownership even when summary alone would hide a foreign default"
+        );
+        assert!(persisted.catalog_selection_key.is_some());
+        runtime.actor.take().expect("actor").shutdown().await;
+        store.close().await.expect("close");
+    }
+}
+
+#[tokio::test]
+async fn stale_catalog_refreshes_in_background_without_refusing_existing_admission() {
+    struct UncertainCatalog(Arc<std::sync::atomic::AtomicUsize>);
+    #[async_trait::async_trait]
+    impl ProviderModelDiscoverer for UncertainCatalog {
+        async fn discover(
+            &self,
+            _source: CatalogSource,
+            _destination: CatalogDestination,
+            _access: Option<&str>,
+            _etag: Option<&str>,
+        ) -> Result<DiscoveredCatalog, CatalogError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(CatalogError::Transport {
+                reason: "synthetic timeout / 503".into(),
+            })
+        }
+    }
+    for origin in [
+        "https://synthetic.openai.azure.com/openai/v1",
+        "http://127.0.0.1:19373/v1",
+    ] {
+        let dir = test_store_dir();
+        let store = open_store(dir.path()).await;
+        let source = Arc::new(CachedProviderModelSource::default());
+        let mut profile = removable_provider_profile("work");
+        profile.api_family = ProviderApiFamilyWire::OpenAiChatCompletions;
+        profile.auth_requirement = ProviderAuthRequirementWire::None;
+        profile.base_url = Some(origin.into());
+        profile.configured_models = vec!["deployment".into()];
+        profile.default_model = Some("deployment".into());
+        let provider_store: Box<dyn ProviderRegistryStoreLike> =
+            Box::new(TestProviderStore::default());
+        let providers =
+            ProviderRegistry::new(provider_store, vec![profile], source.clone()).expect("registry");
+        providers.replace_discovered_models(
+            "work".into(),
+            vec![DiscoveredModel {
+                slug: "deployment".into(),
+                display_name: "deployment".into(),
+                context_window: Some(123_456),
+                max_output_tokens: None,
+                description: None,
+                default_effort: None,
+                supported_efforts: vec![],
+                visible: true,
+                priority: None,
+                use_responses_lite: None,
+                extensions: None,
+            }],
+            1,
+        );
+        let accounts = memory_accounts();
+        let snapshot = Arc::new(StdMutex::new(Vec::new()));
+        let management =
+            ManagementSnapshot::new(0, Vec::new(), catalog_summaries(&accounts, &providers));
+        let factory = AccountsProviderFactory::new_with_management(
+            snapshot.clone(),
+            management.clone(),
+            VaultProvision::Unsupported,
+            Arc::new(ProductionAccountBuilder::default()),
+        );
+        let metadata = enterprise_metadata("work", "deployment");
+        assert!(
+            factory.admit_persisted_model(&metadata).is_ok(),
+            "old successful list admits existing sessions"
+        );
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (commands, receiver) = mpsc::channel(ACTOR_CAPACITY);
+        let (force_stop, forced) = watch::channel(false);
+        let mut actor = spawn_account_actor(
+            AccountActorConfig {
+                store: store.clone(),
+                accounts,
+                vault: Arc::new(MemoryVault::default()),
+                validator: Arc::new(ProviderCredentialValidator),
+                snapshot,
+                management: Some(management.clone()),
+                device_discovery: DeviceDiscoverySnapshot::new(false),
+                profile_id: "stale-background".into(),
+                default_model: "unused".into(),
+                providers,
+                provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+                reserved_aliases: HashSet::new(),
+                refresh_fences: RefreshFenceRegistry::default(),
+                source_registry: empty_source_registry(),
+                source_snapshot: empty_source_snapshot(),
+            },
+            commands,
+            receiver,
+            force_stop,
+            forced,
+            None,
+            Arc::new(UncertainCatalog(calls.clone())),
+            Arc::new(UnreachableGcloud),
+            Arc::new(StrictNoNativeCredentialStore),
+        );
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let view = management.read().expect("view");
+                if calls.load(Ordering::SeqCst) > 0
+                    && view.providers.iter().any(|row| {
+                        row.availability_reason
+                            .as_deref()
+                            .is_some_and(|reason| reason.contains("synthetic timeout"))
+                    })
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("automatic refresh observed without an admission request");
+        assert!(
+            factory.admit_persisted_model(&metadata).is_ok(),
+            "refresh uncertainty admits the existing session"
+        );
+        let summary = management
+            .read()
+            .expect("view")
+            .providers
+            .into_iter()
+            .find(|row| row.provider == "work")
+            .expect("work");
+        assert!(
+            crate::model_select::ModelSelectionAuthority::new(None, Some(vec![summary]))
+                .validate_selection_with_status("work", None, "deployment")
+                .is_ok(),
+            "new session is admitted too"
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "backoff bounds repeated stale refreshes"
+        );
+        actor.shutdown().await;
+        store.close().await.expect("close");
+    }
+}
+
+#[test]
+fn daemon_turn_and_new_session_admission_agree_across_configured_provider_kinds() {
+    for catalog in [
+        haider_rpc::ProviderCatalogKindWire::Custom,
+        haider_rpc::ProviderCatalogKindWire::Public,
+        haider_rpc::ProviderCatalogKindWire::Authenticated,
+        haider_rpc::ProviderCatalogKindWire::Offline,
+        haider_rpc::ProviderCatalogKindWire::Adapter,
+    ] {
+        for (inventory, available) in [
+            (haider_rpc::ModelInventoryWire::Configured, false),
+            (haider_rpc::ModelInventoryWire::Configured, true),
+            (
+                haider_rpc::ModelInventoryWire::Stale {
+                    fetched_at_ms: 1,
+                    reason: "synthetic timeout / 503".into(),
+                },
+                true,
+            ),
+            (
+                haider_rpc::ModelInventoryWire::Fetched {
+                    fetched_at_ms: u64::MAX,
+                },
+                true,
+            ),
+        ] {
+            let mut summary = keyless_summary("synthetic", "http://127.0.0.1:19373/v1");
+            summary.catalog = catalog;
+            summary.models = vec!["deployment".into()];
+            summary.configured_models = vec!["deployment".into()];
+            summary.inventory = inventory.clone();
+            summary.availability = if available {
+                ProviderAvailabilityWire::Available
+            } else {
+                ProviderAvailabilityWire::Unavailable
+            };
+            summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Advisory;
+            let descriptor = a18_descriptor("configured-owner", "synthetic", "configured owner");
+            if catalog == haider_rpc::ProviderCatalogKindWire::Authenticated {
+                summary.auth_methods = vec![AuthMethod::OAuth];
+            }
+            let management = ManagementSnapshot::new(0, Vec::new(), Vec::new());
+            management.publish(
+                1,
+                vec![descriptor.clone()],
+                vec![summary.clone()],
+                HashMap::from([(
+                    summary.provider.clone(),
+                    ProviderModelCacheKey::for_account(&summary.provider, &descriptor),
+                )]),
+                HashMap::new(),
+            );
+            let factory = AccountsProviderFactory::new_with_management(
+                Arc::new(StdMutex::new(vec![descriptor])),
+                management.clone(),
+                VaultProvision::Unsupported,
+                Arc::new(ProductionAccountBuilder::default()),
+            );
+            let metadata = enterprise_metadata("synthetic", "deployment");
+            assert_eq!(
+                factory.admit_persisted_model(&metadata).is_ok(),
+                available,
+                "{catalog:?} {inventory:?}"
+            );
+            assert_eq!(
+                crate::model_select::ModelSelectionAuthority::new(None, Some(vec![summary]))
+                    .validate_selection_with_status("synthetic", None, "deployment")
+                    .is_ok(),
+                available
+            );
+            management.publish(2, Vec::new(), Vec::new(), HashMap::new(), HashMap::new());
+            assert!(
+                factory.admit_persisted_model(&metadata).is_err(),
+                "provider removal is definitive for {catalog:?}"
+            );
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct RecordedAdapterRoute {
+    provider: String,
+    descriptor_endpoint: Option<String>,
+    profile_endpoint: Option<String>,
+}
+
+#[derive(Default)]
+struct RouteBoundaryRecordingBuilder {
+    routes: StdMutex<Vec<RecordedAdapterRoute>>,
+}
+
+impl AccountProviderBuilder for RouteBoundaryRecordingBuilder {
+    fn providers(&self) -> std::collections::BTreeSet<String> {
+        haider_provider::BUILTIN_PROVIDER_NAMES
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn build(
+        &self,
+        _provider: &str,
+        _credential: haider_accounts::SecretHandle,
+        _model: &str,
+        _alias: &CredentialAlias,
+    ) -> Result<Arc<dyn Provider>, HaiderError> {
+        Ok(Arc::new(haider_provider::FakeProvider::new(Vec::new())))
+    }
+
+    fn build_profile_descriptor(
+        &self,
+        profile: Option<&ProviderSummaryWire>,
+        descriptor: &CredentialDescriptor,
+        credential: haider_accounts::SecretHandle,
+        model: &str,
+    ) -> Result<Arc<dyn Provider>, HaiderError> {
+        self.routes
+            .lock()
+            .expect("record route")
+            .push(RecordedAdapterRoute {
+                provider: descriptor.provider.clone(),
+                descriptor_endpoint: descriptor.base_url.clone(),
+                profile_endpoint: profile.and_then(|profile| profile.endpoint.clone()),
+            });
+        self.build(&descriptor.provider, credential, model, &descriptor.alias)
+    }
+}
+
+#[tokio::test]
+async fn run_route_recovery_tests_fallback_honors_explicit_selectors() {
+    for (account_pin, endpoint_pin, rebind_only) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, false),
+        (false, false, true),
+    ] {
+        let (mut resolver, current) = fallback_chain_resolver_fixture();
+        let builder = Arc::new(RouteBoundaryRecordingBuilder::default());
+        resolver.factory.builder = builder.clone();
+        resolver.metadata.provider_base_url =
+            endpoint_pin.then(|| "http://127.0.0.1:31701/v1".into());
+        resolver.metadata.provider_rebind_id =
+            (account_pin || endpoint_pin || rebind_only).then(|| "previous-provider-route".into());
+        resolver.metadata.account_alias = account_pin.then(|| current.as_str().to_owned());
+        let decision = resolver
+            .resolve_fallback(
+                &current,
+                &haider_provider::ProviderError::new(
+                    ProviderErrorKind::QuotaExhausted,
+                    "synthetic quota",
+                ),
+            )
+            .await
+            .expect("resolve fallback");
+        if account_pin || endpoint_pin {
+            assert!(
+                matches!(decision, haider_core::ProviderAttemptDecision::Stop),
+                "explicit account/endpoint selectors prohibit automatic fallback"
+            );
+            assert!(builder.routes.lock().expect("routes").is_empty());
+        } else {
+            let haider_core::ProviderAttemptDecision::Switch(target) = decision else {
+                panic!("the unselected default pool permits a credentialed replacement");
+            };
+            assert_eq!(target.account.as_str(), "fallback-openai");
+            assert_eq!(target.provider_name, OPENAI_PROVIDER_NAME);
+            assert_eq!(
+                *builder.routes.lock().expect("routes"),
+                vec![RecordedAdapterRoute {
+                    provider: OPENAI_PROVIDER_NAME.to_owned(),
+                    descriptor_endpoint: None,
+                    profile_endpoint: None,
+                }]
+            );
+        }
+    }
+}
+
+#[test]
+fn catalog_evidence_scope_covers_the_complete_attempt_identity() {
+    let providers = test_provider_registry();
+    let descriptor = CredentialDescriptor {
+        incarnation: 7,
+        credential_digest: Some("synthetic-digest".into()),
+        alias: CredentialAlias::new("A"),
+        provider: OPENAI_OAUTH_PROVIDER_NAME.into(),
+        base_url: None,
+        auth_method: AuthMethod::OAuth,
+        identity: "synthetic-A".into(),
+        status: CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    let producer = catalog_producer_for_account(
+        "profile",
+        OPENAI_OAUTH_PROVIDER_NAME,
+        Some(&descriptor),
+        &providers,
+    )
+    .expect("producer");
+    let key = catalog_evidence_scope(&producer);
+    assert_eq!(catalog_evidence_scope(&producer.clone()), key);
+    let mut rotated = descriptor.clone();
+    rotated.credential_digest = Some("synthetic-rotated-digest".into());
+    assert_eq!(
+        catalog_evidence_scope(
+            &catalog_producer_for_account(
+                "profile",
+                OPENAI_OAUTH_PROVIDER_NAME,
+                Some(&rotated),
+                &providers,
+            )
+            .expect("same identity")
+        ),
+        key,
+        "token rotation keeps the inventory owner; a positive list clears the rejection"
+    );
+    let mut variants = Vec::new();
+    let mut other = producer.clone();
+    other.profile = "other-profile".into();
+    variants.push(other);
+    let mut other = producer.clone();
+    other.provider = "other-provider".into();
+    variants.push(other);
+    let mut other = producer.clone();
+    other.alias = Some(CredentialAlias::new("B"));
+    variants.push(other);
+    let mut other = producer.clone();
+    other.incarnation = Some(8);
+    variants.push(other);
+    let mut other = producer.clone();
+    other.origin = Some("http://127.0.0.1:19374/v1".into());
+    variants.push(other);
+    let mut other = producer.clone();
+    other.auth = ProviderAuthRequirementWire::None;
+    variants.push(other);
+    let mut other = producer.clone();
+    other.source = CatalogSource::OpenAiCompatible {
+        origin: "http://127.0.0.1:19375/v1".into(),
+    };
+    variants.push(other);
+    let mut other = producer.clone();
+    other.cache_key = ProviderModelCacheKey::public("other");
+    variants.push(other);
+    for other in variants {
+        assert_ne!(catalog_evidence_scope(&other), key, "{other:?}");
+    }
+}
+
+#[tokio::test]
+async fn startup_restores_catalog_rejection_only_for_the_exact_producer() {
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    store.close().await.expect("close schema bootstrap");
+    let store = open_store(dir.path()).await;
+    let mut profile = removable_provider_profile("work");
+    profile.api_family = ProviderApiFamilyWire::OpenAiChatCompletions;
+    profile.auth_requirement = ProviderAuthRequirementWire::None;
+    profile.base_url = Some("http://127.0.0.1:19373/v1".into());
+    profile.configured_models = vec!["deployment".into()];
+    profile.default_model = Some("deployment".into());
+    let json_store = JsonProviderRegistryStore::new(dir.path());
+    json_store.save(&[profile]).expect("profile");
+    let provider_store: Box<dyn ProviderRegistryStoreLike> = Box::new(json_store);
+    let providers = ProviderRegistry::new(
+        provider_store,
+        vec![],
+        Arc::new(CachedProviderModelSource::default()),
+    )
+    .expect("registry");
+    let producer =
+        catalog_producer("owner", "work", &memory_accounts(), &providers).expect("producer");
+    providers
+        .record_catalog_rejection(
+            "work",
+            &catalog_evidence_scope(&producer),
+            "synthetic authentication failed".into(),
+        )
+        .expect("persist evidence");
+    for (profile_id, expected) in [("other-owner", false), ("owner", true)] {
+        let mut runtime = AccountsRuntime::initialize(
+            &store,
+            &AccountsDependencies {
+                vault: VaultProvision::Unsupported,
+                ..AccountsDependencies::default()
+            },
+            dir.path(),
+            profile_id,
+            profile_id,
+            "unused",
+            &std::collections::BTreeSet::new(),
+            true,
+            None,
+        )
+        .await
+        .expect("startup");
+        let summary = runtime
+            .facade
+            .management
+            .read()
+            .expect("view")
+            .providers
+            .into_iter()
+            .find(|row| row.provider == "work")
+            .expect("work");
+        assert_eq!(
+            summary.availability_reason.as_deref() == Some("synthetic authentication failed"),
+            expected,
+            "startup must restore only the exact producer: {summary:?}"
+        );
+        assert!(!summary.model_is_selectable("deployment"));
+        runtime.actor.take().expect("actor").shutdown().await;
+    }
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn refresh_completion_restores_reactivated_owner_rejection_before_uncertainty() {
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    let mut profile = removable_provider_profile("work");
+    profile.api_family = ProviderApiFamilyWire::OpenAiChatCompletions;
+    profile.auth_requirement = ProviderAuthRequirementWire::None;
+    profile.base_url = Some("http://127.0.0.1:19373/v1".into());
+    profile.configured_models = vec!["deployment".into()];
+    profile.default_model = Some("deployment".into());
+    let json_store = JsonProviderRegistryStore::new(dir.path());
+    json_store.save(&[profile]).expect("profile");
+    let provider_store: Box<dyn ProviderRegistryStoreLike> = Box::new(json_store);
+    let providers = ProviderRegistry::new(
+        provider_store,
+        vec![],
+        Arc::new(CachedProviderModelSource::default()),
+    )
+    .expect("registry");
+    let accounts = memory_accounts();
+    let producer = catalog_producer("owner", "work", &accounts, &providers).expect("producer");
+    let scope = catalog_evidence_scope(&producer);
+    providers
+        .record_catalog_rejection("work", &scope, "synthetic authentication failed".into())
+        .expect("rejected");
+    for result in [
+        CatalogError::Transport {
+            reason: "synthetic timeout / 503".into(),
+        },
+        CatalogError::Unsupported {
+            reason: "server returned 404 for /models".into(),
+        },
+    ] {
+        providers.clear_discovered_models("work");
+        finish_provider_models_refresh(
+            ProviderModelsRefreshContext {
+                profile_id: "owner",
+                store: &store,
+                accounts: &accounts,
+                management: None,
+                providers: &providers,
+                completed: &ProviderModelsRefreshCompletion::Automatic,
+            },
+            "work".into(),
+            producer.alias.as_ref(),
+            false,
+            producer.cache_key.clone(),
+            None,
+            ProviderModelsRefreshResult::Discovery(Err(result)),
+        )
+        .await;
+        let summary = providers.summary("work", &|_| true).expect("summary");
+        assert!(!summary.model_is_selectable("deployment"));
+        assert_eq!(
+            summary.availability_reason.as_deref(),
+            Some("synthetic authentication failed")
+        );
+    }
+    store.close().await.expect("close");
+}
+
+struct RefuseRemoteDiscovery(std::sync::atomic::AtomicUsize);
+
+struct RecordRemoteDiscovery(std::sync::Mutex<Vec<String>>);
+
+#[async_trait::async_trait]
+impl ProviderModelDiscoverer for RecordRemoteDiscovery {
+    fn destination(&self, _: &CatalogSource) -> CatalogDestination {
+        CatalogDestination::Remote
+    }
+
+    async fn discover(
+        &self,
+        _: CatalogSource,
+        _: CatalogDestination,
+        token: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<DiscoveredCatalog, CatalogError> {
+        self.0
+            .lock()
+            .expect("recorded tokens")
+            .push(token.expect("credential passed").to_owned());
+        Ok(DiscoveredCatalog {
+            models: Vec::new(),
+            etag: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn all_live_oauth_catalog_sendpoints_reach_mock_remote_endpoint() {
+    for (provider, source) in [
+        (
+            ANTHROPIC_OAUTH_PROVIDER_NAME,
+            CatalogSource::AnthropicSubscription,
+        ),
+        (
+            OPENAI_OAUTH_PROVIDER_NAME,
+            CatalogSource::OpenAiSubscription,
+        ),
+        (KIMI_OAUTH_PROVIDER_NAME, CatalogSource::KimiOAuth),
+        (GROK_OAUTH_PROVIDER_NAME, CatalogSource::GrokOAuth),
+    ] {
+        let (broker, descriptor, token) = crate::oauth::live_issued_broker_for_sendpoint(provider);
+        let discoverer = RecordRemoteDiscovery(std::sync::Mutex::new(Vec::new()));
+        let (result, source_mismatch) =
+            discover_models_with_account(&broker, &descriptor, &discoverer, source, None, None)
+                .await;
+        assert!(!source_mismatch);
+        assert!(matches!(
+            result,
+            ProviderModelsRefreshResult::Discovery(Ok(_))
+        ));
+        assert_eq!(*discoverer.0.lock().expect("recorded tokens"), vec![token]);
+        assert!(broker.shutdown().await);
+    }
+}
+
+#[async_trait::async_trait]
+impl ProviderModelDiscoverer for RefuseRemoteDiscovery {
+    fn destination(&self, _: &CatalogSource) -> CatalogDestination {
+        CatalogDestination::Remote
+    }
+
+    async fn discover(
+        &self,
+        _: CatalogSource,
+        _: CatalogDestination,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<DiscoveredCatalog, CatalogError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(CatalogError::Unauthorized)
+    }
+}
+
+#[tokio::test]
+async fn remote_catalog_sendpoint_refuses_non_live_issued_bundle_before_discovery() {
+    let (broker, descriptor) =
+        crate::oauth::non_live_issued_broker_for_sendpoint(ANTHROPIC_OAUTH_PROVIDER_NAME).await;
+    let discoverer = RefuseRemoteDiscovery(std::sync::atomic::AtomicUsize::new(0));
+    let (result, source_mismatch) = discover_models_with_account(
+        &broker,
+        &descriptor,
+        &discoverer,
+        CatalogSource::AnthropicSubscription,
+        None,
+        None,
+    )
+    .await;
+    assert!(
+        !source_mismatch
+            && matches!(result, ProviderModelsRefreshResult::Credential(error) if error.code == ErrorCode::Unauthorized)
+    );
+    assert_eq!(discoverer.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn production_catalog_uses_the_destination_chosen_before_discovery() {
+    const CHILD: &str = "HAIDER_CATALOG_DESTINATION_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let destination =
+            url::Url::parse(&std::env::var("HAIDER_CATALOG_SELECTED_URL").expect("selected URL"))
+                .expect("URL");
+        let _ = ProductionProviderModelDiscoverer
+            .discover(
+                CatalogSource::AnthropicSubscription,
+                CatalogDestination::Loopback(destination),
+                Some("fake-at-catalog-test"),
+                None,
+            )
+            .await;
+        return;
+    }
+    async fn serve_once(listener: TcpListener) -> usize {
+        let Ok(Ok((mut stream, _))) =
+            tokio::time::timeout(Duration::from_secs(4), listener.accept()).await
+        else {
+            return 0;
+        };
+        let mut request = [0_u8; 2048];
+        let _ = stream.read(&mut request).await;
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+            .await;
+        1
+    }
+    let first = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("first catalog");
+    let second = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("selected catalog");
+    let first_origin = format!("http://{}", first.local_addr().expect("first address"));
+    let selected_url = format!(
+        "http://{}/v1/models",
+        second.local_addr().expect("second address")
+    );
+    let first_task = tokio::spawn(serve_once(first));
+    let second_task = tokio::spawn(serve_once(second));
+    let output = tokio::process::Command::new(std::env::current_exe().expect("test executable"))
+        .arg("production_catalog_uses_the_destination_chosen_before_discovery")
+        .arg("--nocapture")
+        .env(CHILD, "1")
+        .env("HAIDER_TEST_FAKE_OAUTH_ORIGIN", first_origin)
+        .env("HAIDER_CATALOG_SELECTED_URL", selected_url)
+        .output()
+        .await
+        .expect("catalog child");
+    assert!(
+        output.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        first_task.await.expect("first task"),
+        0,
+        "re-deciding the destination sent a bearer to the wrong origin"
+    );
+    assert_eq!(
+        second_task.await.expect("second task"),
+        1,
+        "selected destination received the catalog request"
+    );
+}
+
+#[tokio::test]
+async fn turn_factory_refuses_non_live_issued_bundle() {
+    let (broker, descriptor) =
+        crate::oauth::non_live_issued_broker_for_sendpoint(OPENAI_OAUTH_PROVIDER_NAME).await;
+    let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(vec![descriptor.clone()]));
+    let factory = AccountsProviderFactory::with_broker(
+        snapshot,
+        VaultProvision::Unsupported,
+        Arc::new(ProductionAccountBuilder::default()),
+        broker,
+    );
+    let error = factory
+        .resolve_secret(&descriptor)
+        .await
+        .expect_err("turn credential refused");
+    assert_eq!(error.code, ErrorCode::Unauthorized);
+}
+
+#[test]
+fn custom_catalog_refuses_an_oauth_bundle_before_vault_or_discovery() {
+    let vault = VaultTouchCounter::new();
+    let alias = CredentialAlias::new("custom-catalog-crosswire");
+    let bundle = haider_accounts::OAuthTokenBundleV1::new(
+        "customprov".into(),
+        "http://127.0.0.1:45678".into(),
+        "synthetic-audience".into(),
+        None,
+        "Bearer".into(),
+        Zeroizing::new(b"fake-custom-catalog-access".to_vec()),
+        None,
+        u64::MAX - 1,
+        None,
+        Vec::new(),
+        haider_accounts::OAuthIdentityV1 {
+            subject_hash: "synthetic-subject".into(),
+            display_identity: "Synthetic".into(),
+        },
+        1,
+    )
+    .expect("synthetic bundle");
+    vault
+        .put(&alias, &bundle.encode().expect("encode"))
+        .expect("seed bundle");
+    let mut descriptor = CredentialDescriptor {
+        incarnation: 0,
+        credential_digest: None,
+
+        alias: alias.clone(),
+        provider: "customprov".into(),
+        base_url: Some("http://127.0.0.1:9".into()),
+        auth_method: AuthMethod::OAuth,
+        identity: "Synthetic".into(),
+        status: CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    assert!(matches!(
+        custom_catalog_api_key(&vault, &descriptor)
+            .expect_err("OAuth bundle cannot supply a custom catalog API key"),
+        CustomCatalogKeyError::WrongAuthMethod
+    ));
+    assert_eq!(vault.resolves(), 0, "no secret reached the discoverer");
+
+    descriptor.auth_method = AuthMethod::ApiKey;
+    vault.put(&alias, b"synthetic-api-key").expect("seed key");
+    assert_eq!(
+        custom_catalog_api_key(&vault, &descriptor)
+            .expect("API key still resolves")
+            .expose_secret(),
+        b"synthetic-api-key"
+    );
+}
+
+#[tokio::test]
+async fn auth_retry_refuses_non_live_issued_bundle() {
+    let (broker, descriptor) =
+        crate::oauth::non_live_issued_broker_for_sendpoint(OPENAI_OAUTH_PROVIDER_NAME).await;
+    let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(vec![descriptor.clone()]));
+    let factory = AccountsProviderFactory::with_broker(
+        snapshot,
+        VaultProvision::Unsupported,
+        Arc::new(ProductionAccountBuilder::default()),
+        broker,
+    );
+    let metadata = haider_protocol::session::SessionMetadataV1 {
+        resolved_model: None,
+        model_catalog_key: None,
+
+        selection_epoch: None,
+        route_reset_epoch: None,
+        budget_clamp_notice_epoch: None,
+        resolved_route_alias: None,
+        resolved_route_seen: false,
+        launch_origin: None,
+        workspace_allocation: None,
+        provider_base_url: None,
+        provider_rebind_id: None,
+        cwd: "/tmp/non-live-issuer".into(),
+        provider: OPENAI_OAUTH_PROVIDER_NAME.into(),
+        account_alias: Some(descriptor.alias.as_str().into()),
+        model: "gpt-5.6-sol".into(),
+        max_tokens: 64,
+        max_tokens_source: None,
+        permission_overrides: None,
+        interaction_mode: Default::default(),
+        system_prompt_version: None,
+        title: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        context_economy: Default::default(),
+        created_at_ms: 1,
+        agent_type: None,
+    };
+    let resolver = AccountsAttemptResolver::new(
+        factory,
+        metadata,
+        ProviderTuning::default(),
+        Some([0; 32]),
+        false,
+    );
+    let decision = resolver
+        .resolve(
+            &descriptor.alias,
+            &ProviderError::new(ProviderErrorKind::Authentication, "synthetic 401"),
+        )
+        .await
+        .expect("typed refusal yields stop");
+    assert!(matches!(
+        decision,
+        haider_core::ProviderAttemptDecision::Stop
+    ));
+}
+
+#[test]
+fn startup_refresh_and_login_legacy_probes_share_the_hardened_source() {
+    let source = include_str!("accounts.rs");
+    let implementation = source
+        .split("impl LegacyAnthropicProfileSource for ProductionLegacyAnthropicProfile")
+        .nth(1)
+        .expect("production profile source");
+    assert!(
+        implementation
+            .split("/// When a legacy identity upgrade runs.")
+            .next()
+            .expect("impl body")
+            .contains(
+                "crate::oauth::legacy_anthropic_profile_identity(access_token, issuer).await"
+            )
+    );
+    for (path, needle) in [
+        (
+            "startup",
+            "&ProductionLegacyAnthropicProfile,\n        IdentityUpgradeScope::Startup",
+        ),
+        (
+            "account refresh",
+            "&ProductionLegacyAnthropicProfile,\n                    &snapshot",
+        ),
+        (
+            "login legacy match",
+            "&ProductionLegacyAnthropicProfile,\n            &requested_alias",
+        ),
+    ] {
+        assert!(
+            source
+                .split_whitespace()
+                .collect::<String>()
+                .contains(&needle.split_whitespace().collect::<String>()),
+            "{path} bypassed the hardened legacy profile source"
+        );
+    }
+}
+
+fn stable_test_identity(email: &str, account_id: Option<&str>) -> AccountIdentity {
+    AccountIdentity {
+        subject_hash: None,
+        email: Some(email.to_owned()),
+        display_name: Some("Account Owner".to_owned()),
+        account_id: account_id.map(str::to_owned),
+        plan: Some("pro".to_owned()),
+        issuer: Some("https://issuer.example.test".to_owned()),
+        captured_at: 1,
+        verified: true,
+    }
+}
+
+#[tokio::test]
+async fn oauth_relogin_reuses_stable_identity_alias_and_makes_it_active() {
+    let mut accounts = memory_accounts();
+    let old_alias = CredentialAlias::new("old-default");
+    let canonical_alias = CredentialAlias::new("codex-existing");
+    for (alias, active, identity) in [
+        (
+            old_alias.clone(),
+            true,
+            stable_test_identity("other@example.test", Some("other-account")),
+        ),
+        (
+            canonical_alias.clone(),
+            false,
+            stable_test_identity("support@splutter.ai", Some("acct-973")),
+        ),
+    ] {
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias,
+                provider: "fake-oauth".to_owned(),
+                base_url: None,
+                auth_method: AuthMethod::OAuth,
+                identity: identity.summary(),
+                status: CredentialStatus::Ok,
+                active,
+                label: None,
+                account_identity: Some(identity),
+                created_at_ms: None,
+            })
+            .expect("seed OAuth account");
+    }
+    let bundle = oauth_bundle().with_account_identity(stable_test_identity(
+        "SUPPORT@splutter.ai",
+        Some("acct-973"),
+    ));
+    let requested_alias = CredentialAlias::new("fake-oauth-3");
+    let selected = oauth_alias_for_identity(&accounts, "fake-oauth", &requested_alias, &bundle);
+    assert_eq!(selected, canonical_alias);
+
+    let vault: Arc<dyn Vault> = Arc::new(MemoryVault::new());
+    persist_oauth_bundle(
+        &mut accounts,
+        vault,
+        "fake-oauth",
+        &selected,
+        &bundle,
+        None,
+        OAuthBundleIntake::Interactive,
+    )
+    .await
+    .expect("interactive OAuth commit");
+
+    assert_eq!(accounts.list().len(), 2, "re-login must not add a row");
+    assert_eq!(
+        accounts
+            .active_for_provider("fake-oauth")
+            .map(|descriptor| &descriptor.alias),
+        Some(&canonical_alias)
+    );
+}
+
+#[test]
+fn oauth_provider_without_stable_identity_keeps_requested_alias() {
+    let accounts = memory_accounts();
+    let requested_alias = CredentialAlias::new("kimi-oauth-2");
+    assert_eq!(
+        oauth_alias_for_identity(&accounts, "fake-oauth", &requested_alias, &oauth_bundle()),
+        requested_alias
+    );
+
+    let current = stable_test_identity("owner@example.test", Some("account-a"));
+    let different_account = stable_test_identity("OWNER@example.test", Some("account-b"));
+    assert!(
+        !current.same_stable_principal(&different_account),
+        "different provider account IDs are authoritative over a reused email"
+    );
+    let legacy = stable_test_identity("OWNER@example.test", None);
+    assert!(
+        current.same_stable_principal(&legacy),
+        "email bridges a legacy row that predates stable account-ID capture"
+    );
+}
+
+#[test]
+fn email_only_bridge_does_not_merge_distinct_workspace_accounts() {
+    let mut accounts = memory_accounts();
+    for (alias, id, active) in [
+        ("legacy-email", None, true),
+        ("known-workspace", Some("user=a;workspace=one"), false),
+    ] {
+        let identity = stable_test_identity("owner@example.test", id);
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias: CredentialAlias::new(alias),
+                provider: "fake-oauth".to_owned(),
+                base_url: None,
+                auth_method: AuthMethod::OAuth,
+                identity: identity.summary(),
+                status: CredentialStatus::Ok,
+                active,
+                label: None,
+                account_identity: Some(identity),
+                created_at_ms: None,
+            })
+            .expect("seed account");
+    }
+    let incoming = oauth_bundle().with_account_identity(stable_test_identity(
+        "owner@example.test",
+        Some("user=a;workspace=two"),
+    ));
+    let requested = CredentialAlias::new("new-workspace");
+    assert_eq!(
+        oauth_alias_for_identity(&accounts, "fake-oauth", &requested, &incoming),
+        requested
+    );
+}
+
+#[test]
+fn openai_same_workspace_relogin_matches_user_only() {
+    let mut accounts = memory_accounts();
+    let existing = CredentialAlias::new("openai-user-a");
+    let a = haider_provider::openai_user_account_coordinate("user-a", Some("team"));
+    let b = haider_provider::openai_user_account_coordinate("user-b", Some("team"));
+    accounts
+        .add(CredentialDescriptor {
+            incarnation: 0,
+            credential_digest: None,
+
+            alias: existing.clone(),
+            provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+            base_url: None,
+            auth_method: AuthMethod::OAuth,
+            identity: "user-a@example.test".into(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: Some(stable_test_identity("user-a@example.test", Some(&a))),
+            created_at_ms: None,
+        })
+        .expect("seed first workspace member");
+    let requested = CredentialAlias::new("openai-new-login");
+    let same =
+        oauth_bundle().with_account_identity(stable_test_identity("user-a@example.test", Some(&a)));
+    assert_eq!(
+        oauth_alias_for_identity(&accounts, OPENAI_OAUTH_PROVIDER_NAME, &requested, &same),
+        existing
+    );
+    let other =
+        oauth_bundle().with_account_identity(stable_test_identity("user-b@example.test", Some(&b)));
+    assert_eq!(
+        oauth_alias_for_identity(&accounts, OPENAI_OAUTH_PROVIDER_NAME, &requested, &other),
+        requested
+    );
+}
+
+#[tokio::test]
+async fn openai_team_members_keep_separate_vault_rows_and_relogin_selects_existing_user() {
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    let vault = Arc::new(MemoryVault::new());
+    let (mut actor, snapshot, _management) = start_oauth_import_test_actor(
+        &store,
+        Arc::clone(&vault),
+        HashSet::new(),
+        RefreshFenceRegistry::default(),
+    );
+    let commands = actor.commands();
+    let (sink, mut frames) = channel_sink();
+    for (user, requested, expected) in [
+        ("user-a", "openai-member-a", "openai-member-a"),
+        ("user-b", "openai-member-b", "openai-member-b"),
+        ("user-b", "openai-member-b-again", "openai-member-b"),
+    ] {
+        let coordinate = haider_provider::openai_user_account_coordinate(user, Some("shared-team"));
+        let email = format!("{user}@example.test");
+        let bundle = openai_import_test_bundle(b"synthetic-access", b"synthetic-refresh", 1)
+            .with_account_identity(stable_test_identity(&email, Some(&coordinate)));
+        commands
+            .send(AccountCommand::AddOAuth(Box::new(OAuthAddJob {
+                command_id: format!("login-{requested}"),
+                provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+                display_alias: requested.to_owned(),
+                claim: Some(OAuthReadyClaim::for_account_test(
+                    OPENAI_OAUTH_PROVIDER_NAME,
+                    requested,
+                    bundle,
+                )),
+                route: LoginRoute {
+                    request_id: RequestId::new(format!("request-{requested}")),
+                    sink: Arc::clone(&sink),
+                },
+            })))
+            .await
+            .expect("send synthetic login");
+        let response = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+            .await
+            .expect("login deadline")
+            .expect("login response");
+        assert!(
+            matches!(response, WireFrame::Response { body: ResponseBody::AccountAdd { descriptor }, .. } if descriptor.alias.as_str() == expected && descriptor.active)
+        );
+    }
+    {
+        let rows = snapshot.lock().expect("account snapshot");
+        assert_eq!(rows.len(), 2, "same-user re-login must update in place");
+        assert_eq!(rows.iter().filter(|row| row.active).count(), 1);
+        assert!(
+            rows.iter()
+                .any(|row| row.alias.as_str() == "openai-member-b" && row.active)
+        );
+    }
+    assert!(
+        vault
+            .resolve(&CredentialAlias::new("openai-member-a"))
+            .is_ok()
+    );
+    assert!(
+        vault
+            .resolve(&CredentialAlias::new("openai-member-b"))
+            .is_ok()
+    );
+    actor.shutdown().await;
+    store.close().await.expect("close store");
+}
+
+#[test]
+fn upgraded_legacy_anthropic_row_is_reused_without_deleting_duplicates() {
+    let mut accounts = memory_accounts();
+    let old = CredentialAlias::new("anthropic-oauth-2");
+    let duplicate = CredentialAlias::new("anthropic-oauth-3");
+    let stable = "account=person-uuid;organization=team-uuid";
+    for (alias, id, active) in [
+        (old.clone(), "anthropic:old-hash", true),
+        (duplicate.clone(), stable, false),
+    ] {
+        let identity = stable_test_identity("owner@example.test", Some(id));
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias,
+                provider: ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
+                base_url: None,
+                auth_method: AuthMethod::OAuth,
+                identity: identity.summary(),
+                status: CredentialStatus::Ok,
+                active,
+                label: None,
+                account_identity: Some(identity),
+                created_at_ms: None,
+            })
+            .expect("seed legacy row");
+    }
+    accounts
+        .set_identity(
+            &old,
+            Some(stable_test_identity("owner@example.test", Some(stable))),
+        )
+        .expect("profile upgrade");
+    let incoming = oauth_bundle()
+        .with_account_identity(stable_test_identity("owner@example.test", Some(stable)));
+    let requested = CredentialAlias::new("anthropic-oauth-4");
+    assert_eq!(
+        oauth_alias_for_identity(
+            &accounts,
+            ANTHROPIC_OAUTH_PROVIDER_NAME,
+            &requested,
+            &incoming
+        ),
+        old
+    );
+    assert_eq!(
+        accounts.list().len(),
+        2,
+        "both existing credentials remain for explicit removal"
+    );
+}
+
+#[tokio::test]
+async fn legacy_anthropic_profiles_upgrade_each_own_vault_bundle() {
+    struct FakeProfile;
+    #[async_trait::async_trait]
+    impl LegacyAnthropicProfileSource for FakeProfile {
+        async fn identity(&self, access_token: &[u8], _issuer: &str) -> Option<AccountIdentity> {
+            access_token.starts_with(b"synthetic-legacy-").then(|| {
+                stable_test_identity(
+                    "owner@example.test",
+                    Some("account=owner;organization=team"),
+                )
+            })
+        }
+    }
+    let mut accounts = memory_accounts();
+    let vault = MemoryVault::new();
+    for (alias, token, active) in [
+        ("anthropic-oauth-2", b"synthetic-legacy-a".as_slice(), true),
+        ("anthropic-oauth-3", b"synthetic-legacy-b".as_slice(), false),
+        ("anthropic-oauth-4", b"synthetic-legacy-c".as_slice(), false),
+        ("anthropic-oauth-5", b"synthetic-legacy-d".as_slice(), false),
+        ("anthropic-oauth-6", b"synthetic-legacy-e".as_slice(), false),
+    ] {
+        let alias = CredentialAlias::new(alias);
+        let identity = stable_test_identity("owner@example.test", Some("anthropic:old-hash"));
+        // `-6` models a row whose refresh is in flight (durably Expired).
+        let status = if alias.as_str() == "anthropic-oauth-6" {
+            CredentialStatus::Expired
+        } else {
+            CredentialStatus::Ok
+        };
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias: alias.clone(),
+                provider: ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
+                base_url: None,
+                auth_method: AuthMethod::OAuth,
+                identity: identity.summary(),
+                status,
+                active,
+                label: None,
+                account_identity: Some(identity),
+                created_at_ms: None,
+            })
+            .expect("seed legacy account");
+        let bundle = haider_accounts::OAuthTokenBundleV1::new(
+            ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
+            "https://claude.ai".to_owned(),
+            "test-audience".to_owned(),
+            None,
+            "Bearer".to_owned(),
+            Zeroizing::new(token.to_vec()),
+            None,
+            u64::MAX,
+            None,
+            vec!["user:inference".to_owned()],
+            haider_accounts::OAuthIdentityV1 {
+                subject_hash: "legacy-subject".to_owned(),
+                display_identity: "Claude".to_owned(),
+            },
+            1,
+        )
+        .expect("synthetic bundle");
+        vault
+            .put(&alias, &bundle.encode().expect("encode bundle"))
+            .expect("seed secret");
+    }
+    let fences = RefreshFenceRegistry::default();
+    let in_flight = CredentialAlias::new("anthropic-oauth-6");
+    assert!(
+        upgrade_legacy_anthropic_identities(
+            &mut accounts,
+            &vault,
+            &fences,
+            &FakeProfile,
+            IdentityUpgradeScope::Live,
+        )
+        .await
+    );
+    // A live upgrade must not bump the generation under an in-flight refresh:
+    // that refresh's rotated token would be rejected as stale and lost.
+    let untouched = haider_accounts::OAuthTokenBundleV1::decode(
+        vault
+            .resolve(&in_flight)
+            .expect("in-flight bundle")
+            .expose_secret(),
+    )
+    .expect("decode in-flight bundle");
+    assert_eq!(untouched.generation, 1);
+    assert_eq!(fences.current(&in_flight), 0);
+    assert_eq!(
+        accounts
+            .get(&in_flight)
+            .and_then(|row| row.account_identity.as_ref())
+            .and_then(|identity| identity.account_id.as_deref()),
+        Some("anthropic:old-hash")
+    );
+    // At actor startup no refresh can be in flight, so the row upgrades.
+    assert!(
+        upgrade_legacy_anthropic_identities(
+            &mut accounts,
+            &vault,
+            &fences,
+            &FakeProfile,
+            IdentityUpgradeScope::Startup,
+        )
+        .await
+    );
+    assert_eq!(
+        accounts.list().len(),
+        5,
+        "migration never deletes credentials"
+    );
+    for row in accounts.list() {
+        assert_eq!(
+            row.account_identity
+                .as_ref()
+                .and_then(|identity| identity.account_id.as_deref()),
+            Some("account=owner;organization=team")
+        );
+        let stored = vault.resolve(&row.alias).expect("upgraded vault bundle");
+        let stored = haider_accounts::OAuthTokenBundleV1::decode(stored.expose_secret())
+            .expect("decode bundle");
+        assert_eq!(stored.generation, 2);
+        assert_eq!(fences.current(&row.alias), 1);
+        assert_eq!(
+            stored
+                .account_identity
+                .as_ref()
+                .and_then(|identity| identity.email.as_deref()),
+            Some("owner@example.test")
+        );
+    }
+    let incoming = oauth_bundle().with_account_identity(stable_test_identity(
+        "owner@example.test",
+        Some("account=owner;organization=team"),
+    ));
+    assert_eq!(
+        oauth_alias_for_identity(
+            &accounts,
+            ANTHROPIC_OAUTH_PROVIDER_NAME,
+            &CredentialAlias::new("anthropic-oauth-7"),
+            &incoming
+        ),
+        CredentialAlias::new("anthropic-oauth-2"),
+        "a fresh login reuses the first upgraded row instead of adding another"
+    );
+}
+
+/// MUTATION CHECK: probe legacy rows sequentially without the per-probe
+/// budget. Expected runtime failure: the hanging profile endpoint never
+/// returns, so the pass (and actor startup) stalls past the deadline.
+#[tokio::test(start_paused = true)]
+async fn legacy_profile_probes_run_concurrently_within_one_budget() {
+    struct HangingProfile;
+    #[async_trait::async_trait]
+    impl LegacyAnthropicProfileSource for HangingProfile {
+        async fn identity(&self, access_token: &[u8], _issuer: &str) -> Option<AccountIdentity> {
+            if access_token == b"synthetic-legacy-hang" {
+                std::future::pending::<()>().await;
+            }
+            Some(stable_test_identity(
+                "owner@example.test",
+                Some("account=owner;organization=team"),
+            ))
+        }
+    }
+    let mut accounts = memory_accounts();
+    let vault = MemoryVault::new();
+    for (alias, token) in [
+        ("anthropic-hang", b"synthetic-legacy-hang".as_slice()),
+        ("anthropic-ok", b"synthetic-legacy-ok".as_slice()),
+    ] {
+        let alias = CredentialAlias::new(alias);
+        let identity = stable_test_identity("owner@example.test", Some("anthropic:old-hash"));
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias: alias.clone(),
+                provider: ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
+                base_url: None,
+                auth_method: AuthMethod::OAuth,
+                identity: identity.summary(),
+                status: CredentialStatus::Ok,
+                active: false,
+                label: None,
+                account_identity: Some(identity),
+                created_at_ms: None,
+            })
+            .expect("seed legacy account");
+        let bundle = haider_accounts::OAuthTokenBundleV1::new(
+            ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
+            "https://claude.ai".to_owned(),
+            "test-audience".to_owned(),
+            None,
+            "Bearer".to_owned(),
+            Zeroizing::new(token.to_vec()),
+            None,
+            u64::MAX,
+            None,
+            vec!["user:inference".to_owned()],
+            haider_accounts::OAuthIdentityV1 {
+                subject_hash: "legacy-subject".to_owned(),
+                display_identity: "Claude".to_owned(),
+            },
+            1,
+        )
+        .expect("synthetic bundle");
+        vault
+            .put(&alias, &bundle.encode().expect("encode bundle"))
+            .expect("seed secret");
+    }
+    let fences = RefreshFenceRegistry::default();
+    let started = tokio::time::Instant::now();
+    let changed = tokio::time::timeout(
+        LEGACY_PROFILE_PROBE_BUDGET * 2,
+        upgrade_legacy_anthropic_identities(
+            &mut accounts,
+            &vault,
+            &fences,
+            &HangingProfile,
+            IdentityUpgradeScope::Startup,
+        ),
+    )
+    .await
+    .expect("a pass is bounded by one probe budget");
+    assert!(changed);
+    assert!(started.elapsed() <= LEGACY_PROFILE_PROBE_BUDGET + Duration::from_millis(100));
+    let id = |alias: &str| {
+        accounts
+            .get(&CredentialAlias::new(alias))
+            .and_then(|row| row.account_identity.as_ref())
+            .and_then(|identity| identity.account_id.clone())
+    };
+    assert_eq!(
+        id("anthropic-ok").as_deref(),
+        Some("account=owner;organization=team")
+    );
+    assert_eq!(
+        id("anthropic-hang").as_deref(),
+        Some("anthropic:old-hash"),
+        "an unanswered probe leaves the row for a later pass"
+    );
+}
+
+#[test]
+fn legacy_openai_workspace_row_upgrades_from_its_own_id_token() {
+    let id_token = |sub: &str| {
+        let claims = format!(
+            r#"{{"sub":"{sub}","email":"{sub}@example.test","https://api.openai.com/auth":{{"chatgpt_account_id":"shared-team"}}}}"#
+        );
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims);
+        Zeroizing::new(format!("e30.{payload}.signature").into_bytes())
+    };
+    let mut accounts = memory_accounts();
+    let vault = MemoryVault::new();
+    for (alias, sub, status) in [
+        ("openai-legacy-a", "user-a", CredentialStatus::Ok),
+        ("openai-legacy-b", "user-b", CredentialStatus::Expired),
+    ] {
+        let alias = CredentialAlias::new(alias);
+        // Pre-repair rows stored the shared workspace id alone.
+        let legacy = stable_test_identity(&format!("{sub}@example.test"), Some("shared-team"));
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias: alias.clone(),
+                provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+                base_url: None,
+                auth_method: AuthMethod::OAuth,
+                identity: legacy.summary(),
+                status,
+                active: false,
+                label: None,
+                account_identity: Some(legacy),
+                created_at_ms: None,
+            })
+            .expect("seed legacy OpenAI row");
+        let bundle = openai_import_test_bundle(b"synthetic-access", b"synthetic-refresh", 1)
+            .with_id_token(id_token(sub));
+        vault
+            .put(&alias, &bundle.encode().expect("encode bundle"))
+            .expect("seed secret");
+    }
+    let fences = RefreshFenceRegistry::default();
+    let coordinate = |accounts: &AccountStore<Box<dyn StoreLike>>, alias: &str| {
+        accounts
+            .get(&CredentialAlias::new(alias))
+            .and_then(|row| row.account_identity.as_ref())
+            .and_then(|identity| identity.account_id.clone())
+    };
+    // A row linked to an enrolled source is explicitly skipped: its source
+    // owns the token and reconciliation rewrites the row from it.
+    let linked = HashSet::from(["openai-legacy-a".to_owned()]);
+    assert!(!upgrade_legacy_openai_identities(
+        &mut accounts,
+        &vault,
+        &fences,
+        &linked,
+        IdentityUpgradeScope::Live,
+    ));
+    assert_eq!(
+        coordinate(&accounts, "openai-legacy-a").as_deref(),
+        Some("shared-team")
+    );
+    assert_eq!(fences.current(&CredentialAlias::new("openai-legacy-a")), 0);
+    assert!(upgrade_legacy_openai_identities(
+        &mut accounts,
+        &vault,
+        &fences,
+        &HashSet::new(),
+        IdentityUpgradeScope::Live,
+    ));
+    let user_a = haider_provider::openai_user_account_coordinate("user-a", Some("shared-team"));
+    assert_eq!(
+        coordinate(&accounts, "openai-legacy-a"),
+        Some(user_a.clone())
+    );
+    assert_eq!(
+        coordinate(&accounts, "openai-legacy-b").as_deref(),
+        Some("shared-team"),
+        "a live upgrade skips a row whose refresh may be in flight"
+    );
+    assert_eq!(fences.current(&CredentialAlias::new("openai-legacy-b")), 0);
+    assert!(upgrade_legacy_openai_identities(
+        &mut accounts,
+        &vault,
+        &fences,
+        &HashSet::new(),
+        IdentityUpgradeScope::Startup,
+    ));
+    let user_b = haider_provider::openai_user_account_coordinate("user-b", Some("shared-team"));
+    assert_eq!(
+        coordinate(&accounts, "openai-legacy-b"),
+        Some(user_b.clone())
+    );
+    // The two members of one workspace stay distinct, and each login
+    // selects its own upgraded row.
+    for (sub, coordinate, expected) in [
+        ("user-a", user_a, "openai-legacy-a"),
+        ("user-b", user_b, "openai-legacy-b"),
+    ] {
+        let incoming =
+            openai_import_test_bundle(b"fresh", b"fresh-refresh", 1).with_account_identity(
+                stable_test_identity(&format!("{sub}@example.test"), Some(&coordinate)),
+            );
+        assert_eq!(
+            oauth_alias_for_identity(
+                &accounts,
+                OPENAI_OAUTH_PROVIDER_NAME,
+                &CredentialAlias::new("openai-oauth-new"),
+                &incoming,
+            ),
+            CredentialAlias::new(expected)
+        );
+    }
+}
+
+#[tokio::test]
+async fn explicit_anthropic_identity_refresh_persists_upgrade_across_repeats() {
+    struct FakeProfile;
+    #[async_trait::async_trait]
+    impl LegacyAnthropicProfileSource for FakeProfile {
+        async fn identity(&self, access_token: &[u8], _issuer: &str) -> Option<AccountIdentity> {
+            (access_token == b"synthetic-refresh-access").then(|| {
+                stable_test_identity(
+                    "owner@example.test",
+                    Some("account=owner;organization=team"),
+                )
+            })
+        }
+    }
+    let store_dir = test_store_dir();
+    let store = open_store(store_dir.path()).await;
+    let mut accounts = memory_accounts();
+    let alias = CredentialAlias::new("anthropic-legacy-refresh");
+    let legacy = stable_test_identity("owner@example.test", Some("anthropic:old-hash"));
+    accounts
+        .add(CredentialDescriptor {
+            incarnation: 0,
+            credential_digest: None,
+
+            alias: alias.clone(),
+            provider: ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
+            base_url: None,
+            auth_method: AuthMethod::OAuth,
+            identity: legacy.summary(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: Some(legacy),
+            created_at_ms: None,
+        })
+        .expect("seed legacy row");
+    let bundle = haider_accounts::OAuthTokenBundleV1::new(
+        ANTHROPIC_OAUTH_PROVIDER_NAME.to_owned(),
+        "https://claude.ai".to_owned(),
+        "test-audience".to_owned(),
+        None,
+        "Bearer".to_owned(),
+        Zeroizing::new(b"synthetic-refresh-access".to_vec()),
+        None,
+        u64::MAX,
+        None,
+        vec!["user:inference".to_owned()],
+        haider_accounts::OAuthIdentityV1 {
+            subject_hash: "legacy-subject".to_owned(),
+            display_identity: "Claude".to_owned(),
+        },
+        1,
+    )
+    .expect("synthetic bundle");
+    let vault = MemoryVault::new();
+    vault
+        .put(&alias, &bundle.encode().expect("encode bundle"))
+        .expect("seed secret");
+    let fences = RefreshFenceRegistry::default();
+    let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+    let management = ManagementSnapshot::new(0, accounts.list().to_vec(), Vec::new());
+    let mut providers = test_provider_registry();
+    let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
+    let source_registry = empty_source_registry();
+    for revision in 1..=2 {
+        let (sink, mut frames) = channel_sink();
+        handle_refresh_identity(
+            &store,
+            &mut accounts,
+            &vault,
+            &fences,
+            &FakeProfile,
+            &snapshot,
+            Some(&management),
+            RefreshIdentityCatalogContext {
+                providers: &mut providers,
+                pending: &mut pending,
+                source_registry: &source_registry,
+            },
+            RefreshIdentityJob {
+                alias: alias.as_str().to_owned(),
+                route: LoginRoute {
+                    request_id: RequestId::new(format!("refresh-anthropic-{revision}")),
+                    sink,
+                },
+            },
+        )
+        .await;
+        let WireFrame::Response {
+            body: ResponseBody::AccountRefresh { descriptor, .. },
+            ..
+        } = frames.try_recv().expect("refresh response")
+        else {
+            panic!("expected account refresh response");
+        };
+        assert_eq!(
+            descriptor
+                .account_identity
+                .as_ref()
+                .and_then(|identity| identity.account_id.as_deref()),
+            Some("account=owner;organization=team")
+        );
+    }
+    let stored = vault.resolve(&alias).expect("upgraded bundle");
+    let stored =
+        haider_accounts::OAuthTokenBundleV1::decode(stored.expose_secret()).expect("decode bundle");
+    assert_eq!(stored.generation, 2, "repeat must not re-upgrade");
+    assert_eq!(fences.current(&alias), 1);
+    assert_eq!(
+        stored
+            .account_identity
+            .as_ref()
+            .and_then(|identity| identity.account_id.as_deref()),
+        Some("account=owner;organization=team")
+    );
+    store.close().await.expect("close store");
+}
+
+#[tokio::test]
+async fn abandoned_oauth_stage_sweep_preserves_recent_stage_and_other_secrets() {
+    let vault = Arc::new(MemoryVault::new());
+    let accounts = memory_accounts();
+    let old = oauth_staging_alias("old-stage");
+    let recent = oauth_staging_alias("recent-stage");
+    let ordinary = CredentialAlias::new("ordinary-account");
+    let ordinary_stage_named = oauth_staging_alias("ordinary-stage-named");
+    let undated = oauth_staging_alias("old-format-stage");
+    put_oauth_staging(vault.clone(), &old, &oauth_bundle())
+        .await
+        .expect("stage old");
+    put_oauth_staging(vault.clone(), &recent, &oauth_bundle())
+        .await
+        .expect("stage recent");
+    vault
+        .put(&ordinary, b"synthetic-other-secret")
+        .expect("put ordinary");
+    vault
+        .put(&ordinary_stage_named, b"synthetic-not-an-oauth-bundle")
+        .expect("put unrelated stage-named value");
+    vault
+        .put(
+            &undated,
+            &oauth_bundle().encode().expect("old format stage"),
+        )
+        .expect("put undated stage");
+    let stored = vault.resolve(&old).expect("old stage");
+    let mut aged = Zeroizing::new(stored.expose_secret().to_vec());
+    let timestamp = OAUTH_STAGE_MARKER.len();
+    aged[timestamp..timestamp + 8].copy_from_slice(&0_u64.to_le_bytes());
+    vault.put(&old, &aged).expect("age stage");
+    sweep_abandoned_oauth_stages(vault.as_ref(), &accounts);
+    assert!(vault.resolve(&old).is_err());
+    assert!(vault.resolve(&undated).is_err());
+    let recent_secret = vault.resolve(&recent).expect("fresh stage retained");
+    assert!(
+        haider_accounts::OAuthTokenBundleV1::decode(oauth_stage_payload(
+            recent_secret.expose_secret()
+        ))
+        .is_ok()
+    );
+    assert!(vault.resolve(&ordinary).is_ok());
+    assert!(vault.resolve(&ordinary_stage_named).is_ok());
+}
+
+/// A same-principal interactive add replaces an existing alias while an old
+/// broker refresh still holds generation 1 and fence epoch 0.
+#[tokio::test]
+async fn oauth_relogin_advances_generation_and_fences_late_refresh() {
+    let alias = CredentialAlias::new("existing-oauth");
+    let identity = stable_test_identity("same@example.test", Some("user=same;workspace=team"));
+    let old = oauth_bundle().with_account_identity(identity.clone());
+    let descriptor = CredentialDescriptor {
+        incarnation: 0,
+        credential_digest: None,
+
+        alias: alias.clone(),
+        provider: "fake-oauth".into(),
+        base_url: None,
+        auth_method: AuthMethod::OAuth,
+        identity: old.identity.display_identity.clone(),
+        status: CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: Some(identity.clone()),
+        created_at_ms: None,
+    };
+    let mut accounts = memory_accounts();
+    accounts.add(descriptor.clone()).expect("seed descriptor");
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    let vault = Arc::new(MemoryVault::new());
+    vault
+        .put(&alias, &old.encode().expect("old bundle"))
+        .expect("seed vault");
+    let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+    let fences = RefreshFenceRegistry::default();
+    let mut actor = start_account_actor(AccountActorConfig {
+        store: store.clone(),
+        accounts,
+        vault: vault.clone() as Arc<dyn Vault>,
+        validator: Arc::new(ProviderCredentialValidator),
+        snapshot,
+        management: None,
+        device_discovery: DeviceDiscoverySnapshot::new(false),
+        profile_id: "relogin-race".into(),
+        default_model: "unused".into(),
+        providers: test_provider_registry(),
+        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+        reserved_aliases: HashSet::new(),
+        refresh_fences: fences.clone(),
+        source_registry: empty_source_registry(),
+        source_snapshot: empty_source_snapshot(),
+    });
+    let commands = actor.commands();
+    let (sink, mut frames) = channel_sink();
+    let mut fresh = oauth_bundle().with_account_identity(identity);
+    fresh.generation = 1;
+    commands
+        .send(AccountCommand::AddOAuth(Box::new(OAuthAddJob {
+            command_id: "same-principal-relogin".into(),
+            provider: "fake-oauth".into(),
+            display_alias: "new-requested-alias".into(),
+            claim: Some(OAuthReadyClaim::for_account_test(
+                "fake-oauth",
+                "new-requested-alias",
+                fresh,
+            )),
+            route: LoginRoute {
+                request_id: RequestId::new("relogin-race-request"),
+                sink,
+            },
+        })))
+        .await
+        .expect("send re-login");
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(2), frames.recv()).await.expect("response deadline").expect("response"),
+        WireFrame::Response { body: ResponseBody::AccountAdd { descriptor }, .. } if descriptor.alias == alias
+    ));
+    let committed = haider_accounts::OAuthTokenBundleV1::decode(
+        vault.resolve(&alias).expect("fresh secret").expose_secret(),
+    )
+    .expect("fresh bundle");
+    assert_eq!(committed.generation, 2);
+    assert_eq!(fences.current(&alias), 1);
+    let mut late = oauth_bundle();
+    late.generation = 2;
+    let (completed, result) = tokio::sync::oneshot::channel();
+    commands
+        .send(AccountCommand::ApplyOAuthRefresh {
+            descriptor,
+            expected: OAuthRefreshFence {
+                fence_epoch: 0,
+                generation: 1,
+                issuer: old.issuer.clone(),
+                audience: old.audience.clone(),
+                resource: old.resource.clone(),
+                subject_hash: old.identity.subject_hash.clone(),
+            },
+            encoded_bundle: late.encode().expect("late bundle"),
+            completed,
+        })
+        .await
+        .expect("send stale refresh");
+    assert!(matches!(
+        result.await.expect("refresh response"),
+        Err(RefreshApplyError::Stale)
+    ));
+    actor.shutdown().await;
+    store.close().await.expect("close store");
+}
+
+pub(super) fn refresh_oauth_bundle_with_access(
+    access_token: &[u8],
+) -> haider_accounts::OAuthTokenBundleV1 {
+    haider_accounts::OAuthTokenBundleV1::new(
+        OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+        "http://127.0.0.1:32111".to_owned(),
+        "model-refresh-audience".to_owned(),
+        Some("model-refresh-resource".to_owned()),
+        "Bearer".to_owned(),
+        Zeroizing::new(access_token.to_vec()),
+        Some(Zeroizing::new(
+            b"MODEL_REFRESH_UNUSED_REFRESH_SENTINEL_442a".to_vec(),
+        )),
+        u64::MAX - 1,
+        Some(u64::MAX),
+        vec!["inference".to_owned()],
+        haider_accounts::OAuthIdentityV1 {
+            subject_hash: "model-refresh-subject".to_owned(),
+            display_identity: "model refresh fixture".to_owned(),
+        },
+        1,
+    )
+    .expect("model refresh bundle")
+}
+
+#[test]
+fn model_refresh_skips_dead_default_and_honours_explicit_alias() {
+    let mut accounts = memory_accounts();
+    for (alias, status, active) in [
+        ("dead-default", CredentialStatus::Expired, true),
+        ("live-fallback", CredentialStatus::Ok, false),
+        ("live-explicit", CredentialStatus::Ok, false),
+    ] {
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias: CredentialAlias::new(alias),
+                provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+                base_url: None,
+                auth_method: AuthMethod::OAuth,
+                identity: format!("{alias}@example.invalid"),
+                status,
+                active,
+                label: None,
+                account_identity: None,
+                created_at_ms: None,
+            })
+            .expect("seed account");
+    }
+
+    let aliases = |account_alias: Option<&CredentialAlias>| {
+        model_refresh_candidates(
+            &accounts,
+            OPENAI_OAUTH_PROVIDER_NAME,
+            AuthMethod::OAuth,
+            account_alias,
+        )
+        .expect("refresh candidates")
+        .into_iter()
+        .map(|descriptor| descriptor.alias.as_str().to_owned())
+        .collect::<Vec<_>>()
+    };
+    // The dead default is skipped entirely while healthy accounts exist.
+    assert_eq!(aliases(None), ["live-fallback", "live-explicit"]);
+    let explicit = CredentialAlias::new("live-explicit");
+    assert_eq!(aliases(Some(&explicit)), ["live-explicit"]);
+    assert_eq!(
+        catalog_auth_failure_message(Some(&CredentialAlias::new("dead-default"))),
+        "account `dead-default` cannot authenticate the model catalog; switch to a live account or re-authenticate it"
+    );
+}
+
+#[test]
+fn rate_limited_default_serves_catalog_and_alternate_requires_matching_auth() {
+    let mut accounts = memory_accounts();
+    for (alias, status, active, auth_method) in [
+        (
+            "limited-default",
+            CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
+            true,
+            AuthMethod::OAuth,
+        ),
+        (
+            "wrong-auth",
+            CredentialStatus::Ok,
+            false,
+            AuthMethod::ApiKey,
+        ),
+        ("live-oauth", CredentialStatus::Ok, false, AuthMethod::OAuth),
+    ] {
+        accounts
+            .add(CredentialDescriptor {
+                incarnation: 0,
+                credential_digest: None,
+
+                alias: CredentialAlias::new(alias),
+                provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+                base_url: None,
+                auth_method,
+                identity: alias.to_owned(),
+                status,
+                active,
+                label: None,
+                account_identity: None,
+                created_at_ms: None,
+            })
+            .expect("seed account");
+    }
+    let candidates = model_refresh_candidates(
+        &accounts,
+        OPENAI_OAUTH_PROVIDER_NAME,
+        AuthMethod::OAuth,
+        None,
+    )
+    .expect("candidates");
+    assert_eq!(
+        candidates
+            .iter()
+            .map(|row| row.alias.as_str())
+            .collect::<Vec<_>>(),
+        ["limited-default", "live-oauth"]
+    );
+    let live = CredentialAlias::new("live-oauth");
+    assert!(provider_has_other_usable_account(
+        &accounts,
+        OPENAI_OAUTH_PROVIDER_NAME,
+        &live,
+        &ProviderAuthRequirementWire::OAuth
+    ));
+    accounts
+        .set_status(&live, CredentialStatus::Expired)
+        .expect("expire alternate");
+    assert!(!provider_has_other_usable_account(
+        &accounts,
+        OPENAI_OAUTH_PROVIDER_NAME,
+        &CredentialAlias::new("limited-default"),
+        &ProviderAuthRequirementWire::OAuth
+    ));
+    assert!(
+        !provider_has_other_usable_account(
+            &accounts,
+            OPENAI_OAUTH_PROVIDER_NAME,
+            &CredentialAlias::new("limited-default"),
+            &ProviderAuthRequirementWire::None
+        ),
+        "a credential-free catalog has no account-specific failure to isolate"
+    );
+}
+
+/// MUTATION CHECK: remove the provably-different-account guard from
+/// `handle_oauth_import_heal`. Expected runtime failure: resolving member A's
+/// expired import returns member B's access token (or commits B elsewhere).
+#[tokio::test(flavor = "current_thread")]
+async fn import_heal_never_hands_an_alias_another_members_token() {
+    let fixture_dir = test_store_dir();
+    let source_path = fixture_dir.path().join("codex-auth.json");
+    std::fs::write(
+        &source_path,
+        codex_member_fixture("member-a", "synthetic-access-a"),
+    )
+    .expect("write Codex fixture");
+    if run_oauth_import_env_child(
+        "accounts::accounts_tests::import_heal_never_hands_an_alias_another_members_token",
+        &[("HAIDER_CODEX_AUTH_PATH", &source_path)],
+    ) {
+        return;
+    }
+    let source_path = std::path::PathBuf::from(
+        std::env::var_os("HAIDER_CODEX_AUTH_PATH").expect("isolated Codex path"),
+    );
+    let store_dir = test_store_dir();
+    let store = open_store(store_dir.path()).await;
+    let vault = Arc::new(MemoryVault::new());
+    let (mut actor, broker, snapshot, refresh_fences) = start_oauth_import_heal_test_actor(
+        &store,
+        Arc::clone(&vault),
+        import_refresh_catalog("http://127.0.0.1:1/token"),
+    );
+    let descriptor = import_codex_for_heal(&actor).await;
+    mark_import_expired(&actor, vault.as_ref(), &refresh_fences, &descriptor).await;
+    std::fs::write(
+        &source_path,
+        codex_member_fixture("member-b", "synthetic-access-b"),
+    )
+    .expect("switch Codex login to member B");
+
+    let resolved = broker.resolve(&descriptor).await;
+    assert!(
+        !matches!(&resolved, Ok(access) if access.expose_secret() == b"synthetic-access-b"),
+        "member A's alias must never resolve member B's token"
+    );
+    // A failed own-lineage refresh may leave A expired or tombstoned, but
+    // never holding B's token.
+    if let Ok(stored) = vault.resolve(&descriptor.alias)
+        && let Ok(stored) = haider_accounts::OAuthTokenBundleV1::decode(stored.expose_secret())
+    {
+        assert_ne!(stored.access_token(), b"synthetic-access-b");
+    }
+    assert_eq!(
+        snapshot.lock().expect("snapshot").len(),
+        1,
+        "a background heal never creates another member's account"
+    );
+
+    assert!(broker.shutdown().await);
+    actor.shutdown().await;
+    store.close().await.expect("close");
+}
+
+fn codex_member_fixture(member: &str, access: &str) -> Vec<u8> {
+    let claims = format!(
+        r#"{{"sub":"{member}","email":"{member}@example.test","https://api.openai.com/auth":{{"chatgpt_account_id":"shared-team","chatgpt_plan_type":"team"}}}}"#
+    );
+    let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims);
+    serde_json::json!({
+        "tokens": {
+            "id_token": format!("e30.{payload}.signature"),
+            "access_token": access,
+            "refresh_token": format!("{access}-refresh"),
+            "account_id": "shared-team",
+        }
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// MUTATION CHECK: make `oauth_import_retarget` return `None`. Expected
+/// runtime failure: member B's import overwrites member A's `openai-oauth`
+/// credential (one row, A's vault bytes replaced) instead of adding a row.
+#[tokio::test(flavor = "current_thread")]
+async fn codex_import_of_another_workspace_member_never_overwrites_the_first() {
+    let fixture_dir = test_store_dir();
+    let source_path = fixture_dir.path().join("codex-auth.json");
+    std::fs::write(
+        &source_path,
+        codex_member_fixture("member-a", "synthetic-access-a"),
+    )
+    .expect("write Codex fixture");
+    if run_oauth_import_env_child(
+        "accounts::accounts_tests::codex_import_of_another_workspace_member_never_overwrites_the_first",
+        &[("HAIDER_CODEX_AUTH_PATH", &source_path)],
+    ) {
+        return;
+    }
+    let source_path = std::path::PathBuf::from(
+        std::env::var_os("HAIDER_CODEX_AUTH_PATH").expect("isolated Codex path"),
+    );
+    let store_dir = test_store_dir();
+    let store = open_store(store_dir.path()).await;
+    let vault = Arc::new(MemoryVault::new());
+    let (mut actor, snapshot, _management) = start_oauth_import_test_actor(
+        &store,
+        Arc::clone(&vault),
+        HashSet::new(),
+        RefreshFenceRegistry::default(),
+    );
+    let access = |alias: &str| {
+        let stored = vault
+            .resolve(&CredentialAlias::new(alias))
+            .expect("vaulted import");
+        haider_accounts::OAuthTokenBundleV1::decode(stored.expose_secret())
+            .expect("decode import")
+            .access_token()
+            .to_vec()
+    };
+    for (step, member, expected_alias, expected_rows) in [
+        (1, "member-a", "openai-oauth", 1),
+        (2, "member-b", "openai-oauth-2", 2),
+        (3, "member-b", "openai-oauth-2", 2),
+        (4, "member-a", "openai-oauth", 2),
+    ] {
+        std::fs::write(
+            &source_path,
+            codex_member_fixture(member, &format!("synthetic-access-{member}-{step}")),
+        )
+        .expect("rewrite Codex fixture");
+        let (sink, mut frames) = channel_sink();
+        send_oauth_import(&actor.commands(), sink, &format!("import-{step}"), "codex").await;
+        match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+            .await
+            .expect("import deadline")
+            .expect("import response")
+        {
+            WireFrame::Response {
+                body: ResponseBody::AccountOAuthImport { descriptor, .. },
+                ..
+            } => assert_eq!(descriptor.alias.as_str(), expected_alias, "step {step}"),
+            other => panic!("unexpected import response at step {step}: {other:?}"),
+        }
+        assert_eq!(
+            snapshot.lock().expect("snapshot").len(),
+            expected_rows,
+            "step {step}"
+        );
+        assert_eq!(
+            access(expected_alias),
+            format!("synthetic-access-{member}-{step}").into_bytes()
+        );
+    }
+    // Each member's credential stayed in its own row throughout.
+    assert_eq!(access("openai-oauth"), b"synthetic-access-member-a-4");
+    assert_eq!(access("openai-oauth-2"), b"synthetic-access-member-b-3");
+    actor.shutdown().await;
+    store.close().await.expect("close");
+}
+
+#[test]
+fn interactive_oauth_promotion_retains_but_disables_external_source() {
+    let profile = test_store_dir();
+    let root = profile.path().join("codex-owned-before-relogin");
+    write_linked_codex_source(&root, "acct-promotion-973", "owner@example.test");
+    let source_path = root.join("auth.json");
+    let source_before = std::fs::read(&source_path).expect("read source before promotion");
+
+    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
+    registry
+        .enroll(CredentialSourceKind::CodexHome, &root, Some("Codex source"))
+        .expect("enroll source");
+    let mut accounts = memory_accounts();
+    reconcile_credential_sources(&mut registry, &mut accounts).expect("reconcile source");
+    let alias = CredentialAlias::new(
+        registry.records()[0]
+            .account_alias
+            .as_deref()
+            .expect("linked alias"),
+    );
+    let registry = Arc::new(StdMutex::new(registry));
+    let snapshot = empty_source_snapshot();
+
+    promote_linked_alias_to_haider_oauth(&registry, &snapshot, &accounts, &alias)
+        .expect("promote interactive OAuth account");
+
+    let registry_guard = registry.lock().expect("registry lock");
+    let retained = &registry_guard.records()[0];
+    assert!(
+        !retained.enabled,
+        "the enrollment remains but cannot reconcile"
+    );
+    assert_eq!(
+        retained.account_alias, None,
+        "source is no longer its owner"
+    );
+    assert_eq!(
+        std::fs::read(&source_path).expect("read retained source"),
+        source_before,
+        "promotion never rewrites or removes the external credential file"
+    );
+    drop(registry_guard);
+    let wires = snapshot.lock().expect("snapshot lock");
+    assert!(wires.iter().any(|source| {
+        source.kind == "codex_home" && source.account_alias.is_none() && source.health == "disabled"
+    }));
+    assert!(wires.iter().any(|source| {
+        source.kind == "haider_oauth" && source.account_alias.as_ref() == Some(&alias)
+    }));
+    drop(wires);
+
+    {
+        let mut registry = registry.lock().expect("registry lock");
+        registry
+            .enroll(
+                CredentialSourceKind::CodexHome,
+                &root,
+                Some("Codex source re-enrolled"),
+            )
+            .expect("explicitly re-enroll source");
+        reconcile_credential_sources(&mut registry, &mut accounts)
+            .expect("reconcile re-enrolled source");
+        let source_alias = CredentialAlias::new(
+            registry.records()[0]
+                .account_alias
+                .as_deref()
+                .expect("new linked alias"),
+        );
+        assert_ne!(
+            source_alias, alias,
+            "re-enrollment cannot take the OAuth alias"
+        );
+        assert!(accounts.get(&source_alias).is_some());
+    }
+    assert!(
+        accounts.get(&alias).is_some(),
+        "the promoted credential is retained"
+    );
+    assert_eq!(
+        accounts.list().len(),
+        2,
+        "re-enrollment is an explicit split"
+    );
 }
 
 fn claude_relogin_bundle(
@@ -21556,2277 +25893,6 @@ fn a25_placeholder_matching_never_redirects_requested_aliases() {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct RecordedAdapterRoute {
-    provider: String,
-    descriptor_endpoint: Option<String>,
-    profile_endpoint: Option<String>,
-}
-
-#[derive(Default)]
-struct RouteBoundaryRecordingBuilder {
-    routes: StdMutex<Vec<RecordedAdapterRoute>>,
-}
-
-impl AccountProviderBuilder for RouteBoundaryRecordingBuilder {
-    fn providers(&self) -> std::collections::BTreeSet<String> {
-        haider_provider::BUILTIN_PROVIDER_NAMES
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
-    }
-
-    fn build(
-        &self,
-        _provider: &str,
-        _credential: haider_accounts::SecretHandle,
-        _model: &str,
-        _alias: &CredentialAlias,
-    ) -> Result<Arc<dyn Provider>, HaiderError> {
-        Ok(Arc::new(haider_provider::FakeProvider::new(Vec::new())))
-    }
-
-    fn build_profile_descriptor(
-        &self,
-        profile: Option<&ProviderSummaryWire>,
-        descriptor: &CredentialDescriptor,
-        credential: haider_accounts::SecretHandle,
-        model: &str,
-    ) -> Result<Arc<dyn Provider>, HaiderError> {
-        self.routes
-            .lock()
-            .expect("record route")
-            .push(RecordedAdapterRoute {
-                provider: descriptor.provider.clone(),
-                descriptor_endpoint: descriptor.base_url.clone(),
-                profile_endpoint: profile.and_then(|profile| profile.endpoint.clone()),
-            });
-        self.build(&descriptor.provider, credential, model, &descriptor.alias)
-    }
-}
-
-#[tokio::test]
-async fn run_route_recovery_tests_fallback_honors_explicit_selectors() {
-    for (account_pin, endpoint_pin, rebind_only) in [
-        (false, false, false),
-        (true, false, false),
-        (false, true, false),
-        (true, true, false),
-        (false, false, true),
-    ] {
-        let (mut resolver, current) = fallback_chain_resolver_fixture();
-        let builder = Arc::new(RouteBoundaryRecordingBuilder::default());
-        resolver.factory.builder = builder.clone();
-        resolver.metadata.provider_base_url =
-            endpoint_pin.then(|| "http://127.0.0.1:31701/v1".into());
-        resolver.metadata.provider_rebind_id =
-            (account_pin || endpoint_pin || rebind_only).then(|| "previous-provider-route".into());
-        resolver.metadata.account_alias = account_pin.then(|| current.as_str().to_owned());
-        let decision = resolver
-            .resolve_fallback(
-                &current,
-                &haider_provider::ProviderError::new(
-                    ProviderErrorKind::QuotaExhausted,
-                    "synthetic quota",
-                ),
-            )
-            .await
-            .expect("resolve fallback");
-        if account_pin || endpoint_pin {
-            assert!(
-                matches!(decision, haider_core::ProviderAttemptDecision::Stop),
-                "explicit account/endpoint selectors prohibit automatic fallback"
-            );
-            assert!(builder.routes.lock().expect("routes").is_empty());
-        } else {
-            let haider_core::ProviderAttemptDecision::Switch(target) = decision else {
-                panic!("the unselected default pool permits a credentialed replacement");
-            };
-            assert_eq!(target.account.as_str(), "fallback-openai");
-            assert_eq!(target.provider_name, OPENAI_PROVIDER_NAME);
-            assert_eq!(
-                *builder.routes.lock().expect("routes"),
-                vec![RecordedAdapterRoute {
-                    provider: OPENAI_PROVIDER_NAME.to_owned(),
-                    descriptor_endpoint: None,
-                    profile_endpoint: None,
-                }]
-            );
-        }
-    }
-}
-
-#[test]
-fn daemon_descriptor_store_reserves_incarnations_on_disk() {
-    let directory = test_store_dir();
-    let json = JsonFileStore::new(directory.path());
-    let counter = json.path().with_extension("incarnation-counter");
-    let mut accounts =
-        AccountStore::new(DescriptorStore::Json(json)).expect("open durable account store");
-    let mut descriptor = CredentialDescriptor {
-        incarnation: 0,
-        credential_digest: Some("synthetic-A".into()),
-        alias: CredentialAlias::new("first"),
-        provider: "synthetic".into(),
-        base_url: None,
-        auth_method: AuthMethod::ApiKey,
-        identity: "first".into(),
-        status: CredentialStatus::Ok,
-        active: true,
-        label: None,
-        account_identity: None,
-        created_at_ms: None,
-    };
-    accounts.add(descriptor.clone()).expect("add first account");
-    let first = accounts
-        .get(&CredentialAlias::new("first"))
-        .expect("first account")
-        .incarnation;
-    assert_eq!(
-        std::fs::read_to_string(&counter)
-            .expect("read incarnation counter")
-            .trim(),
-        first.to_string()
-    );
-    accounts
-        .remove(&CredentialAlias::new("first"))
-        .expect("remove first account");
-    drop(accounts);
-    let mut restarted =
-        AccountStore::new(DescriptorStore::Json(JsonFileStore::new(directory.path())))
-            .expect("reopen durable account store");
-    descriptor.alias = CredentialAlias::new("second");
-    descriptor.credential_digest = Some("synthetic-B".into());
-    restarted.add(descriptor).expect("add second account");
-    assert!(
-        restarted
-            .get(&CredentialAlias::new("second"))
-            .expect("second account")
-            .incarnation
-            > first
-    );
-    assert!(counter.exists());
-}
-
-#[test]
-fn poisoned_source_registry_cannot_disable_authenticated_catalog_fence() {
-    let registry = empty_source_registry();
-    let poisoned = Arc::clone(&registry);
-    assert!(
-        std::thread::spawn(move || {
-            let _guard = poisoned.lock().expect("fixture lock");
-            panic!("intentional registry poison");
-        })
-        .join()
-        .is_err()
-    );
-    let descriptor = CredentialDescriptor {
-        incarnation: 1,
-        credential_digest: Some("synthetic-digest".into()),
-        alias: CredentialAlias::new("linked"),
-        provider: "kimi-oauth".into(),
-        base_url: None,
-        auth_method: AuthMethod::OAuth,
-        identity: "fixture".into(),
-        status: CredentialStatus::Ok,
-        active: true,
-        label: None,
-        account_identity: None,
-        created_at_ms: None,
-    };
-    let error = linked_source_for_catalog(&registry, Some(&descriptor))
-        .expect_err("an unavailable source registry cannot make discovery unlinked");
-    assert_eq!(error.code, ErrorCode::CredentialMissing);
-    assert!(
-        linked_source_for_catalog(&registry, None)
-            .expect("public catalog has no linked source")
-            .is_none()
-    );
-}
-
-#[test]
-fn endpoint_boundary_mints_active_and_inactive_aliases_only_for_its_provider() {
-    let mut accounts = memory_accounts();
-    for (alias, provider, active) in [
-        ("active", "custom", true),
-        ("inactive", "custom", false),
-        ("other", "unrelated", true),
-    ] {
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: Some(format!("synthetic-{alias}")),
-                alias: CredentialAlias::new(alias),
-                provider: provider.into(),
-                base_url: None,
-                auth_method: AuthMethod::ApiKey,
-                identity: alias.into(),
-                status: CredentialStatus::Ok,
-                active,
-                label: None,
-                account_identity: None,
-                created_at_ms: None,
-            })
-            .expect("add fixture");
-    }
-    let before = accounts
-        .list()
-        .iter()
-        .map(|row| (row.alias.clone(), row.incarnation))
-        .collect::<std::collections::HashMap<_, _>>();
-    mint_provider_incarnations(&mut accounts, "custom").expect("mint profile boundary");
-    for row in accounts.list() {
-        let prior = before[&row.alias];
-        if row.provider == "custom" {
-            assert!(row.incarnation > prior, "{}", row.alias);
-        } else {
-            assert_eq!(row.incarnation, prior);
-        }
-    }
-}
-
-#[test]
-fn provider_availability_tracks_active_credential_health() {
-    let mut accounts = memory_accounts();
-    let alias = CredentialAlias::new("subscription-health");
-    accounts
-        .add(CredentialDescriptor {
-            incarnation: 0,
-            credential_digest: None,
-            alias: alias.clone(),
-            provider: ANTHROPIC_OAUTH_PROVIDER_NAME.into(),
-            base_url: None,
-            auth_method: AuthMethod::OAuth,
-            identity: "fixture".into(),
-            status: CredentialStatus::Ok,
-            active: true,
-            label: None,
-            account_identity: None,
-            created_at_ms: None,
-        })
-        .expect("add fixture credential");
-    assert!(provider_credential_ready_for_summary(&accounts)(
-        ANTHROPIC_OAUTH_PROVIDER_NAME
-    ));
-    accounts
-        .set_status(&alias, CredentialStatus::Limited { until_ms: u64::MAX })
-        .expect("rate-limit credential");
-    assert!(
-        provider_credential_ready_for_summary(&accounts)(ANTHROPIC_OAUTH_PROVIDER_NAME),
-        "a temporary quota window keeps the subscription selectable"
-    );
-    accounts
-        .set_status(&alias, CredentialStatus::Expired)
-        .expect("expire credential");
-    assert!(!provider_credential_ready_for_summary(&accounts)(
-        ANTHROPIC_OAUTH_PROVIDER_NAME
-    ));
-    accounts
-        .add(CredentialDescriptor {
-            incarnation: 0,
-            credential_digest: None,
-            alias: CredentialAlias::new("offline-descriptor"),
-            provider: BEDROCK_PROVIDER_NAME.into(),
-            base_url: None,
-            auth_method: AuthMethod::ApiKey,
-            identity: "offline fixture".into(),
-            status: CredentialStatus::Expired,
-            active: true,
-            label: None,
-            account_identity: None,
-            created_at_ms: None,
-        })
-        .expect("add offline fixture");
-    assert!(
-        !provider_credential_ready_for_summary(&accounts)(BEDROCK_PROVIDER_NAME),
-        "expired credentials are definite negative evidence for every configured provider"
-    );
-    for (alias, provider) in [
-        (alias, ANTHROPIC_OAUTH_PROVIDER_NAME),
-        (
-            CredentialAlias::new("offline-descriptor"),
-            BEDROCK_PROVIDER_NAME,
-        ),
-    ] {
-        for (status, selectable) in [
-            (CredentialStatus::Ok, true),
-            (CredentialStatus::Limited { until_ms: u64::MAX }, true),
-            (CredentialStatus::Expired, false),
-            (CredentialStatus::Revoked, false),
-            (
-                CredentialStatus::NeedsAttention {
-                    reason: haider_protocol::credential::CredentialAttentionReason::SourceGone,
-                },
-                false,
-            ),
-        ] {
-            accounts.set_status(&alias, status).expect("set health");
-            assert_eq!(
-                provider_credential_ready_for_summary(&accounts)(provider),
-                selectable,
-                "credential health policy for {provider}"
-            );
-        }
-    }
-}
-
-/// Astra B1: a Kimi Code home source names the credential SOURCE
-/// (`kimi:<source suffix>`), not the account. A different account signing in
-/// at the same source (the credential digest changes)
-/// must start a new catalog: the previous account's live rows are cleared, a
-/// late completion started under A's key is fenced, A's durable row is never
-/// read under B's key after a restart, and this holds whether or not the
-/// sweep manages to delete A's row. An unchanged source re-read keeps its
-/// catalog.
-/// MUTATION CHECK: omit the incarnation from the key; A and B collide.
-#[tokio::test]
-async fn same_source_account_replacement_never_serves_the_previous_accounts_rows() {
-    let kimi = haider_provider::KIMI_OAUTH_PROVIDER_NAME;
-    let row = |slug: &str| DiscoveredModel {
-        slug: slug.into(),
-        display_name: slug.into(),
-        context_window: None,
-        max_output_tokens: None,
-        description: None,
-        default_effort: None,
-        supported_efforts: Vec::new(),
-        visible: true,
-        priority: None,
-        use_responses_lite: None,
-        extensions: None,
-    };
-    let source_account = |captured_at: u64, credential: &str| CredentialDescriptor {
-        incarnation: 0,
-        credential_digest: Some(format!("synthetic-credential-{credential}")),
-        alias: CredentialAlias::new("kimi-code-home"),
-        provider: kimi.into(),
-        base_url: None,
-        auth_method: AuthMethod::OAuth,
-        identity: "kimi:0123456789abcdef".into(),
-        status: CredentialStatus::Ok,
-        active: true,
-        label: None,
-        account_identity: Some(AccountIdentity {
-            subject_hash: None,
-            email: None,
-            display_name: Some("Kimi Code subscription".into()),
-            account_id: Some("kimi:0123456789abcdef".into()),
-            plan: None,
-            issuer: Some("https://auth.kimi.com".into()),
-            captured_at,
-            verified: false,
-        }),
-        created_at_ms: None,
-    };
-    let registry = || {
-        ProviderRegistry::new(
-            Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
-            initial_provider_profiles(
-                &std::collections::BTreeSet::from([kimi.to_owned()]),
-                "unused",
-            ),
-            Arc::new(CachedProviderModelSource::default()),
-        )
-        .expect("provider registry")
-    };
-    let has_row = |providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>| {
-        providers
-            .summary(kimi, &|_| true)
-            .expect("kimi summary")
-            .models
-            .contains(&"a-only".to_owned())
-    };
-
-    for prune_succeeds in [true, false] {
-        let dir = test_store_dir();
-        let store = open_store(dir.path()).await;
-        let mut providers = registry();
-        let mut accounts = memory_accounts();
-        accounts.add(source_account(1_000, "A")).expect("account A");
-        let key_a = ProviderModelCacheKey::for_account(
-            kimi,
-            accounts
-                .get(&CredentialAlias::new("kimi-code-home"))
-                .expect("A"),
-        );
-        let producer_a = catalog_producer("test-profile", kimi, &accounts, &providers)
-            .expect("A catalog producer");
-        store
-            .put_provider_models(key_a.clone().into(), "[]".into(), Some("a-etag".into()), 1)
-            .await
-            .expect("A's durable catalog");
-        providers.replace_discovered_models(kimi.to_owned(), vec![row("a-only")], 1);
-        let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
-
-        // An unchanged source re-read is the same account: nothing moves.
-        let before = accounts.list().to_vec();
-        accounts
-            .replace(source_account(1_000, "A"))
-            .expect("unchanged re-read");
-        finish_catalog_account_mutation(&store, &before, &accounts, &mut providers, &mut pending)
-            .await;
-        assert!(has_row(&providers), "an unchanged source keeps its catalog");
-        assert!(refresh_completion_is_current(
-            &producer_a,
-            "test-profile",
-            &accounts,
-            &providers
-        ));
-
-        // Account B signs in at the same source: the file is rewritten.
-        if !prune_succeeds {
-            store
-                .clone()
-                .close()
-                .await
-                .expect("close store: the sweep will fail");
-        }
-        let before = accounts.list().to_vec();
-        accounts
-            .replace(source_account(1_000, "B"))
-            .expect("account B at the same source");
-        finish_catalog_account_mutation(&store, &before, &accounts, &mut providers, &mut pending)
-            .await;
-        let key_b = ProviderModelCacheKey::for_account(
-            kimi,
-            accounts
-                .get(&CredentialAlias::new("kimi-code-home"))
-                .expect("B"),
-        );
-        let producer_b = catalog_producer("test-profile", kimi, &accounts, &providers)
-            .expect("B catalog producer");
-        assert_ne!(
-            key_a, key_b,
-            "a same-source account replacement is a new catalog"
-        );
-        assert!(
-            !has_row(&providers),
-            "A's live rows are gone at the replacement"
-        );
-        assert!(
-            !refresh_completion_is_current(&producer_a, "test-profile", &accounts, &providers),
-            "a flight started under A's key is fenced after the replacement"
-        );
-        assert!(refresh_completion_is_current(
-            &producer_b,
-            "test-profile",
-            &accounts,
-            &providers
-        ));
-
-        // Restart hydration reads B's key only.
-        let reopened = if prune_succeeds {
-            store.clone()
-        } else {
-            open_store(dir.path()).await
-        };
-        assert!(
-            reopened
-                .provider_models(key_b.clone().into())
-                .await
-                .expect("B hydration read")
-                .is_none(),
-            "restart never hydrates A's rows as B's (prune_succeeds={prune_succeeds})"
-        );
-        assert_eq!(
-            reopened
-                .provider_models(key_a.clone().into())
-                .await
-                .expect("A row read")
-                .is_some(),
-            !prune_succeeds,
-            "a successful sweep deletes A's row; a failed one leaves it unreadable"
-        );
-        reopened.close().await.expect("close");
-
-        // A removed alias can later be reused with byte-identical source
-        // content. Its retired producer must still be rejected, including
-        // when the earlier prune failed.
-        accounts
-            .remove(&CredentialAlias::new("kimi-code-home"))
-            .expect("remove B");
-        accounts
-            .add(source_account(1_000, "B"))
-            .expect("re-add same alias and bytes");
-        assert!(!refresh_completion_is_current(
-            &producer_b,
-            "test-profile",
-            &accounts,
-            &providers
-        ));
-    }
-}
-
-/// A login whose provider returns no account coordinate (Kimi, Grok without
-/// an ID token, Anthropic) gets a synthetic identity from its grant: stable
-/// across refresh of that grant, distinct for every new login, and Anthropic
-/// keeps its released spelling.
-#[test]
-fn grant_identity_is_a_per_login_account_boundary() {
-    let grant = |access: &[u8]| haider_accounts::OAuthIdentityV1 {
-        subject_hash: blake3::hash(access).to_hex().to_string(),
-        display_identity: "Kimi Code subscription".into(),
-    };
-    let kimi = haider_provider::KIMI_OAUTH_PROVIDER_NAME;
-    let first =
-        crate::oauth::grant_account_identity(kimi, "https://auth.kimi.com", &grant(b"a"), 1);
-    let again =
-        crate::oauth::grant_account_identity(kimi, "https://auth.kimi.com", &grant(b"a"), 1);
-    let other =
-        crate::oauth::grant_account_identity(kimi, "https://auth.kimi.com", &grant(b"b"), 2);
-    assert_eq!(first, again);
-    assert_ne!(first.account_id, other.account_id);
-    assert!(
-        first
-            .account_id
-            .as_deref()
-            .is_some_and(|id| id.starts_with("kimi-oauth:grant-"))
-    );
-    let anthropic = crate::oauth::grant_account_identity(
-        ANTHROPIC_OAUTH_PROVIDER_NAME,
-        "https://claude.ai",
-        &grant(b"a"),
-        1,
-    );
-    assert!(
-        anthropic
-            .account_id
-            .as_deref()
-            .is_some_and(|id| id.starts_with("anthropic:") && !id.contains("grant"))
-    );
-}
-
-#[tokio::test]
-async fn configured_unverified_is_excluded_from_compaction_promotion() {
-    check_compaction_promotion_policy(true).await;
-}
-
-async fn check_compaction_promotion_policy(unverified: bool) {
-    let provider = "promotion-fixture";
-    let alias = CredentialAlias::new("promotion-fixture-key");
-    let summary = ProviderSummaryWire {
-        catalog_scope: None,
-        configured_models: Vec::new(),
-        static_models: Vec::new(),
-        provider: provider.to_owned(),
-        api_family: ProviderApiFamilyWire::OpenAiChatCompletions,
-        endpoint: Some("http://127.0.0.1:11434/v1".to_owned()),
-        response_open_timeout_ms: None,
-        chunk_idle_timeout_ms: None,
-        semantic_progress_timeout_ms: None,
-        models: vec!["model-small".to_owned(), "model-large".to_owned()],
-        model_details: vec![
-            ModelDetailWire {
-                source: None,
-                name: "model-small".to_owned(),
-                display_name: None,
-                context_window: Some(32_000),
-                max_output_tokens: Some(8_192),
-                max_output_tokens_source: None,
-                supported_efforts: Vec::new(),
-                default_effort: None,
-                supported_speeds: Vec::new(),
-                supports_thinking_type: None,
-                supports_vision: None,
-            },
-            ModelDetailWire {
-                source: None,
-                name: "model-large".to_owned(),
-                display_name: None,
-                context_window: Some(128_000),
-                max_output_tokens: Some(32_768),
-                max_output_tokens_source: None,
-                supported_efforts: Vec::new(),
-                default_effort: None,
-                supported_speeds: Vec::new(),
-                supports_thinking_type: None,
-                supports_vision: None,
-            },
-        ],
-        catalog: haider_rpc::ProviderCatalogKindWire::Unknown,
-        inventory: haider_rpc::ModelInventoryWire::Static,
-        inventory_authority: haider_rpc::ModelInventoryAuthorityWire::Unknown,
-        auth_methods: vec![AuthMethod::ApiKey],
-        availability: haider_rpc::ProviderAvailabilityWire::Available,
-        availability_reason: None,
-        default_model: Some("model-small".to_owned()),
-        enabled: true,
-        trust: haider_rpc::ProviderTrustWire::Full,
-    };
-    let mut summary = summary;
-    if unverified {
-        summary.inventory = haider_rpc::ModelInventoryWire::Configured;
-        summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Advisory;
-        summary.availability_reason =
-            Some("configured (unverified): server returned 404 for /models".into());
-    }
-    let metadata = haider_protocol::session::SessionMetadataV1 {
-        resolved_model: None,
-        selection_epoch: None,
-        route_reset_epoch: None,
-        budget_clamp_notice_epoch: None,
-        resolved_route_alias: None,
-        resolved_route_seen: false,
-        launch_origin: None,
-        workspace_allocation: None,
-        provider_base_url: None,
-        provider_rebind_id: None,
-        cwd: "/tmp/compaction-promotion".to_owned(),
-        provider: provider.to_owned(),
-        account_alias: None,
-        model_catalog_key: None,
-        model: "model-small".to_owned(),
-        max_tokens: 64,
-        max_tokens_source: None,
-        permission_overrides: None,
-        interaction_mode: Default::default(),
-        system_prompt_version: None,
-        title: None,
-        effort: None,
-        fast: false,
-        cache_policy: Default::default(),
-        context_economy: Default::default(),
-        created_at_ms: 1,
-        agent_type: None,
-    };
-    let resilience = |model: &str| AccountsResilienceConfig {
-        fallback_chain: Vec::new(),
-        promotion_targets: HashMap::from([(
-            provider.to_owned(),
-            ProviderTargetV1 {
-                provider: provider.to_owned(),
-                model: Some(model.to_owned()),
-            },
-        )]),
-    };
-
-    let unsigned = AccountsProviderFactory::new_with_management(
-        Arc::new(StdMutex::new(Vec::new())),
-        ManagementSnapshot::new(0, Vec::new(), vec![summary.clone()]),
-        VaultProvision::Available(Arc::new(MemoryVault::default()) as Arc<dyn Vault>),
-        Arc::new(ProductionAccountBuilder::default()),
-    )
-    .with_resilience(resilience("model-large"));
-    assert!(
-        unsigned
-            .resolve_compaction_promotion(&metadata)
-            .await
-            .is_none()
-    );
-
-    let descriptor = CredentialDescriptor {
-        incarnation: 0,
-        credential_digest: None,
-        alias: alias.clone(),
-        provider: provider.to_owned(),
-        base_url: None,
-        auth_method: AuthMethod::ApiKey,
-        identity: "promotion fixture".to_owned(),
-        status: CredentialStatus::Ok,
-        active: true,
-        label: None,
-        account_identity: None,
-        created_at_ms: None,
-    };
-    let vault = Arc::new(MemoryVault::default());
-    vault.put(&alias, b"promotion-secret").expect("seed key");
-    let signed = AccountsProviderFactory::new_with_management(
-        Arc::new(StdMutex::new(vec![descriptor.clone()])),
-        ManagementSnapshot::new(0, vec![descriptor], vec![summary]),
-        VaultProvision::Available(vault as Arc<dyn Vault>),
-        Arc::new(ProductionAccountBuilder::default()),
-    );
-    let promoted = signed
-        .clone()
-        .with_resilience(resilience("model-large"))
-        .resolve_compaction_promotion(&metadata)
-        .await;
-    if unverified {
-        assert!(
-            promoted.is_none(),
-            "configured (unverified) must never be promoted automatically"
-        );
-        return;
-    }
-    let promoted = promoted.expect("signed larger promotion");
-    assert_eq!(promoted.provider_name, provider);
-    assert_eq!(promoted.model, "model-large");
-    assert_eq!(promoted.context_window, Some(128_000));
-    assert_eq!(promoted.account, alias);
-    assert_eq!(
-        promoted.cause,
-        haider_core::ProviderPairSwitchCause::CompactionGuard
-    );
-
-    assert!(
-        signed
-            .clone()
-            .with_resilience(resilience("model-small"))
-            .resolve_compaction_promotion(&metadata)
-            .await
-            .is_none(),
-        "the current/equal-window model is not a promotion"
-    );
-    assert!(
-        signed
-            .with_resilience(resilience("model-with-unknown-window"))
-            .resolve_compaction_promotion(&metadata)
-            .await
-            .is_none(),
-        "unknown catalog windows cannot prove a larger promotion"
-    );
-}
-
-#[tokio::test]
-async fn legacy_staged_configure_receipt_restores_only_explicit_models() {
-    let dir = test_store_dir();
-    let store = open_store(dir.path()).await;
-    let model_source = Arc::new(CachedProviderModelSource::default());
-    let provider_store: Box<dyn ProviderRegistryStoreLike> = Box::new(TestProviderStore::default());
-    let mut providers =
-        ProviderRegistry::new(provider_store, Vec::new(), model_source).expect("provider registry");
-    let requested = ProviderConfigureInput {
-        provider: "legacy-staged-router".into(),
-        api_family: Some(ProviderApiFamilyWire::OpenAiChatCompletions),
-        origin: Some("https://router.example.invalid/v1".into()),
-        auth_requirement: Some(ProviderAuthRequirementWire::ApiKey),
-        enabled: true,
-        models: vec!["explicit-static".into()],
-        default_model: Some("explicit-static".into()),
-        response_open_timeout_ms: None,
-        chunk_idle_timeout_ms: None,
-        semantic_progress_timeout_ms: None,
-        trust: None,
-    };
-    let (request_json, request_digest) = command_json(&ProviderConfigureIdentity {
-        input: requested.clone(),
-        expected_revision: 0,
-    })
-    .expect("request identity");
-    let mut contaminated = requested;
-    contaminated.models = vec!["staged-B-private".into()];
-    contaminated.default_model = Some("staged-B-private".into());
-    let recovery = ProviderConfigureRecovery {
-        input: contaminated,
-        previous_auth_requirement: None,
-        previous_origin: None,
-        discovered_models: Some(vec![DiscoveredModel {
-            slug: "staged-B-private".into(),
-            display_name: "staged B".into(),
-            context_window: None,
-            max_output_tokens: None,
-            description: None,
-            default_effort: None,
-            supported_efforts: Vec::new(),
-            visible: true,
-            priority: None,
-            use_responses_lite: None,
-            extensions: None,
-        }]),
-        discovered_etag: None,
-        catalog_producer: None,
-        revision_unchanged: false,
-        revision_unchanged_response: None,
-    };
-    store
-        .management_claim_receipt::<ProviderReceipt>(
-            "legacy-staged".into(),
-            PROVIDER_CONFIGURE_METHOD.into(),
-            request_digest,
-            request_json,
-            Some(serde_json::to_string(&recovery).expect("recovery JSON")),
-            Some(0),
-        )
-        .await
-        .expect("claim receipt");
-    reconcile_provider_receipts(&store, "test-profile", &memory_accounts(), &mut providers)
-        .await
-        .expect("recover legacy configure");
-    let summary = providers
-        .summary("legacy-staged-router", &|_| false)
-        .expect("summary");
-    assert!(summary.models.contains(&"explicit-static".into()));
-    assert!(!summary.models.contains(&"staged-B-private".into()));
-    assert!(
-        store
-            .provider_models("legacy-staged-router".into())
-            .await
-            .expect("catalog")
-            .is_none()
-    );
-    store.close().await.expect("close");
-}
-
-#[test]
-fn oauth_intake_digest_covers_refresh_and_id_token_bytes() {
-    let first = refresh_oauth_bundle();
-    assert_eq!(
-        oauth_credential_digest(&first),
-        oauth_credential_digest(&refresh_oauth_bundle())
-    );
-    let changed_refresh = haider_accounts::OAuthTokenBundleV1::new(
-        OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
-        "http://127.0.0.1:32111".to_owned(),
-        "model-refresh-audience".to_owned(),
-        Some("model-refresh-resource".to_owned()),
-        "Bearer".to_owned(),
-        Zeroizing::new(b"MODEL_REFRESH_ACCESS_SENTINEL_73c1".to_vec()),
-        Some(Zeroizing::new(b"different-synthetic-refresh".to_vec())),
-        u64::MAX - 1,
-        Some(u64::MAX),
-        vec!["inference".to_owned()],
-        haider_accounts::OAuthIdentityV1 {
-            subject_hash: "model-refresh-subject".to_owned(),
-            display_identity: "model refresh fixture".to_owned(),
-        },
-        2,
-    )
-    .expect("changed refresh bundle");
-    assert_ne!(
-        oauth_credential_digest(&first),
-        oauth_credential_digest(&changed_refresh)
-    );
-    let changed_id =
-        refresh_oauth_bundle().with_id_token(Zeroizing::new(b"synthetic-id-token".to_vec()));
-    assert_ne!(
-        oauth_credential_digest(&first),
-        oauth_credential_digest(&changed_id)
-    );
-}
-
-struct ManagementWatchFrameSink {
-    refuse_signal: bool,
-    frames: StdMutex<Vec<haider_rpc::WireFrame>>,
-    closed: std::sync::atomic::AtomicBool,
-    signal_attempted: tokio::sync::Notify,
-}
-
-impl crate::session_hub::FrameSink for ManagementWatchFrameSink {
-    fn try_send(
-        &self,
-        frame: haider_rpc::WireFrame,
-    ) -> Result<(), crate::session_hub::FrameSendError> {
-        if matches!(frame, haider_rpc::WireFrame::AccountsChanged { .. }) {
-            self.signal_attempted.notify_one();
-            if self.refuse_signal {
-                return Err(crate::session_hub::FrameSendError);
-            }
-        }
-        self.frames.lock().expect("frames").push(frame);
-        Ok(())
-    }
-
-    fn close_after_required_delivery_failure(&self) {
-        self.closed
-            .store(true, std::sync::atomic::Ordering::Release);
-    }
-}
-
-/// MUTATION: omit the transport close after refusing a management signal.
-/// The client then keeps an accepted watch that can no longer notify it.
-/// A delivered signal is a negative control: its connection stays open.
-#[tokio::test]
-async fn management_watch_closes_after_required_signal_refusal() {
-    for refuse_signal in [false, true] {
-        let root = tempfile::tempdir().expect("temp store");
-        let store = SqliteStoreHandle::open(root.path())
-            .await
-            .expect("store opens");
-        let hub = crate::session_hub::SessionHub::new(
-            store.clone(),
-            crate::session_hub::SessionHubConfig::default(),
-        )
-        .expect("hub opens");
-        let management = crate::accounts::ManagementSnapshot::new(0, Vec::new(), Vec::new());
-        hub.install_accounts(crate::accounts::AccountsFacade {
-            login: None,
-            oauth: None,
-            snapshot: Arc::new(StdMutex::new(Vec::new())),
-            management: management.clone(),
-            vault_supported: false,
-            discovery_disabled: true,
-            device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(false),
-            sources: Arc::new(StdMutex::new(Vec::new())),
-            vault: None,
-        })
-        .expect("accounts install");
-        let sink = Arc::new(ManagementWatchFrameSink {
-            refuse_signal,
-            frames: StdMutex::new(Vec::new()),
-            closed: std::sync::atomic::AtomicBool::new(false),
-            signal_attempted: tokio::sync::Notify::new(),
-        });
-        let connection = hub
-            .open_connection(
-                std::collections::BTreeSet::from([haider_rpc::Capability::View]),
-                sink.clone(),
-                crate::accounts::ConnectionTransport::LocalSameUid,
-            )
-            .expect("watch connection opens");
-        connection
-            .request(
-                haider_rpc::RequestId::new("management-watch"),
-                haider_rpc::RequestBody::AccountListWatch {},
-            )
-            .await
-            .expect("watch registers");
-        assert!(sink.frames.lock().expect("frames").iter().any(|frame| {
-            matches!(
-                frame,
-                haider_rpc::WireFrame::Response {
-                    body: haider_rpc::ResponseBody::AccountListWatch { accepted: true },
-                    ..
-                }
-            )
-        }));
-        assert!(!sink.closed.load(std::sync::atomic::Ordering::Acquire));
-        management.publish_accounts(1, Vec::new());
-        tokio::time::timeout(Duration::from_secs(5), sink.signal_attempted.notified())
-            .await
-            .expect("publication attempts delivery");
-        assert_eq!(
-            sink.closed.load(std::sync::atomic::Ordering::Acquire),
-            refuse_signal
-        );
-        assert_eq!(
-            sink.frames.lock().expect("frames").iter().any(|frame| {
-                matches!(
-                    frame,
-                    haider_rpc::WireFrame::AccountsChanged { revision: 1 }
-                )
-            }),
-            !refuse_signal
-        );
-        connection.close().await.expect("watch connection closes");
-        hub.shutdown().await.expect("hub stops");
-        store.close().await.expect("store closes");
-    }
-}
-
-fn kimi_rewrite_with_mtime_mints_incarnation(
-    first: std::time::SystemTime,
-    second: std::time::SystemTime,
-) {
-    let profile = test_store_dir();
-    let root = profile.path().join("kimi-source");
-    let file = root.join("credentials/kimi-code.json");
-    let write = |access: &str, modified: std::time::SystemTime| {
-        write_linked_kimi_source(&root, access, "kimi-code.json");
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&file)
-            .expect("open source")
-            .set_times(std::fs::FileTimes::new().set_modified(modified))
-            .expect("set source mtime");
-    };
-    write("synthetic-A", first);
-    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
-    registry
-        .enroll(CredentialSourceKind::KimiCodeHome, &root, None)
-        .expect("enroll source");
-    let mut accounts = memory_accounts();
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("A scan");
-    let first = accounts
-        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-        .expect("linked account remains present")
-        .incarnation;
-    write("synthetic-B", second);
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("B scan");
-    assert!(
-        accounts
-            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-            .expect("linked account remains present")
-            .incarnation
-            > first
-    );
-}
-
-#[test]
-fn linked_kimi_equal_mtime_rewrite_mints_incarnation() {
-    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    kimi_rewrite_with_mtime_mints_incarnation(time, time);
-}
-
-#[test]
-fn linked_kimi_zero_mtime_rewrite_mints_incarnation() {
-    kimi_rewrite_with_mtime_mints_incarnation(std::time::UNIX_EPOCH, std::time::UNIX_EPOCH);
-}
-
-#[test]
-#[cfg(unix)]
-fn linked_kimi_unrepresentable_mtime_rewrite_mints_incarnation() {
-    let time = std::time::UNIX_EPOCH - std::time::Duration::from_secs(1);
-    kimi_rewrite_with_mtime_mints_incarnation(time, time);
-}
-
-#[test]
-fn linked_kimi_nanosecond_mtime_collision_mints_incarnation() {
-    let base = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    kimi_rewrite_with_mtime_mints_incarnation(
-        base + std::time::Duration::from_nanos(100),
-        base + std::time::Duration::from_nanos(200),
-    );
-}
-
-#[test]
-fn vanished_linked_source_reappearing_with_identical_bytes_keeps_a_new_incarnation() {
-    let profile = test_store_dir();
-    let root = profile.path().join("kimi-source");
-    let file = root.join("credentials/kimi-code.json");
-    write_linked_kimi_source(&root, "synthetic-A", "kimi-code.json");
-    let bytes = std::fs::read(&file).expect("read original credential bytes");
-    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
-    registry
-        .enroll(CredentialSourceKind::KimiCodeHome, &root, None)
-        .expect("enroll source");
-    let mut accounts = memory_accounts();
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("initial scan");
-    let original = accounts
-        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-        .expect("linked account remains present")
-        .incarnation;
-    std::fs::remove_file(&file).expect("remove source file");
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("missing scan");
-    let vanished = accounts
-        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-        .expect("linked account remains present")
-        .incarnation;
-    assert!(vanished > original);
-    assert!(
-        accounts
-            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-            .expect("linked account remains present")
-            .credential_digest
-            .is_none()
-    );
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("repeat missing scan");
-    assert_eq!(
-        accounts
-            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-            .expect("linked account remains present")
-            .incarnation,
-        vanished
-    );
-    std::fs::write(&file, bytes).expect("restore same credential bytes");
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("return scan");
-    assert!(
-        accounts
-            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-            .expect("linked account remains present")
-            .incarnation
-            > vanished,
-        "re-adoption after a missing source is another unproven intake"
-    );
-}
-
-#[test]
-fn partial_linked_source_preserves_incarnation_until_a_different_intake() {
-    let profile = test_store_dir();
-    let root = profile.path().join("kimi-source");
-    let file = root.join("credentials/kimi-code.json");
-    write_linked_kimi_source(&root, "synthetic-A", "kimi-code.json");
-    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
-    registry
-        .enroll(CredentialSourceKind::KimiCodeHome, &root, None)
-        .expect("enroll source");
-    let mut accounts = memory_accounts();
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("initial scan");
-    let original = accounts
-        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-        .expect("linked account remains present")
-        .incarnation;
-    std::fs::write(&file, b"{").expect("partial rewrite");
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("invalid scan");
-    let invalidated = accounts
-        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-        .expect("linked account remains present")
-        .incarnation;
-    assert_eq!(
-        invalidated, original,
-        "a partial write is not an account replacement"
-    );
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("repeat invalid scan");
-    assert_eq!(
-        accounts
-            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-            .expect("linked account remains present")
-            .incarnation,
-        invalidated
-    );
-    write_linked_kimi_source(&root, "synthetic-B", "kimi-code.json");
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("recovered scan");
-    let recovered = accounts
-        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-        .expect("linked account remains present");
-    assert!(recovered.incarnation > original);
-    assert!(recovered.credential_digest.is_some());
-}
-
-#[test]
-fn linked_codex_retained_last_refresh_mints_for_different_account() {
-    let profile = test_store_dir();
-    let root = profile.path().join("codex-source");
-    write_linked_codex_source(&root, "workspace-A", "a@example.test");
-    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("source registry");
-    registry
-        .enroll(CredentialSourceKind::CodexHome, &root, None)
-        .expect("enroll source");
-    let mut accounts = memory_accounts();
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("A scan");
-    let first = accounts
-        .active_for_provider(OPENAI_OAUTH_PROVIDER_NAME)
-        .expect("linked account remains present")
-        .incarnation;
-    write_linked_codex_source(&root, "workspace-B", "b@example.test");
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("B scan");
-    assert!(
-        accounts
-            .active_for_provider(OPENAI_OAUTH_PROVIDER_NAME)
-            .expect("linked account remains present")
-            .incarnation
-            > first
-    );
-}
-
-/// Exercise the actor's completion CALL SITE, not just its predicate. A
-/// retired producer must neither publish rows nor write them to SQLite.
-#[tokio::test]
-async fn actor_completion_after_incarnation_mint_rejects_retired_producer() {
-    let dir = test_store_dir();
-    let store = open_store(dir.path()).await;
-    let mut accounts = memory_accounts();
-    accounts
-        .add(CredentialDescriptor {
-            incarnation: 0,
-            credential_digest: Some("synthetic-A".into()),
-            alias: CredentialAlias::new("work"),
-            provider: KIMI_OAUTH_PROVIDER_NAME.into(),
-            base_url: None,
-            auth_method: AuthMethod::OAuth,
-            identity: "synthetic".into(),
-            status: CredentialStatus::Ok,
-            active: true,
-            label: None,
-            account_identity: None,
-            created_at_ms: None,
-        })
-        .expect("A");
-    let providers = ProviderRegistry::new(
-        Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
-        initial_provider_profiles(
-            &std::collections::BTreeSet::from([KIMI_OAUTH_PROVIDER_NAME.to_owned()]),
-            "unused",
-        ),
-        Arc::new(CachedProviderModelSource::default()),
-    )
-    .expect("authenticated catalog provider");
-    let retired = catalog_producer(
-        "actor-fence",
-        KIMI_OAUTH_PROVIDER_NAME,
-        &accounts,
-        &providers,
-    )
-    .expect("A producer");
-    accounts
-        .mint_incarnation(&CredentialAlias::new("work"))
-        .expect("new incarnation");
-    let current = catalog_producer(
-        "actor-fence",
-        KIMI_OAUTH_PROVIDER_NAME,
-        &accounts,
-        &providers,
-    )
-    .expect("B producer");
-    let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
-    let management =
-        ManagementSnapshot::new(0, accounts.list().to_vec(), providers.summaries(&|_| true));
-    let mut actor = start_account_actor(AccountActorConfig {
-        store: store.clone(),
-        accounts,
-        vault: Arc::new(MemoryVault::new()),
-        validator: Arc::new(ProviderCredentialValidator),
-        snapshot,
-        management: Some(management.clone()),
-        device_discovery: DeviceDiscoverySnapshot::new(true),
-        profile_id: "actor-fence".into(),
-        default_model: "unused".into(),
-        providers,
-        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
-        reserved_aliases: HashSet::new(),
-        refresh_fences: RefreshFenceRegistry::default(),
-        source_registry: empty_source_registry(),
-        source_snapshot: empty_source_snapshot(),
-    });
-    let current_incarnation = current.incarnation;
-    let expected_active_cache_key = Some(current.cache_key.clone());
-    for (producer, slug, accepted) in [(retired, "a-private", false), (current, "b-current", true)]
-    {
-        let key = producer.cache_key.clone();
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        actor
-            .commands()
-            .send(AccountCommand::ProviderModelsRefreshCompleted {
-                provider: KIMI_OAUTH_PROVIDER_NAME.into(),
-                account_alias: producer.alias.clone(),
-                explicit_account: false,
-                expected_active_cache_key: expected_active_cache_key.clone(),
-                producer,
-                cache_key: key.clone(),
-                cached: None,
-                result: ProviderModelsRefreshResult::Discovery(Ok(DiscoveredCatalog {
-                    models: vec![DiscoveredModel {
-                        slug: slug.into(),
-                        display_name: slug.into(),
-                        context_window: None,
-                        max_output_tokens: None,
-                        description: None,
-                        default_effort: None,
-                        supported_efforts: vec![],
-                        visible: true,
-                        priority: None,
-                        use_responses_lite: None,
-                        extensions: None,
-                    }],
-                    etag: None,
-                })),
-                completed: ProviderModelsRefreshCompletion::internal(sender),
-            })
-            .await
-            .expect("completion command");
-        let result = tokio::time::timeout(Duration::from_secs(10), receiver)
-            .await
-            .expect("completion deadline")
-            .expect("completion");
-        assert_eq!(
-            result.is_ok(),
-            accepted,
-            "actor must fence the retired producer"
-        );
-        assert_eq!(
-            store
-                .provider_models(key.into())
-                .await
-                .expect("durable rows")
-                .is_some(),
-            accepted
-        );
-        let view = management.read().expect("management");
-        assert!(
-            !view
-                .providers
-                .iter()
-                .any(|row| row.models.contains(&"a-private".into()))
-        );
-        if accepted {
-            let summary = view
-                .providers
-                .iter()
-                .find(|row| row.provider == KIMI_OAUTH_PROVIDER_NAME)
-                .expect("current summary");
-            let scope = summary
-                .catalog_scope
-                .as_ref()
-                .expect("authenticated catalog owner");
-            assert_eq!(scope.account_alias.as_deref(), Some("work"));
-            assert_eq!(scope.account_incarnation, current_incarnation);
-            assert!(!scope.key.is_empty());
-        }
-    }
-    actor.shutdown().await;
-    store.close().await.expect("close");
-}
-
-#[test]
-fn transient_linked_source_failure_preserves_proof_and_recovery_requeues() {
-    let profile = test_store_dir();
-    let root = profile.path().join("kimi-source");
-    write_linked_kimi_source(&root, "synthetic-A", "kimi-code.json");
-    let file = root.join("credentials/kimi-code.json");
-    let bytes = std::fs::read(&file).expect("source bytes");
-    let mut registry = CredentialSourceRegistry::load(profile.path()).expect("registry");
-    registry
-        .enroll(CredentialSourceKind::KimiCodeHome, &root, None)
-        .expect("enroll");
-    let mut accounts = memory_accounts();
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("initial scan");
-    let original = accounts
-        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-        .expect("A")
-        .clone();
-    std::fs::write(&file, b"{").expect("partial write");
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("partial scan");
-    let partial = accounts
-        .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-        .expect("partial")
-        .clone();
-    assert_eq!(original.incarnation, partial.incarnation);
-    assert_eq!(original.credential_digest, partial.credential_digest);
-    std::fs::write(&file, bytes).expect("restore source");
-    reconcile_credential_sources(&mut registry, &mut accounts).expect("recovery");
-    assert_eq!(
-        original.incarnation,
-        accounts
-            .active_for_provider(KIMI_OAUTH_PROVIDER_NAME)
-            .expect("recovered")
-            .incarnation
-    );
-    let mut providers = ProviderRegistry::new(
-        Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
-        initial_provider_profiles(
-            &std::collections::BTreeSet::from([KIMI_OAUTH_PROVIDER_NAME.to_owned()]),
-            "unused",
-        ),
-        Arc::new(CachedProviderModelSource::default()),
-    )
-    .expect("linked provider registry");
-    let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
-    clear_catalogs_after_account_change(&[partial], &accounts, &mut providers, &mut pending);
-    assert!(pending.providers.contains(KIMI_OAUTH_PROVIDER_NAME));
-}
-
-#[tokio::test]
-async fn same_account_linked_rotation_race_completes_then_reconciles_and_retries() {
-    let dir = test_store_dir();
-    let store = open_store(dir.path()).await;
-    let root = dir.path().join("grok-source");
-    write_linked_grok_source(&root, "stable-user", "stable@example.test");
-    let mut sources = CredentialSourceRegistry::load(dir.path()).expect("registry");
-    sources
-        .enroll(CredentialSourceKind::GrokHome, &root, None)
-        .expect("enroll");
-    let mut accounts = memory_accounts();
-    reconcile_credential_sources(&mut sources, &mut accounts).expect("A scan");
-    let incarnation = accounts
-        .active_for_provider(GROK_OAUTH_PROVIDER_NAME)
-        .expect("A")
-        .incarnation;
-    let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
-    let sources = Arc::new(StdMutex::new(sources));
-    let file = root.join("auth.json");
-    let bytes = std::fs::read_to_string(&file).expect("synthetic source");
-    std::fs::write(
-        &file,
-        bytes.replace("grok-access-token-fixture", "grok-access-token-rotated"),
-    )
-    .expect("same-user rotation");
-    let providers = ProviderRegistry::new(
-        Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
-        initial_provider_profiles(
-            &std::collections::BTreeSet::from([GROK_OAUTH_PROVIDER_NAME.to_owned()]),
-            "unused",
-        ),
-        Arc::new(CachedProviderModelSource::default()),
-    )
-    .expect("linked provider registry");
-    let (commands, mut received) = mpsc::channel(8);
-    let broker = CredentialBroker::new(
-        Arc::new(MemoryVault::new()),
-        OAuthProviderCatalog::default(),
-        snapshot,
-        commands.clone(),
-    )
-    .expect("broker");
-    let discoverer: Arc<dyn ProviderModelDiscoverer> = Arc::new(BlockingModelDiscoverer {
-        started: tokio::sync::Notify::new(),
-        release: tokio::sync::Notify::new(),
-        seen: StdMutex::new(Vec::new()),
-        results: StdMutex::new(std::collections::VecDeque::new()),
-    });
-    let mut tasks = JoinSet::new();
-    let mut routes = HashMap::new();
-    let mut followers = HashMap::new();
-    let mut refreshing = HashSet::new();
-    begin_provider_models_refresh(
-        &store,
-        &accounts,
-        &providers,
-        "race-profile",
-        &sources,
-        Some(&broker),
-        &discoverer,
-        &commands,
-        &mut tasks,
-        &mut routes,
-        &mut followers,
-        &mut refreshing,
-        GROK_OAUTH_PROVIDER_NAME.into(),
-        None,
-        ProviderModelsRefreshCompletion::Automatic,
-    )
-    .await;
-    let first = tokio::time::timeout(Duration::from_secs(10), received.recv())
-        .await
-        .expect("completion deadline")
-        .expect("completion");
-    assert!(matches!(
-        first,
-        AccountCommand::ProviderModelsRefreshCompleted {
-            result: ProviderModelsRefreshResult::Credential(_),
-            ..
-        }
-    ));
-    assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(10), received.recv())
-            .await
-            .expect("reconcile deadline"),
-        Some(AccountCommand::ReconcileSources)
-    ));
-    reconcile_credential_sources(&mut sources.lock().expect("registry"), &mut accounts)
-        .expect("B scan");
-    assert_eq!(
-        accounts
-            .active_for_provider(GROK_OAUTH_PROVIDER_NAME)
-            .expect("B")
-            .incarnation,
-        incarnation
-    );
-    let retry = tokio::time::timeout(Duration::from_secs(10), received.recv())
-        .await
-        .expect("retry deadline")
-        .expect("retry");
-    let AccountCommand::RetryCatalogAfterSourceReconcile { provider } = retry else {
-        panic!("expected catalog retry");
-    };
-    let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
-    retry_catalog_after_source_reconcile(&provider, &accounts, &providers, &sources, &mut pending);
-    assert!(pending.providers.contains(GROK_OAUTH_PROVIDER_NAME));
-    // An unreadable source must not create an unbounded retry loop.
-    std::fs::write(&file, b"{").expect("partial write");
-    let mut pending = AutomaticCatalogDiscoveryQueue::new(true);
-    retry_catalog_after_source_reconcile(&provider, &accounts, &providers, &sources, &mut pending);
-    assert!(pending.is_empty());
-    while tasks.join_next().await.is_some() {}
-    store.close().await.expect("close");
-}
-
-#[test]
-fn frozen_resilience_selections_are_fenced_by_active_incarnation() {
-    let mut accounts = memory_accounts();
-    accounts
-        .add(CredentialDescriptor {
-            incarnation: 0,
-            credential_digest: Some("synthetic".into()),
-            alias: CredentialAlias::new("work"),
-            provider: OPENAI_PROVIDER_NAME.into(),
-            base_url: None,
-            auth_method: AuthMethod::ApiKey,
-            identity: "synthetic".into(),
-            status: CredentialStatus::Ok,
-            active: true,
-            label: None,
-            account_identity: None,
-            created_at_ms: None,
-        })
-        .expect("A");
-    let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
-    let factory = AccountsProviderFactory::new(
-        snapshot.clone(),
-        VaultProvision::Unsupported,
-        Arc::new(ProductionAccountBuilder::default()),
-    )
-    .with_resilience(AccountsResilienceConfig {
-        fallback_chain: vec![ProviderTargetV1 {
-            provider: OPENAI_PROVIDER_NAME.into(),
-            model: Some("a-private".into()),
-        }],
-        promotion_targets: HashMap::new(),
-    });
-    let mut profile = test_provider_registry()
-        .summary(OPENAI_PROVIDER_NAME, &|_| true)
-        .expect("profile");
-    let mut model = profile.model_details[0].clone();
-    model.name = "a-private".into();
-    model.source = Some(haider_rpc::ModelDetailSourceWire::Remote);
-    profile.model_details = vec![model];
-    assert!(factory.resilience_model_is_current(&profile, "a-private"));
-    accounts
-        .mint_incarnation(&CredentialAlias::new("work"))
-        .expect("B");
-    *snapshot.lock().expect("snapshot") = accounts.list().to_vec();
-    assert!(!factory.resilience_model_is_current(&profile, "a-private"));
-    profile.model_details[0].source = Some(haider_rpc::ModelDetailSourceWire::Configured);
-    assert!(
-        factory.resilience_model_is_current(&profile, "a-private"),
-        "explicit configuration survives"
-    );
-}
-
-#[test]
-fn persisted_configured_deployment_turns_share_the_selection_availability_rule() {
-    let mut summary = keyless_summary("azure-test", "https://synthetic.openai.azure.com/openai/v1");
-    summary.models = vec!["my-deployment".into()];
-    summary.inventory = haider_rpc::ModelInventoryWire::Configured;
-    summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Advisory;
-    let management = ManagementSnapshot::new(0, Vec::new(), vec![summary.clone()]);
-    let factory = AccountsProviderFactory::new_with_management(
-        Arc::new(StdMutex::new(Vec::new())),
-        management.clone(),
-        VaultProvision::Unsupported,
-        Arc::new(ProductionAccountBuilder::default()),
-    );
-    let metadata = enterprise_metadata("azure-test", "my-deployment");
-    for (reason, selectable) in [
-        (
-            "model list not fetched — fetch models before selecting",
-            false,
-        ),
-        (
-            "server returned 503 for /models — retry model-list fetch",
-            true,
-        ),
-        (
-            "configured (unverified): server returned 404 for /models",
-            true,
-        ),
-    ] {
-        summary.availability = if selectable {
-            ProviderAvailabilityWire::Available
-        } else {
-            ProviderAvailabilityWire::Unavailable
-        };
-        summary.availability_reason = Some(reason.into());
-        management.publish(
-            1,
-            Vec::new(),
-            vec![summary.clone()],
-            HashMap::new(),
-            HashMap::new(),
-        );
-        let result = factory.admit_persisted_model(&metadata);
-        assert_eq!(result.is_ok(), selectable);
-        if !selectable {
-            assert_eq!(result.expect_err("refusal").message, reason);
-        }
-    }
-    // A FRESH successful empty list is definite negative evidence. (An aged
-    // one is uncertainty and stays selectable by the shared aging rule —
-    // `project_inventory_at_time`; the old fixture time of 1 ms was aged.)
-    let fresh_ms = u64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock after epoch")
-            .as_millis(),
-    )
-    .expect("millisecond clock fits u64");
-    summary.inventory = haider_rpc::ModelInventoryWire::Fetched {
-        fetched_at_ms: fresh_ms,
-    };
-    summary.models.clear();
-    summary.availability = ProviderAvailabilityWire::Unavailable;
-    summary.availability_reason = Some("model list is empty".into());
-    management.publish(
-        2,
-        Vec::new(),
-        vec![summary.clone()],
-        HashMap::new(),
-        HashMap::new(),
-    );
-    assert!(factory.admit_persisted_model(&metadata).is_err());
-    summary.endpoint = Some("http://127.0.0.1:18123/v1".into());
-    summary.availability = ProviderAvailabilityWire::Unavailable;
-    management.publish(3, Vec::new(), vec![summary], HashMap::new(), HashMap::new());
-    assert!(
-        factory.admit_persisted_model(&metadata).is_err(),
-        "configured deployments share availability across origins"
-    );
-}
-
-#[test]
-fn management_read_ages_configured_admission_without_rewriting_the_published_list() {
-    let mut summary = keyless_summary("work", "http://127.0.0.1:19373/v1");
-    summary.catalog = haider_rpc::ProviderCatalogKindWire::Custom;
-    summary.configured_models = vec!["deployment".into()];
-    summary.models.clear();
-    summary.model_details.clear();
-    summary.default_model = None;
-    summary.inventory = haider_rpc::ModelInventoryWire::Fetched { fetched_at_ms: 1 };
-    summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Authoritative;
-    summary.availability = ProviderAvailabilityWire::Unavailable;
-    summary.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
-        key: "pending".into(),
-        account_alias: None,
-        account_incarnation: None,
-    });
-    summary.catalog_scope =
-        AccountsProviderFactory::descriptor_catalog_key(&summary, None).map(|key| {
-            haider_rpc::ProviderCatalogScopeWire {
-                key,
-                account_alias: None,
-                account_incarnation: None,
-            }
-        });
-    let management = ManagementSnapshot::new(7, Vec::new(), vec![summary]);
-    let view = management.read().expect("aged view");
-    assert_eq!(view.revision, 7);
-    assert!(view.providers[0].model_is_selectable("deployment"));
-    assert!(
-        crate::model_select::ModelSelectionAuthority::new(None, Some(view.providers))
-            .validate_selection_with_status("work", None, "deployment")
-            .is_ok()
-    );
-    let factory = AccountsProviderFactory::new_with_management(
-        Arc::new(StdMutex::new(Vec::new())),
-        management.clone(),
-        VaultProvision::Unsupported,
-        Arc::new(ProductionAccountBuilder::default()),
-    );
-    assert!(
-        factory
-            .admit_persisted_model(&enterprise_metadata("work", "deployment"))
-            .is_ok()
-    );
-    assert!(
-        management
-            .inspect(|published| published.providers[0].models.is_empty())
-            .expect("raw snapshot")
-    );
-    let mut retired = management.read().expect("aged view").providers.remove(0);
-    retired.catalog_scope.as_mut().expect("producer scope").key = "retired-owner".into();
-    management.publish(8, Vec::new(), vec![retired], HashMap::new(), HashMap::new());
-    assert!(
-        factory
-            .admit_persisted_model(&enterprise_metadata("work", "deployment"))
-            .is_err()
-    );
-}
-
-#[tokio::test]
-async fn pending_fetched_default_recovery_keeps_its_owner_and_drops_retired_owners() {
-    for (model, retire, expected) in [
-        ("a-private", false, Some("a-private")),
-        ("a-private", true, None),
-        ("configured-deployment", true, Some("configured-deployment")),
-    ] {
-        let dir = test_store_dir();
-        let store = open_store(dir.path()).await;
-        let mut accounts = memory_accounts();
-        accounts
-            .add(CredentialDescriptor {
-                incarnation: 0,
-                credential_digest: Some("synthetic-A".into()),
-                alias: CredentialAlias::new("work"),
-                provider: "work".into(),
-                base_url: None,
-                auth_method: AuthMethod::ApiKey,
-                identity: "synthetic".into(),
-                status: CredentialStatus::Ok,
-                active: true,
-                label: None,
-                account_identity: None,
-                created_at_ms: None,
-            })
-            .expect("A");
-        let mut providers = test_provider_registry();
-        providers
-            .configure(ProviderConfigureInput {
-                provider: "work".into(),
-                api_family: Some(ProviderApiFamilyWire::OpenAiChatCompletions),
-                origin: Some("https://synthetic.example.test/v1".into()),
-                auth_requirement: Some(ProviderAuthRequirementWire::ApiKey),
-                enabled: true,
-                models: vec!["configured-deployment".into()],
-                default_model: Some("configured-deployment".into()),
-                response_open_timeout_ms: None,
-                chunk_idle_timeout_ms: None,
-                semantic_progress_timeout_ms: None,
-                trust: None,
-            })
-            .expect("provider");
-        let owner = catalog_selection_scope("work", &accounts, &providers);
-        providers
-            .reconcile_catalog_scope("work", owner.clone())
-            .expect("scope");
-        if model == "a-private" {
-            providers.replace_discovered_models(
-                "work".into(),
-                vec![DiscoveredModel {
-                    slug: model.into(),
-                    display_name: model.into(),
-                    context_window: None,
-                    max_output_tokens: None,
-                    description: None,
-                    default_effort: None,
-                    supported_efforts: vec![],
-                    visible: true,
-                    priority: None,
-                    use_responses_lite: None,
-                    extensions: None,
-                }],
-                u64::MAX,
-            );
-        } else {
-            providers.models_unsupported("work", "not supported".into());
-        }
-        providers
-            .set_default_model("work", model)
-            .expect("validated selection");
-        let (json, digest) = command_json(&SetDefaultModelIdentity {
-            provider: "work".into(),
-            model: model.into(),
-            expected_revision: 0,
-        })
-        .expect("identity");
-        store
-            .management_claim_receipt::<ProviderReceipt>(
-                "pending-default".into(),
-                ACCOUNT_SET_DEFAULT_MODEL_METHOD.into(),
-                digest,
-                json,
-                Some(
-                    serde_json::to_string(&SetDefaultModelRecovery {
-                        catalog_selection_key: owner,
-                    })
-                    .expect("recovery"),
-                ),
-                Some(0),
-            )
-            .await
-            .expect("claim");
-        if retire {
-            accounts
-                .mint_incarnation(&CredentialAlias::new("work"))
-                .expect("B");
-        }
-        providers.clear_discovered_models("work");
-        reconcile_provider_receipts(&store, "test-profile", &accounts, &mut providers)
-            .await
-            .expect("crash recovery");
-        assert_eq!(
-            providers
-                .get("work")
-                .expect("profile")
-                .default_model
-                .as_deref(),
-            expected
-        );
-        assert_eq!(
-            providers.get("work").expect("profile").configured_models,
-            ["configured-deployment"]
-        );
-        assert!(
-            store
-                .management_receipts(ACCOUNT_SET_DEFAULT_MODEL_METHOD.into())
-                .await
-                .expect("receipts")
-                .iter()
-                .all(|row| row.state == "committed")
-        );
-        store.close().await.expect("close");
-    }
-}
-
-/// Exercise the real vault-first login at the descriptor persistence boundary.
-/// A failed commit must not let a discovery read B's bytes as A, even when A
-/// was migrated without a credential digest.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn api_key_login_fences_reads_until_commit_or_rollback() {
-    struct HeldDescriptorStore {
-        durable: StdMutex<Vec<CredentialDescriptor>>,
-        armed: std::sync::atomic::AtomicBool,
-        entered: tokio::sync::Notify,
-        released: (StdMutex<bool>, std::sync::Condvar),
-        fail: bool,
-    }
-    struct HeldStore(Arc<HeldDescriptorStore>);
-    impl StoreLike for HeldStore {
-        fn reserve_incarnation(&self, floor: u64) -> Result<u64, HaiderError> {
-            Ok(floor + 1)
-        }
-        fn load(&self) -> Result<Vec<CredentialDescriptor>, HaiderError> {
-            Ok(self.0.durable.lock().expect("durable rows").clone())
-        }
-        fn save(&self, descriptors: &[CredentialDescriptor]) -> Result<(), HaiderError> {
-            if self.0.armed.swap(false, Ordering::AcqRel) {
-                self.0.entered.notify_one();
-                let (lock, wake) = &self.0.released;
-                let (released, _) = wake
-                    .wait_timeout_while(
-                        lock.lock().expect("release lock"),
-                        Duration::from_secs(30),
-                        |released| !*released,
-                    )
-                    .expect("held descriptor commit");
-                assert!(*released, "test released the descriptor commit");
-                if self.0.fail {
-                    return Err(HaiderError::new(
-                        ErrorCode::StoreLocked,
-                        "synthetic descriptor failure",
-                        true,
-                    ));
-                }
-            }
-            *self.0.durable.lock().expect("durable rows") = descriptors.to_vec();
-            Ok(())
-        }
-    }
-    struct SuccessValidator;
-    #[async_trait::async_trait]
-    impl CredentialValidator for SuccessValidator {
-        fn supports(&self, provider: &str) -> bool {
-            provider == "anthropic"
-        }
-        async fn validate(
-            &self,
-            _provider: &str,
-            _model: &str,
-            _secret: &[u8],
-            _endpoint: Option<&str>,
-        ) -> Result<ValidatedIdentity, ValidationError> {
-            Ok(ValidatedIdentity {
-                identity: "synthetic key B".into(),
-            })
-        }
-    }
-    for legacy in [false, true] {
-        for failure in [0, 1, 2] {
-            for prior_missing in [false, true] {
-                let dir = test_store_dir();
-                let store = open_store(dir.path()).await;
-                let alias = CredentialAlias::new("work");
-                let prior = CredentialDescriptor {
-                    incarnation: 1,
-                    credential_digest: (!legacy)
-                        .then(|| blake3::hash(b"SYNTHETIC_KEY_A").to_hex().to_string()),
-                    alias: alias.clone(),
-                    provider: "anthropic".into(),
-                    base_url: None,
-                    auth_method: AuthMethod::ApiKey,
-                    identity: "synthetic key A".into(),
-                    status: CredentialStatus::Ok,
-                    active: true,
-                    label: None,
-                    account_identity: None,
-                    created_at_ms: None,
-                };
-                let held = Arc::new(HeldDescriptorStore {
-                    durable: StdMutex::new(vec![prior.clone()]),
-                    armed: std::sync::atomic::AtomicBool::new(true),
-                    entered: tokio::sync::Notify::new(),
-                    released: (StdMutex::new(false), std::sync::Condvar::new()),
-                    fail: failure == 1,
-                });
-                let backing: Box<dyn StoreLike> = Box::new(HeldStore(Arc::clone(&held)));
-                let mut accounts = AccountStore::new(backing).expect("held accounts");
-                let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(vec![prior.clone()]));
-                let vault = Arc::new(MemoryVault::new());
-                if !prior_missing {
-                    vault.put(&alias, b"SYNTHETIC_KEY_A").expect("seed A");
-                }
-                let fences = RefreshFenceRegistry::default();
-                let (commands, _receiver) = mpsc::channel(2);
-                let broker = CredentialBroker::new_with_fences(
-                    vault.clone() as Arc<dyn Vault>,
-                    OAuthProviderCatalog::default(),
-                    Arc::clone(&snapshot),
-                    commands,
-                    fences.clone(),
-                )
-                .expect("API key broker");
-                if prior_missing {
-                    assert!(broker.resolve(&prior).await.is_err());
-                } else {
-                    assert_eq!(
-                        broker
-                            .resolve(&prior)
-                            .await
-                            .expect("A before replacement")
-                            .expose_secret(),
-                        b"SYNTHETIC_KEY_A"
-                    );
-                }
-                let (sink, mut frames) = channel_sink();
-                let mut job = login_job(
-                    "synthetic-replace",
-                    "synthetic-replace-request",
-                    Some(b"SYNTHETIC_KEY_B"),
-                    &sink,
-                );
-                job.replace_existing = true;
-                let task_store = store.clone();
-                let task_snapshot = Arc::clone(&snapshot);
-                let task_vault = Arc::clone(&vault);
-                let task = tokio::spawn(async move {
-                    handle_login(
-                        &fences,
-                        &task_store,
-                        &mut accounts,
-                        task_vault.as_ref(),
-                        &SuccessValidator,
-                        &task_snapshot,
-                        None,
-                        &mut login_registry(),
-                        "synthetic-profile",
-                        "claude-test",
-                        &mut HashMap::new(),
-                        &mut AutomaticCatalogDiscoveryQueue::new(true),
-                        &HashSet::new(),
-                        job,
-                    )
-                    .await;
-                });
-                let entered =
-                    tokio::time::timeout(Duration::from_secs(10), held.entered.notified()).await;
-                let read =
-                    tokio::time::timeout(Duration::from_secs(10), broker.resolve(&prior)).await;
-                if failure == 2 {
-                    store.clone().close().await.expect("inject receipt failure");
-                }
-                *held.released.0.lock().expect("release commit") = true;
-                held.released.1.notify_all();
-                task.await.expect("login task");
-                entered.expect("replacement reached descriptor commit");
-                assert!(
-                    read.expect("read completed").is_err(),
-                    "legacy={legacy}, failure={failure}, prior_missing={prior_missing}: B cannot be returned under A's descriptor"
-                );
-                let frame = frames.try_recv().expect("login response");
-                if failure == 1 {
-                    assert!(matches!(
-                        frame,
-                        WireFrame::Response {
-                            body: ResponseBody::Error { .. },
-                            ..
-                        }
-                    ));
-                    if prior_missing {
-                        assert!(
-                            broker.resolve(&prior).await.is_err(),
-                            "rollback deleted uncommitted B"
-                        );
-                    } else {
-                        assert_eq!(
-                            broker
-                                .resolve(&prior)
-                                .await
-                                .expect("A after rollback")
-                                .expose_secret(),
-                            b"SYNTHETIC_KEY_A"
-                        );
-                    }
-                } else if failure == 2 {
-                    assert!(matches!(
-                        frame,
-                        WireFrame::Response {
-                            body: ResponseBody::Error { .. },
-                            ..
-                        }
-                    ));
-                    assert_eq!(
-                        snapshot.lock().expect("old published snapshot")[0].incarnation,
-                        prior.incarnation
-                    );
-                    assert_eq!(
-                        vault
-                            .resolve(&alias)
-                            .expect("committed B vault")
-                            .expose_secret(),
-                        b"SYNTHETIC_KEY_B"
-                    );
-                    assert!(
-                        broker.resolve(&prior).await.is_err(),
-                        "failed receipt publication cannot expose B under legacy A"
-                    );
-                } else {
-                    assert!(matches!(
-                        frame,
-                        WireFrame::Response {
-                            body: ResponseBody::AccountLoginApi { .. },
-                            ..
-                        }
-                    ));
-                    assert!(
-                        broker.resolve(&prior).await.is_err(),
-                        "retired descriptor cannot read B"
-                    );
-                    let current = snapshot.lock().expect("snapshot")[0].clone();
-                    assert!(current.incarnation > prior.incarnation);
-                    assert_eq!(
-                        broker
-                            .resolve(&current)
-                            .await
-                            .expect("B after commit")
-                            .expose_secret(),
-                        b"SYNTHETIC_KEY_B"
-                    );
-                }
-                broker.shutdown().await;
-                if failure != 2 {
-                    store.close().await.expect("close store");
-                }
-            }
-        }
-    }
-}
-
-#[tokio::test]
-async fn configured_unverified_is_excluded_from_automatic_failover() {
-    use haider_core::ProviderAttemptResolver as _;
-    let (mut resolver, current) = fallback_chain_resolver_fixture();
-    let mut summary = keyless_summary(
-        OPENAI_PROVIDER_NAME,
-        "https://synthetic.openai.azure.com/openai/v1",
-    );
-    summary.models = vec!["gpt-test".into()];
-    summary.configured_models = vec!["gpt-test".into()];
-    summary.default_model = Some("gpt-test".into());
-    summary.inventory = haider_rpc::ModelInventoryWire::Configured;
-    summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Advisory;
-    summary.availability = ProviderAvailabilityWire::Available;
-    summary.availability_reason =
-        Some("configured (unverified): server returned 404 for /models".into());
-    let management = ManagementSnapshot::new(0, Vec::new(), vec![summary.clone()]);
-    resolver.factory.management = Some(management.clone());
-    let quota = ProviderError::new(ProviderErrorKind::QuotaExhausted, "synthetic quota");
-    assert!(matches!(
-        resolver
-            .resolve_fallback(&current, &quota)
-            .await
-            .expect("decision"),
-        haider_core::ProviderAttemptDecision::Stop
-    ));
-    summary.inventory = haider_rpc::ModelInventoryWire::Fetched {
-        fetched_at_ms: u64::MAX,
-    };
-    management.publish(1, Vec::new(), vec![summary], HashMap::new(), HashMap::new());
-    assert!(matches!(
-        resolver
-            .resolve_fallback(&current, &quota)
-            .await
-            .expect("positive control"),
-        haider_core::ProviderAttemptDecision::Switch(_)
-    ));
-}
-
-#[tokio::test]
-async fn startup_reconciles_legacy_defaults_against_only_active_hydrated_inventory() {
-    for (default, expected) in [
-        ("a-private-beta", Some("a-private-beta")),
-        ("foreign-private", None),
-    ] {
-        let dir = test_store_dir();
-        let store = open_store(dir.path()).await;
-        // The first store open bootstraps schema zero; a real upgrade is a reopen.
-        store.close().await.expect("close seed");
-        let store = open_store(dir.path()).await;
-        let mut profile = removable_provider_profile("work");
-        profile.api_family = ProviderApiFamilyWire::OpenAiChatCompletions;
-        profile.auth_requirement = ProviderAuthRequirementWire::None;
-        profile.base_url = Some("http://127.0.0.1:19373/v1".into());
-        profile.configured_models.clear();
-        profile.default_model = Some(default.into());
-        profile.catalog_selection_key = None;
-        JsonProviderRegistryStore::new(dir.path())
-            .save(&[profile.clone()])
-            .expect("legacy file");
-        let provider_store: Box<dyn ProviderRegistryStoreLike> =
-            Box::new(JsonProviderRegistryStore::new(dir.path()));
-        let providers = ProviderRegistry::new(
-            provider_store,
-            vec![],
-            Arc::new(CachedProviderModelSource::default()),
-        )
-        .expect("registry");
-        let accounts = memory_accounts();
-        let key =
-            active_catalog_cache_key("work", &accounts, &providers).expect("anonymous producer");
-        let models = ["a-private-alpha", "a-private-beta"].map(|slug| DiscoveredModel {
-            slug: slug.into(),
-            display_name: slug.into(),
-            context_window: None,
-            max_output_tokens: None,
-            description: None,
-            default_effort: None,
-            supported_efforts: vec![],
-            visible: true,
-            priority: None,
-            use_responses_lite: None,
-            extensions: None,
-        });
-        store
-            .put_provider_models(
-                key.into(),
-                serde_json::to_string(&models).expect("models"),
-                None,
-                1,
-            )
-            .await
-            .expect("seed active cache");
-        let mut runtime = AccountsRuntime::initialize(
-            &store,
-            &AccountsDependencies {
-                vault: VaultProvision::Unsupported,
-                ..AccountsDependencies::default()
-            },
-            dir.path(),
-            "startup-legacy",
-            "startup-legacy",
-            "unused",
-            &std::collections::BTreeSet::new(),
-            true,
-            None,
-        )
-        .await
-        .expect("startup");
-        let persisted = JsonProviderRegistryStore::new(dir.path())
-            .load()
-            .expect("persisted");
-        let persisted = persisted
-            .iter()
-            .find(|row| row.provider_id == "work")
-            .expect("work");
-        assert_eq!(
-            persisted.default_model.as_deref(),
-            expected,
-            "startup must persist ownership even when summary alone would hide a foreign default"
-        );
-        assert!(persisted.catalog_selection_key.is_some());
-        runtime.actor.take().expect("actor").shutdown().await;
-        store.close().await.expect("close");
-    }
-}
-
-#[tokio::test]
-async fn stale_catalog_refreshes_in_background_without_refusing_existing_admission() {
-    struct UncertainCatalog(Arc<std::sync::atomic::AtomicUsize>);
-    #[async_trait::async_trait]
-    impl ProviderModelDiscoverer for UncertainCatalog {
-        async fn discover(
-            &self,
-            _source: CatalogSource,
-            _destination: CatalogDestination,
-            _access: Option<&str>,
-            _etag: Option<&str>,
-        ) -> Result<DiscoveredCatalog, CatalogError> {
-            self.0.fetch_add(1, Ordering::SeqCst);
-            Err(CatalogError::Transport {
-                reason: "synthetic timeout / 503".into(),
-            })
-        }
-    }
-    for origin in [
-        "https://synthetic.openai.azure.com/openai/v1",
-        "http://127.0.0.1:19373/v1",
-    ] {
-        let dir = test_store_dir();
-        let store = open_store(dir.path()).await;
-        let source = Arc::new(CachedProviderModelSource::default());
-        let mut profile = removable_provider_profile("work");
-        profile.api_family = ProviderApiFamilyWire::OpenAiChatCompletions;
-        profile.auth_requirement = ProviderAuthRequirementWire::None;
-        profile.base_url = Some(origin.into());
-        profile.configured_models = vec!["deployment".into()];
-        profile.default_model = Some("deployment".into());
-        let provider_store: Box<dyn ProviderRegistryStoreLike> =
-            Box::new(TestProviderStore::default());
-        let providers =
-            ProviderRegistry::new(provider_store, vec![profile], source.clone()).expect("registry");
-        providers.replace_discovered_models(
-            "work".into(),
-            vec![DiscoveredModel {
-                slug: "deployment".into(),
-                display_name: "deployment".into(),
-                context_window: Some(123_456),
-                max_output_tokens: None,
-                description: None,
-                default_effort: None,
-                supported_efforts: vec![],
-                visible: true,
-                priority: None,
-                use_responses_lite: None,
-                extensions: None,
-            }],
-            1,
-        );
-        let accounts = memory_accounts();
-        let snapshot = Arc::new(StdMutex::new(Vec::new()));
-        let management =
-            ManagementSnapshot::new(0, Vec::new(), catalog_summaries(&accounts, &providers));
-        let factory = AccountsProviderFactory::new_with_management(
-            snapshot.clone(),
-            management.clone(),
-            VaultProvision::Unsupported,
-            Arc::new(ProductionAccountBuilder::default()),
-        );
-        let metadata = enterprise_metadata("work", "deployment");
-        assert!(
-            factory.admit_persisted_model(&metadata).is_ok(),
-            "old successful list admits existing sessions"
-        );
-        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let (commands, receiver) = mpsc::channel(ACTOR_CAPACITY);
-        let (force_stop, forced) = watch::channel(false);
-        let mut actor = spawn_account_actor(
-            AccountActorConfig {
-                store: store.clone(),
-                accounts,
-                vault: Arc::new(MemoryVault::default()),
-                validator: Arc::new(ProviderCredentialValidator),
-                snapshot,
-                management: Some(management.clone()),
-                device_discovery: DeviceDiscoverySnapshot::new(false),
-                profile_id: "stale-background".into(),
-                default_model: "unused".into(),
-                providers,
-                provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
-                reserved_aliases: HashSet::new(),
-                refresh_fences: RefreshFenceRegistry::default(),
-                source_registry: empty_source_registry(),
-                source_snapshot: empty_source_snapshot(),
-            },
-            commands,
-            receiver,
-            force_stop,
-            forced,
-            None,
-            Arc::new(UncertainCatalog(calls.clone())),
-            Arc::new(UnreachableGcloud),
-            Arc::new(StrictNoNativeCredentialStore),
-        );
-        tokio::time::timeout(Duration::from_secs(15), async {
-            loop {
-                let view = management.read().expect("view");
-                if calls.load(Ordering::SeqCst) > 0
-                    && view.providers.iter().any(|row| {
-                        row.availability_reason
-                            .as_deref()
-                            .is_some_and(|reason| reason.contains("synthetic timeout"))
-                    })
-                {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .expect("automatic refresh observed without an admission request");
-        assert!(
-            factory.admit_persisted_model(&metadata).is_ok(),
-            "refresh uncertainty admits the existing session"
-        );
-        let summary = management
-            .read()
-            .expect("view")
-            .providers
-            .into_iter()
-            .find(|row| row.provider == "work")
-            .expect("work");
-        assert!(
-            crate::model_select::ModelSelectionAuthority::new(None, Some(vec![summary]))
-                .validate_selection_with_status("work", None, "deployment")
-                .is_ok(),
-            "new session is admitted too"
-        );
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            1,
-            "backoff bounds repeated stale refreshes"
-        );
-        actor.shutdown().await;
-        store.close().await.expect("close");
-    }
-}
-
 #[test]
 fn explicit_discovery_attempt_keeps_its_original_inactive_owner() {
     let mut accounts = memory_accounts();
@@ -23890,282 +25956,229 @@ fn explicit_discovery_attempt_keeps_its_original_inactive_owner() {
     ));
 }
 
-#[test]
-fn daemon_turn_and_new_session_admission_agree_across_configured_provider_kinds() {
-    for catalog in [
-        haider_rpc::ProviderCatalogKindWire::Custom,
-        haider_rpc::ProviderCatalogKindWire::Public,
-        haider_rpc::ProviderCatalogKindWire::Authenticated,
-        haider_rpc::ProviderCatalogKindWire::Offline,
-        haider_rpc::ProviderCatalogKindWire::Adapter,
-    ] {
-        for (inventory, available) in [
-            (haider_rpc::ModelInventoryWire::Configured, false),
-            (haider_rpc::ModelInventoryWire::Configured, true),
-            (
-                haider_rpc::ModelInventoryWire::Stale {
-                    fetched_at_ms: 1,
-                    reason: "synthetic timeout / 503".into(),
-                },
-                true,
-            ),
-            (
-                haider_rpc::ModelInventoryWire::Fetched {
-                    fetched_at_ms: u64::MAX,
-                },
-                true,
-            ),
-        ] {
-            let mut summary = keyless_summary("synthetic", "http://127.0.0.1:19373/v1");
-            summary.catalog = catalog;
-            summary.models = vec!["deployment".into()];
-            summary.configured_models = vec!["deployment".into()];
-            summary.inventory = inventory.clone();
-            summary.availability = if available {
-                ProviderAvailabilityWire::Available
-            } else {
-                ProviderAvailabilityWire::Unavailable
-            };
-            summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Advisory;
-            let descriptor = a18_descriptor("configured-owner", "synthetic", "configured owner");
-            if catalog == haider_rpc::ProviderCatalogKindWire::Authenticated {
-                summary.auth_methods = vec![AuthMethod::OAuth];
-            }
-            let management = ManagementSnapshot::new(0, Vec::new(), Vec::new());
-            management.publish(
-                1,
-                vec![descriptor.clone()],
-                vec![summary.clone()],
-                HashMap::from([(
-                    summary.provider.clone(),
-                    ProviderModelCacheKey::for_account(&summary.provider, &descriptor),
-                )]),
-                HashMap::new(),
-            );
-            let factory = AccountsProviderFactory::new_with_management(
-                Arc::new(StdMutex::new(vec![descriptor])),
-                management.clone(),
-                VaultProvision::Unsupported,
-                Arc::new(ProductionAccountBuilder::default()),
-            );
-            let metadata = enterprise_metadata("synthetic", "deployment");
-            assert_eq!(
-                factory.admit_persisted_model(&metadata).is_ok(),
-                available,
-                "{catalog:?} {inventory:?}"
-            );
-            assert_eq!(
-                crate::model_select::ModelSelectionAuthority::new(None, Some(vec![summary]))
-                    .validate_selection_with_status("synthetic", None, "deployment")
-                    .is_ok(),
-                available
-            );
-            management.publish(2, Vec::new(), Vec::new(), HashMap::new(), HashMap::new());
+/// Exercise the linked-source healing command itself, including its reply.
+/// A successful reply must have no unfinished account lifecycle change.
+#[tokio::test]
+async fn lifecycle_linked_source_healing_completes_before_reply() {
+    for (restore_status, automatic_retry) in
+        [(false, false), (true, false), (false, true), (true, true)]
+    {
+        let dir = test_store_dir();
+        let root = dir.path().join("synthetic-codex");
+        write_linked_codex_source(&root, "synthetic-account-A", "a@example.invalid");
+        let mut registry = CredentialSourceRegistry::load(dir.path()).expect("source registry");
+        registry
+            .enroll(CredentialSourceKind::CodexHome, &root, None)
+            .expect("enroll synthetic source");
+        let mut accounts = memory_accounts();
+        reconcile_credential_sources(&mut registry, &mut accounts).expect("initial source");
+        let mut descriptor = accounts.list()[0].clone();
+        if restore_status {
+            accounts
+                .set_status(
+                    &descriptor.alias,
+                    CredentialStatus::NeedsAttention {
+                        reason: CredentialAttentionReason::SourceUnreadable,
+                    },
+                )
+                .expect("seed status");
+            descriptor = accounts.get(&descriptor.alias).expect("descriptor").clone();
+        } else {
+            write_linked_codex_source(&root, "synthetic-account-B", "b@example.invalid");
+        }
+        let store = open_store(dir.path()).await;
+        let providers = test_provider_registry();
+        let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+        let management = ManagementSnapshot::new(
+            0,
+            accounts.list().to_vec(),
+            catalog_summaries(&accounts, &providers),
+        );
+        let (commands, receiver) = mpsc::channel(ACTOR_CAPACITY);
+        let (stop, forced) = watch::channel(false);
+        let publication_failure = automatic_retry.then(|| {
+            let db = rusqlite::Connection::open(dir.path().join("store.sqlite")).expect("database");
+            db.execute_batch("CREATE TRIGGER source_retry_publication BEFORE UPDATE OF management_revision ON profile_meta BEGIN SELECT RAISE(ABORT, 'synthetic source publication failure'); END;").expect("publication obstacle");
+            db
+        });
+        let (sink, mut frames) = channel_sink();
+        let (completed, result) = tokio::sync::oneshot::channel();
+        if automatic_retry {
+            commands
+                .send(AccountCommand::ReconcileSources)
+                .await
+                .expect("queue actual source scan");
+            commands
+                .send(AccountCommand::SourceList {
+                    completed: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("first-scan"),
+                        sink,
+                    },
+                })
+                .await
+                .expect("queue scan barrier");
+        } else {
+            commands
+                .send(AccountCommand::BeginOAuthImportHeal {
+                    descriptor: descriptor.clone(),
+                    expected: OAuthRefreshFence {
+                        fence_epoch: 0,
+                        generation: 1,
+                        issuer: "synthetic".into(),
+                        audience: "synthetic".into(),
+                        resource: None,
+                        subject_hash: "synthetic".into(),
+                    },
+                    completed,
+                })
+                .await
+                .expect("queue real healing command before actor starts");
+            commands
+                .send(AccountCommand::Shutdown)
+                .await
+                .expect("queue deterministic drain after healing");
+        }
+        let mut actor = spawn_account_actor(
+            AccountActorConfig {
+                store: store.clone(),
+                accounts,
+                vault: Arc::new(MemoryVault::new()),
+                validator: Arc::new(ProviderCredentialValidator),
+                snapshot,
+                management: Some(management.clone()),
+                device_discovery: DeviceDiscoverySnapshot::new(true),
+                profile_id: "linked-healing".into(),
+                default_model: "unused".into(),
+                providers,
+                provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+                reserved_aliases: HashSet::new(),
+                refresh_fences: RefreshFenceRegistry::default(),
+                source_registry: Arc::new(StdMutex::new(registry)),
+                source_snapshot: empty_source_snapshot(),
+            },
+            commands,
+            receiver,
+            stop,
+            forced,
+            None,
+            Arc::new(ProductionProviderModelDiscoverer),
+            Arc::new(crate::gcloud::GcloudCli),
+            Arc::new(StubAccountClaudeNative::unavailable()),
+        );
+        if let Some(db) = publication_failure {
+            let first = tokio::time::timeout(
+                haider_platform::TEST_WAIT_TIMEOUT,
+                super::catalog_ownership::response_for(&mut frames, "first-scan"),
+            )
+            .await
+            .expect("first scan barrier");
+            assert!(matches!(first, ResponseBody::AccountSourceList { .. }));
             assert!(
-                factory.admit_persisted_model(&metadata).is_err(),
-                "provider removal is definitive for {catalog:?}"
+                !store
+                    .pending_account_lifecycle_changes()
+                    .await
+                    .expect("failed scan pending")
+                    .is_empty(),
+                "the failed publication retains the lifecycle change"
+            );
+            db.execute_batch("DROP TRIGGER source_retry_publication;")
+                .expect("remove obstacle");
+            drop(db);
+            let (sink, mut retry_frames) = channel_sink();
+            actor
+                .commands()
+                .send(AccountCommand::ReconcileSources)
+                .await
+                .expect("actual retry scan");
+            actor
+                .commands()
+                .send(AccountCommand::SourceList {
+                    completed: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("retry-scan"),
+                        sink,
+                    },
+                })
+                .await
+                .expect("retry barrier");
+            let reply = tokio::time::timeout(
+                haider_platform::TEST_WAIT_TIMEOUT,
+                super::catalog_ownership::response_for(&mut retry_frames, "retry-scan"),
+            )
+            .await
+            .expect("retry scan completed");
+            assert!(matches!(reply, ResponseBody::AccountSourceList { .. }));
+        } else {
+            let healed = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, result)
+                .await
+                .expect("bounded healing")
+                .expect("reply")
+                .expect("successful heal");
+            actor.shutdown().await;
+            assert!(matches!(
+                healed,
+                OAuthImportHealResult::LiveOwnerStore { .. }
+            ));
+        }
+        assert!(
+            store
+                .pending_account_lifecycle_changes()
+                .await
+                .expect("pending")
+                .is_empty(),
+            "healing must complete before replying"
+        );
+        let current = management
+            .read()
+            .expect("published")
+            .descriptors
+            .into_iter()
+            .find(|row| row.alias == descriptor.alias)
+            .expect("current descriptor");
+        assert_eq!(current.status, CredentialStatus::Ok);
+        if !restore_status {
+            assert_ne!(current.incarnation, descriptor.incarnation);
+        }
+        if automatic_retry {
+            let revision = management.read().expect("completed scan view").revision;
+            let (sink, mut controls) = channel_sink();
+            actor
+                .commands()
+                .send(AccountCommand::ReconcileSources)
+                .await
+                .expect("healthy source control");
+            actor
+                .commands()
+                .send(AccountCommand::SourceList {
+                    completed: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("control-scan"),
+                        sink,
+                    },
+                })
+                .await
+                .expect("control barrier");
+            let reply = tokio::time::timeout(
+                haider_platform::TEST_WAIT_TIMEOUT,
+                super::catalog_ownership::response_for(&mut controls, "control-scan"),
+            )
+            .await
+            .expect("control scan completed");
+            assert!(matches!(reply, ResponseBody::AccountSourceList { .. }));
+            assert!(
+                store
+                    .pending_account_lifecycle_changes()
+                    .await
+                    .expect("healthy source control")
+                    .is_empty()
+            );
+            assert_eq!(
+                management.read().expect("control view").revision,
+                revision,
+                "an unchanged healthy scan does not publish another lifecycle change"
             );
         }
+        if automatic_retry {
+            actor.shutdown().await;
+        }
+        store.close().await.expect("close");
     }
-}
-
-#[test]
-fn catalog_evidence_scope_covers_the_complete_attempt_identity() {
-    let providers = test_provider_registry();
-    let descriptor = CredentialDescriptor {
-        incarnation: 7,
-        credential_digest: Some("synthetic-digest".into()),
-        alias: CredentialAlias::new("A"),
-        provider: OPENAI_OAUTH_PROVIDER_NAME.into(),
-        base_url: None,
-        auth_method: AuthMethod::OAuth,
-        identity: "synthetic-A".into(),
-        status: CredentialStatus::Ok,
-        active: true,
-        label: None,
-        account_identity: None,
-        created_at_ms: None,
-    };
-    let producer = catalog_producer_for_account(
-        "profile",
-        OPENAI_OAUTH_PROVIDER_NAME,
-        Some(&descriptor),
-        &providers,
-    )
-    .expect("producer");
-    let key = catalog_evidence_scope(&producer);
-    assert_eq!(catalog_evidence_scope(&producer.clone()), key);
-    let mut rotated = descriptor.clone();
-    rotated.credential_digest = Some("synthetic-rotated-digest".into());
-    assert_eq!(
-        catalog_evidence_scope(
-            &catalog_producer_for_account(
-                "profile",
-                OPENAI_OAUTH_PROVIDER_NAME,
-                Some(&rotated),
-                &providers,
-            )
-            .expect("same identity")
-        ),
-        key,
-        "token rotation keeps the inventory owner; a positive list clears the rejection"
-    );
-    let mut variants = Vec::new();
-    let mut other = producer.clone();
-    other.profile = "other-profile".into();
-    variants.push(other);
-    let mut other = producer.clone();
-    other.provider = "other-provider".into();
-    variants.push(other);
-    let mut other = producer.clone();
-    other.alias = Some(CredentialAlias::new("B"));
-    variants.push(other);
-    let mut other = producer.clone();
-    other.incarnation = Some(8);
-    variants.push(other);
-    let mut other = producer.clone();
-    other.origin = Some("http://127.0.0.1:19374/v1".into());
-    variants.push(other);
-    let mut other = producer.clone();
-    other.auth = ProviderAuthRequirementWire::None;
-    variants.push(other);
-    let mut other = producer.clone();
-    other.source = CatalogSource::OpenAiCompatible {
-        origin: "http://127.0.0.1:19375/v1".into(),
-    };
-    variants.push(other);
-    let mut other = producer.clone();
-    other.cache_key = ProviderModelCacheKey::public("other");
-    variants.push(other);
-    for other in variants {
-        assert_ne!(catalog_evidence_scope(&other), key, "{other:?}");
-    }
-}
-
-#[tokio::test]
-async fn startup_restores_catalog_rejection_only_for_the_exact_producer() {
-    let dir = test_store_dir();
-    let store = open_store(dir.path()).await;
-    store.close().await.expect("close schema bootstrap");
-    let store = open_store(dir.path()).await;
-    let mut profile = removable_provider_profile("work");
-    profile.api_family = ProviderApiFamilyWire::OpenAiChatCompletions;
-    profile.auth_requirement = ProviderAuthRequirementWire::None;
-    profile.base_url = Some("http://127.0.0.1:19373/v1".into());
-    profile.configured_models = vec!["deployment".into()];
-    profile.default_model = Some("deployment".into());
-    let json_store = JsonProviderRegistryStore::new(dir.path());
-    json_store.save(&[profile]).expect("profile");
-    let provider_store: Box<dyn ProviderRegistryStoreLike> = Box::new(json_store);
-    let providers = ProviderRegistry::new(
-        provider_store,
-        vec![],
-        Arc::new(CachedProviderModelSource::default()),
-    )
-    .expect("registry");
-    let producer =
-        catalog_producer("owner", "work", &memory_accounts(), &providers).expect("producer");
-    providers
-        .record_catalog_rejection(
-            "work",
-            &catalog_evidence_scope(&producer),
-            "synthetic authentication failed".into(),
-        )
-        .expect("persist evidence");
-    for (profile_id, expected) in [("other-owner", false), ("owner", true)] {
-        let mut runtime = AccountsRuntime::initialize(
-            &store,
-            &AccountsDependencies {
-                vault: VaultProvision::Unsupported,
-                ..AccountsDependencies::default()
-            },
-            dir.path(),
-            profile_id,
-            profile_id,
-            "unused",
-            &std::collections::BTreeSet::new(),
-            true,
-            None,
-        )
-        .await
-        .expect("startup");
-        let summary = runtime
-            .facade
-            .management
-            .read()
-            .expect("view")
-            .providers
-            .into_iter()
-            .find(|row| row.provider == "work")
-            .expect("work");
-        assert_eq!(
-            summary.availability_reason.as_deref() == Some("synthetic authentication failed"),
-            expected,
-            "startup must restore only the exact producer: {summary:?}"
-        );
-        assert!(!summary.model_is_selectable("deployment"));
-        runtime.actor.take().expect("actor").shutdown().await;
-    }
-    store.close().await.expect("close");
-}
-
-#[tokio::test]
-async fn refresh_completion_restores_reactivated_owner_rejection_before_uncertainty() {
-    let dir = test_store_dir();
-    let store = open_store(dir.path()).await;
-    let mut profile = removable_provider_profile("work");
-    profile.api_family = ProviderApiFamilyWire::OpenAiChatCompletions;
-    profile.auth_requirement = ProviderAuthRequirementWire::None;
-    profile.base_url = Some("http://127.0.0.1:19373/v1".into());
-    profile.configured_models = vec!["deployment".into()];
-    profile.default_model = Some("deployment".into());
-    let json_store = JsonProviderRegistryStore::new(dir.path());
-    json_store.save(&[profile]).expect("profile");
-    let provider_store: Box<dyn ProviderRegistryStoreLike> = Box::new(json_store);
-    let providers = ProviderRegistry::new(
-        provider_store,
-        vec![],
-        Arc::new(CachedProviderModelSource::default()),
-    )
-    .expect("registry");
-    let accounts = memory_accounts();
-    let producer = catalog_producer("owner", "work", &accounts, &providers).expect("producer");
-    let scope = catalog_evidence_scope(&producer);
-    providers
-        .record_catalog_rejection("work", &scope, "synthetic authentication failed".into())
-        .expect("rejected");
-    for result in [
-        CatalogError::Transport {
-            reason: "synthetic timeout / 503".into(),
-        },
-        CatalogError::Unsupported {
-            reason: "server returned 404 for /models".into(),
-        },
-    ] {
-        providers.clear_discovered_models("work");
-        finish_provider_models_refresh(
-            ProviderModelsRefreshContext {
-                profile_id: "owner",
-                store: &store,
-                accounts: &accounts,
-                management: None,
-                providers: &providers,
-                completed: &ProviderModelsRefreshCompletion::Automatic,
-            },
-            "work".into(),
-            producer.alias.as_ref(),
-            false,
-            producer.cache_key.clone(),
-            None,
-            ProviderModelsRefreshResult::Discovery(Err(result)),
-        )
-        .await;
-        let summary = providers.summary("work", &|_| true).expect("summary");
-        assert!(!summary.model_is_selectable("deployment"));
-        assert_eq!(
-            summary.availability_reason.as_deref(),
-            Some("synthetic authentication failed")
-        );
-    }
-    store.close().await.expect("close");
 }

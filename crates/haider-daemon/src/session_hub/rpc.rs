@@ -31,6 +31,10 @@ mod sealed_read_rpc_tests;
 #[path = "inventory_refresh_tests.rs"]
 mod inventory_refresh_tests;
 
+#[cfg(test)]
+#[path = "pending_choice_tests.rs"]
+mod pending_choice_tests;
+
 use super::*;
 use crate::delegation::{DelegationHandle, MessageCoordinates};
 use base64::Engine as _;
@@ -49,7 +53,7 @@ use haider_protocol::ids::{AgentId, CredentialAlias, ItemId, RunId};
 use haider_protocol::item::{ItemEvent, TurnItem};
 use haider_protocol::menu::{Menu, MenuKind, MenuOption, MenuScope};
 use haider_protocol::permission::{PermissionEventPayload, SystemPermission};
-use haider_protocol::state::RunState;
+use haider_protocol::state::{RunState, WaitReason};
 use haider_protocol::task_outcome::TaskOutcomeV1;
 use haider_rpc::{ERROR_CODE_PERMISSION_DENIED, ERROR_CODE_RESTAGE_REQUIRED, ProviderSummaryWire};
 use haider_tools::MessageSubagent;
@@ -1066,6 +1070,7 @@ async fn session_agent_metrics_truth(
 
 struct FleetChildTruth {
     state: haider_rpc::FleetAgentStateWire,
+    limit_wait: Option<WaitReason>,
     metrics: Option<haider_protocol::agent::AgentMetricsSnapshot>,
     /// 973-activity-icons: the child's own typed tool activity, folded from
     /// the same sealed journal head as its state and metrics.
@@ -1134,6 +1139,12 @@ async fn fleet_child_truth(
         .or_else(|| runs.values().max_by_key(|(first_seq, _)| first_seq))
         .map(|(_, state)| state);
     let state = fleet_agent_state(record, latest_state);
+    let limit_wait = match latest_state {
+        Some(RunState::Waiting {
+            reason: reason @ WaitReason::UsageLimit { .. },
+        }) => Some(reason.clone()),
+        _ => None,
+    };
     let metrics = folder.agent_snapshot(
         &record.child_session_id,
         Some(&record.agent_id),
@@ -1141,6 +1152,7 @@ async fn fleet_child_truth(
     );
     Ok(FleetChildTruth {
         state,
+        limit_wait,
         metrics,
         activity,
     })
@@ -1177,6 +1189,7 @@ fn fleet_agent_state(
 struct FleetFlatNode {
     record: haider_core::DelegationRecord,
     state: haider_rpc::FleetAgentStateWire,
+    limit_wait: Option<WaitReason>,
     metrics: Option<haider_protocol::agent::AgentMetricsSnapshot>,
     activity: haider_protocol::activity::ActivityTracker,
     direct_child_count: u32,
@@ -1273,6 +1286,7 @@ fn fleet_snapshot(
                 parent_session_id: node.record.parent_session_id,
                 parent_agent_id: node.record.parent_agent_id,
                 state: node.state,
+                limit_wait: node.limit_wait,
                 metrics: node.metrics,
                 activity,
                 activities,
@@ -3042,6 +3056,8 @@ mod observe_cache_retention_tests {
                 metadata: &haider_protocol::session::SessionMetadataV1,
             ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
                 Ok(crate::worker::ResolvedTurnProvider {
+                    model_catalog_key: metadata.model_catalog_key.clone(),
+                    quota_account: None,
                     provider: self.0.clone(),
                     provider_name: metadata.provider.clone(),
                     model: metadata.model.clone(),
@@ -4856,6 +4872,9 @@ pub(crate) fn observe_run_state(state: &RunState) -> haider_rpc::ObserveRunState
         RunState::Waiting {
             reason: haider_protocol::state::WaitReason::NetworkUnavailable,
         } => haider_rpc::ObserveRunStateWire::WaitingForRoute,
+        RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::UsageLimit { .. },
+        } => haider_rpc::ObserveRunStateWire::WaitingForReset,
         RunState::Queued
         | RunState::Thinking
         | RunState::Streaming
@@ -10059,6 +10078,44 @@ impl HubConnection {
                     .await?;
             }
             ParkedCommandContinuation::Provider(provider) => {
+                // A retry belongs to its original admission, even if the
+                // provider default or first model changed in the meantime.
+                let admitted = self
+                    .hub
+                    .inner
+                    .store
+                    .provider_command_selection(
+                        command_id.0.clone(),
+                        session_id.clone(),
+                        provider.clone(),
+                        confirm_new_epoch,
+                    )
+                    .await;
+                let admitted = match admitted {
+                    Ok(choice) => choice,
+                    Err(error) => {
+                        connection.respond_turn_error(request_id.clone(), error)?;
+                        return Self::take_command_response(&capture, &request_id);
+                    }
+                };
+                if let Some(choice) = admitted {
+                    connection
+                        .session_select_model(
+                            request_id.clone(),
+                            SessionSelectModelInput {
+                                command_id,
+                                session_id: choice.session_id,
+                                worker_generation: choice.worker_generation,
+                                model: choice.model,
+                                provider: choice.provider,
+                                confirm_new_epoch: choice.confirm_new_epoch,
+                                expected_catalog_key: choice.expected_catalog_key,
+                                max_tokens: choice.max_tokens,
+                            },
+                        )
+                        .await?;
+                    return Self::take_command_response(&capture, &request_id);
+                }
                 let (model, expected_catalog_key) = match self
                     .provider_default_model(&session_id, &provider)
                     .await
@@ -10918,6 +10975,10 @@ impl HubConnection {
     /// in the profile vault. ADE key hygiene is enforced BEFORE any vault
     /// write: non-empty, ≤512 chars, no control bytes — and no refusal ever
     /// echoes key material.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Transcription settings use a separate non-account vault alias and do not affect provider dispatch."
+    )]
     fn transcription_secret_set(
         &self,
         request_id: RequestId,
@@ -13907,6 +13968,10 @@ impl HubConnection {
                 None,
             );
         }
+        // Admission freezes ownership before receipt lookup, catalog I/O,
+        // selection-lock waits, validation and durable commit. Retrying the
+        // speculative metadata loop below must not capture a different wait.
+        let quota_wait = self.hub.capture_quota_wait_choice(&session_id).await?;
         let mut request_coordinates = serde_json::json!({
             "session_id": &session_id,
             "worker_generation": worker_generation,
@@ -13942,6 +14007,28 @@ impl HubConnection {
             }
             Err(error) => return Err(error),
         }
+
+        let quota_wait = match self
+            .hub
+            .inner
+            .store
+            .admit_session_model_choice(
+                command_id.0.clone(),
+                request_digest.clone(),
+                request_json.clone(),
+                session_id.clone(),
+                worker_generation,
+                quota_wait,
+            )
+            .await
+        {
+            Ok(owner) => owner,
+            Err(error) => return self.respond_turn_error(request_id, error),
+        };
+        // Admission rejects a new stale request, but a matching pending choice
+        // belongs to its original admission even after a restart. Execute it
+        // with this worker while retaining the saved request and ownership.
+        let worker_generation = self.hub.worker_generation();
 
         // Inventory refresh can perform network I/O. Read a speculative pair,
         // fetch outside the per-session lock, then validate the same pair
@@ -14104,6 +14191,11 @@ impl HubConnection {
             .as_ref()
             .and_then(|_| authority.model_catalog_key(&validated.provider, &validated.model))
             .or_else(|| {
+                quota_wait.as_ref().and_then(|_| {
+                    authority.quota_account_catalog_key(&validated.provider, &validated.model)
+                })
+            })
+            .or_else(|| {
                 authority.model_settings_catalog_key(
                     &validated.provider,
                     &validated.model,
@@ -14201,6 +14293,7 @@ impl HubConnection {
             model_catalog_key,
             model: resolved_model,
             expected_pair: None,
+            quota_wait,
             automatic_run: None,
             // A model or output-budget choice never selects an account. The
             // descriptor above is only for cache preflight; passing it to the
@@ -18169,6 +18262,7 @@ impl HubConnection {
                     let mut spec = None;
                     let mut budget_exhausted = None;
                     let mut first_seq = None;
+                    let mut actual_route = None;
                     while by_session
                         .peek()
                         .is_some_and(|event| event.session_id == session_id)
@@ -18195,11 +18289,29 @@ impl HubConnection {
                             )
                             | None => {}
                         }
+                    if envelope.agent_id.is_none()
+                        && let Ok(EventPayload::Item(haider_protocol::item::ItemEvent::Completed {
+                            item,
+                            ..
+                        })) = envelope.payload.decode_event()
+                        && let Some(attempt) =
+                            haider_protocol::cache::ProviderViewAttemptV1::try_from_extension_item(
+                                &item,
+                            )
+                            .ok()
+                            .flatten()
+                    {
+                        actual_route = Some((attempt.view.provider, attempt.view.model));
+                    }
                         if let Ok(EventPayload::RunState(run_state)) = envelope.payload.decode_event() {
                             state = Some((run_state, envelope.seq));
                         }
                     }
-                    if let (Some((state, state_seq)), Some(spec)) = (state, spec) {
+                    if let (Some((state, state_seq)), Some(mut spec)) = (state, spec) {
+                        if let Some((provider, model)) = actual_route {
+                            spec.provider = provider;
+                            spec.model = model;
+                        }
                         let head_seq = self.hub.inner.store.latest_seq(&session_id).await?;
                         return Ok(Some(HeadlessRunLookup {
                             session_id,
@@ -20469,6 +20581,7 @@ impl HubConnection {
             nodes.push(FleetFlatNode {
                 record,
                 state: truth.state,
+                limit_wait: truth.limit_wait,
                 metrics: truth.metrics,
                 activity: truth.activity,
                 direct_child_count,
@@ -23101,7 +23214,7 @@ fn authorize(capabilities: &CapabilitySet, operation: Operation) -> Result<(), &
     })
 }
 
-fn agent_cancel_command(
+pub(super) fn agent_cancel_command(
     record: &haider_core::DelegationRecord,
     command_id: &str,
     reason: &str,

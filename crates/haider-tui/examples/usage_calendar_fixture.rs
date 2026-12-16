@@ -12,6 +12,7 @@
 //! The report is synthetic (identities are `example.*` addresses) and is
 //! injected only here — the shipped binaries never load it. Local times
 //! come from the host zone exactly as in the live TUI (`TZ` selects it).
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 #![allow(clippy::expect_used)]
 
 use haider_protocol::credential::AuthMethod;

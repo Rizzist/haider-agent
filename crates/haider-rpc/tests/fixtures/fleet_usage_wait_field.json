@@ -1,0 +1,9 @@
+{
+  "account": "work-alias",
+  "credit_offer": false,
+  "provider": "anthropic-oauth",
+  "reason": "usage_limit",
+  "source": "header",
+  "until_ms": 1800000000000,
+  "window": "weekly_opus"
+}

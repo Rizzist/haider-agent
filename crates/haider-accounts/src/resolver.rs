@@ -29,16 +29,106 @@ pub enum RotationDecision {
 ///
 /// Authentication failures are intentionally not represented as invented
 /// rate-limit deadlines. Both map to the protocol's honest `Error` cause.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RotationTrigger {
-    RateLimit { until_ms: u64 },
+    RateLimit {
+        until_ms: u64,
+        window: Option<String>,
+        reset_unknown: bool,
+    },
     AuthExpired,
     RefreshFailed,
 }
 
+/// A model-specific weekly exhaustion must not mask a healthy model on the
+/// same credential. Unknown windows or ambiguous model aliases conservatively
+/// cover the whole account.
+#[must_use]
+pub fn limited_window_covers_model(window: Option<&str>, model: Option<&str>) -> bool {
+    window_model_family(window)
+        .zip(model.and_then(named_model_family))
+        .is_none_or(|(limited, requested)| limited == requested)
+}
+
+/// A cached model-only meter may fill an unknown window only when the
+/// request names that model family. Unknown aliases cannot establish that a
+/// model-only exhaustion applies. Authoritative preflight stays conservative.
+#[must_use]
+pub fn limited_meter_window_covers_model(window: Option<&str>, model: &str) -> bool {
+    window_model_family(window).is_none_or(|family| named_model_family(model) == Some(family))
+}
+
+fn window_model_family(window: Option<&str>) -> Option<&'static str> {
+    match window {
+        Some("weekly_opus") => Some("opus"),
+        Some("weekly_sonnet") => Some("sonnet"),
+        _ => None,
+    }
+}
+
+fn named_model_family(model: &str) -> Option<&'static str> {
+    let lower = model.to_ascii_lowercase();
+    let mut families = ["opus", "sonnet", "haiku"].into_iter().filter(|family| {
+        lower
+            .split(|character: char| !character.is_alphanumeric())
+            .any(|token| token == *family)
+    });
+    let first = families.next()?;
+    families.next().is_none().then_some(first)
+}
+
+/// The latest active reset among every quota window that covers `model`.
+/// A credential is usable only after all applicable windows clear. Unknown
+/// resets use their durable local re-probe instant as `until_ms`.
+#[must_use]
+pub fn limited_status_for_model<'a>(
+    status: &'a CredentialStatus,
+    model: Option<&str>,
+    now_ms: u64,
+) -> Option<(u64, Option<&'a str>, bool)> {
+    limited_status_for_model_filtered(status, model, now_ms, false)
+}
+
+/// Usage preflight accepts only explicitly classified windows. A legacy or
+/// transient cooldown without a window retains its existing retry behavior.
+#[must_use]
+pub fn limited_usage_status_for_model<'a>(
+    status: &'a CredentialStatus,
+    model: Option<&str>,
+    now_ms: u64,
+) -> Option<(u64, Option<&'a str>, bool)> {
+    limited_status_for_model_filtered(status, model, now_ms, true)
+}
+
+fn limited_status_for_model_filtered<'a>(
+    status: &'a CredentialStatus,
+    model: Option<&str>,
+    now_ms: u64,
+    usage_only: bool,
+) -> Option<(u64, Option<&'a str>, bool)> {
+    let CredentialStatus::Limited {
+        until_ms,
+        window,
+        reset_unknown,
+        additional_windows,
+    } = status
+    else {
+        return None;
+    };
+    std::iter::once((*until_ms, window.as_deref(), *reset_unknown))
+        .chain(
+            additional_windows
+                .iter()
+                .map(|extra| (extra.until_ms, extra.window.as_deref(), extra.reset_unknown)),
+        )
+        .filter(|(_, window, reset_unknown)| !usage_only || window.is_some() || *reset_unknown)
+        .filter(|(until, window, _)| *until > now_ms && limited_window_covers_model(*window, model))
+        .max_by_key(|(until, _, _)| *until)
+}
+
 impl RotationTrigger {
     #[must_use]
-    pub fn cause(self) -> RotationCause {
+    pub fn cause(&self) -> RotationCause {
         match self {
             Self::RateLimit { .. } => RotationCause::RateLimit,
             Self::AuthExpired | Self::RefreshFailed => RotationCause::Error,
@@ -58,7 +148,7 @@ pub trait RotationCallback: Send + Sync {
     /// supported.
     fn on_rotation(&self, alias: &CredentialAlias, trigger: RotationTrigger) -> RotationDecision {
         match trigger {
-            RotationTrigger::RateLimit { until_ms } => self.on_limited(alias, until_ms),
+            RotationTrigger::RateLimit { until_ms, .. } => self.on_limited(alias, until_ms),
             RotationTrigger::AuthExpired | RotationTrigger::RefreshFailed => RotationDecision::Stop,
         }
     }
@@ -108,6 +198,16 @@ where
         &self,
         provider: &str,
     ) -> AccountsResult<CredentialDescriptor> {
+        self.resolve_descriptor_for_provider_model(provider, None)
+    }
+
+    /// Selects a credential for a particular model, honoring scoped weekly
+    /// limits without treating them as account-wide bans.
+    pub fn resolve_descriptor_for_provider_model(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+    ) -> AccountsResult<CredentialDescriptor> {
         let now_ms = system_now_ms()?;
         let active = self
             .accounts
@@ -121,14 +221,25 @@ where
                 )
             })?;
 
-        match active.status {
+        match &active.status {
             CredentialStatus::Ok => Ok(active),
-            CredentialStatus::Limited { until_ms } if now_ms >= until_ms => Ok(active),
-            CredentialStatus::Limited { until_ms } => self.resolve_alternate_descriptor(
-                provider,
-                &active.alias,
-                RotationTrigger::RateLimit { until_ms },
-            ),
+            CredentialStatus::Limited { .. } => {
+                let Some((until_ms, window, reset_unknown)) =
+                    limited_status_for_model(&active.status, model, now_ms)
+                else {
+                    return Ok(active);
+                };
+                self.resolve_alternate_descriptor_for_model(
+                    provider,
+                    &active.alias,
+                    RotationTrigger::RateLimit {
+                        until_ms,
+                        window: window.map(str::to_owned),
+                        reset_unknown,
+                    },
+                    model,
+                )
+            }
             CredentialStatus::Expired => self.resolve_alternate_descriptor(
                 provider,
                 &active.alias,
@@ -168,7 +279,18 @@ where
         active_alias: &CredentialAlias,
         trigger: RotationTrigger,
     ) -> AccountsResult<CredentialDescriptor> {
-        match self.rotation.on_rotation(active_alias, trigger) {
+        self.resolve_alternate_descriptor_for_model(provider, active_alias, trigger, None)
+    }
+
+    /// Model-aware one-hop alternate validation for provider window limits.
+    pub fn resolve_alternate_descriptor_for_model(
+        &self,
+        provider: &str,
+        active_alias: &CredentialAlias,
+        trigger: RotationTrigger,
+        model: Option<&str>,
+    ) -> AccountsResult<CredentialDescriptor> {
+        match self.rotation.on_rotation(active_alias, trigger.clone()) {
             RotationDecision::RotateTo(alias) => {
                 let alternate = self.accounts.get(&alias).cloned().ok_or_else(|| {
                     accounts_error(
@@ -187,13 +309,15 @@ where
                         false,
                     ));
                 }
-                match alternate.status {
+                match &alternate.status {
                     CredentialStatus::Ok => Ok(alternate),
-                    CredentialStatus::Limited { until_ms } if system_now_ms()? >= until_ms => {
-                        Ok(alternate)
-                    }
-                    CredentialStatus::Limited { until_ms } => {
-                        Err(limited(&alternate.alias, until_ms, true))
+                    CredentialStatus::Limited { .. } => {
+                        match limited_status_for_model(&alternate.status, model, system_now_ms()?) {
+                            Some((until_ms, _, _)) => {
+                                Err(limited(&alternate.alias, until_ms, true))
+                            }
+                            None => Ok(alternate),
+                        }
                     }
                     CredentialStatus::Expired => Err(unusable(&alternate.alias, "expired")),
                     CredentialStatus::NeedsAttention { .. } => {
@@ -222,7 +346,7 @@ fn trigger_error(
     retryable: bool,
 ) -> haider_protocol::error::HaiderError {
     match trigger {
-        RotationTrigger::RateLimit { until_ms } => limited(alias, until_ms, retryable),
+        RotationTrigger::RateLimit { until_ms, .. } => limited(alias, until_ms, retryable),
         RotationTrigger::AuthExpired => accounts_error(
             ErrorCode::Unauthorized,
             format!("credential alias `{alias}` OAuth authorization expired"),

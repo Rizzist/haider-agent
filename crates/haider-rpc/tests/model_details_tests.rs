@@ -115,7 +115,12 @@ fn aging_projection_preserves_account_health_evidence() {
         for (status, active, provider, ready) in [
             (CredentialStatus::Ok, true, "work", true),
             (
-                CredentialStatus::Limited { until_ms: u64::MAX },
+                CredentialStatus::Limited {
+                    until_ms: u64::MAX,
+                    window: None,
+                    reset_unknown: false,
+                    additional_windows: vec![],
+                },
                 true,
                 "work",
                 true,

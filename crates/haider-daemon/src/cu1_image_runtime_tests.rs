@@ -126,7 +126,7 @@ fn png_fixture() -> Vec<u8> {
     encoded.into_inner()
 }
 
-async fn seed_compaction_run(
+pub(super) async fn seed_compaction_run(
     lease: &HubStoreHandle,
     device_id: &DeviceId,
     run_id: &RunId,
@@ -258,12 +258,14 @@ impl ProviderFactory for FixedProviderFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(&self.provider) as Arc<dyn Provider>,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

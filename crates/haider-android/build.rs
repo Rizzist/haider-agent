@@ -1,3 +1,4 @@
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 

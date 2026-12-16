@@ -2,6 +2,7 @@ package ai.diffforge.haider.ui.daemon
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The whole UI-SPEC 5.3 fold table, including the neutral Unknown. */
@@ -33,6 +34,8 @@ class SessionVisualStateFoldTest {
             SessionVisualState.WaitingForNetwork,
             SessionVisualStateFold.fold("waiting_for_route", null),
         )
+        assertEquals(SessionVisualState.WaitingForReset,
+            SessionVisualStateFold.fold("waiting_for_reset", null))
         assertEquals(SessionVisualState.Idle, SessionVisualStateFold.fold("idle", null))
         assertEquals(SessionVisualState.Idle, SessionVisualStateFold.fold("cancelled", null))
         assertEquals(SessionVisualState.Errored, SessionVisualStateFold.fold("errored", null))
@@ -53,6 +56,12 @@ class SessionVisualStateFoldTest {
         assertFalse(SessionVisualStateFold.animates(SessionVisualState.Errored))
         assertFalse(SessionVisualStateFold.animates(SessionVisualState.NeedsInput))
         assertFalse(SessionVisualStateFold.animates(SessionVisualState.Idle))
+    }
+
+    @Test
+    fun `parked run remains active so stop is reachable`() {
+        assertTrue(SessionRow(id = "session", runId = "run", runState = "waiting_for_reset").hasActiveRun)
+        assertFalse(SessionRow(id = "session", runId = "run", runState = "idle").hasActiveRun)
     }
 
     @Test

@@ -753,6 +753,7 @@ fn resume_inherits_budgets_and_applies_only_explicit_new_caps() {
         max_tokens: Some(8000),
         max_cost_microusd: Some(90_000),
         request_budget: Some(RequestBudgetV1::default()),
+        ..RunBudgetV1::default()
     };
     let overrides = RunBudgetV1 {
         request_budget: Some(RequestBudgetV1 {
@@ -785,4 +786,103 @@ async fn journalview_private_summary_does_not_replace_the_live_response() {
         ))
         .await;
     assert!(reducer.response.is_none());
+}
+
+#[tokio::test]
+async fn headless_summary_uses_latest_main_request_model_and_ignores_children() {
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let output = HeadlessEventOutput::new(sender, HeadlessEventMode::Summary);
+    let mut reducer = HeadlessReducer::new(SessionId::new("spool-session"), output);
+    reducer.run_id = Some(RunId::new("spool-run"));
+    for (seq, model, child) in [
+        (1, "initial", false),
+        (2, "resumed-model", false),
+        (3, "child-model", true),
+    ] {
+        let mut event = spool_test_envelope(
+            seq,
+            serde_json::json!({
+                "type":"item", "event":"completed", "item_id":format!("view-{seq}"),
+                "item":{"item":"extension", "kind":"provider_view_attempt_v1", "data": {
+                    "ordinal":seq, "view": {
+                        "provider":"resumed-provider", "model":model, "max_tokens":1234,
+                        "dialect":"fixture", "serialization_version":"fixture", "header_epoch":"fixture", "cache_epoch":"fixture", "compaction_epoch":"fixture", "reasoning_retention":"fixture",
+                        "stable_history_end":0, "current_user_start":0, "trim_sentinel":"fixture", "boundaries":[],
+                        "system_block":{"content_hash":"fixture","byte_len":0}, "tool_schema_block":{"content_hash":"fixture","byte_len":0}, "history_blocks":[]
+                    }
+                }}
+            }),
+        );
+        if child {
+            event.agent_id = Some(haider_rpc::haider_protocol::ids::AgentId::new("child"));
+        }
+        assert_eq!(reducer.apply(event).await, ApplyStatus::Applied);
+    }
+    assert_eq!(
+        reducer.actual_route,
+        Some(("resumed-provider".into(), "resumed-model".into()))
+    );
+    assert_eq!(
+        reducer
+            .apply(spool_test_envelope(
+                4,
+                serde_json::to_value(EventPayload::RunState(RunState::Done)).expect("done"),
+            ))
+            .await,
+        ApplyStatus::Applied
+    );
+    let result = finalize(
+        reducer,
+        RunId::new("spool-run"),
+        "initial-provider".into(),
+        "initial-model".into(),
+        vec![],
+        None,
+    )
+    .expect("summary");
+    assert_eq!(result.provider, "resumed-provider");
+    assert_eq!(result.model, "resumed-model");
+}
+
+#[test]
+fn summary_forwards_only_correlated_usage_lifecycle_and_machine_modes_stay_clean() {
+    for mode in [
+        HeadlessEventMode::Summary,
+        HeadlessEventMode::FullRecordSet,
+        HeadlessEventMode::StreamWithoutResultLedger,
+    ] {
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let mut output = HeadlessEventOutput::new(sender, mode);
+        let parked = spool_test_envelope(
+            1,
+            serde_json::json!({"type":"run_parked", "until_ms":1234567, "window":"weekly", "provider":"fake", "account":"synthetic", "source":"body_typed", "credit_offer":true}),
+        );
+        let resumed = spool_test_envelope(
+            2,
+            serde_json::json!({"type":"run_resumed", "cause":"reset", "until_ms":1234567, "window":"weekly", "provider":"fake", "account":"synthetic", "source":"body_typed"}),
+        );
+        for envelope in [&parked, &resumed] {
+            output.emit_envelope(envelope.clone(), true);
+        }
+        output.emit_envelope(
+            spool_test_envelope(3, serde_json::json!({"type":"future_event"})),
+            true,
+        );
+        output.emit_envelope(parked, false);
+        let mut emitted = Vec::new();
+        while let Ok(event) = receiver.try_recv() {
+            emitted.push(event);
+        }
+        assert_eq!(
+            emitted.len(),
+            match mode {
+                HeadlessEventMode::Summary => 2,
+                HeadlessEventMode::FullRecordSet => 0,
+                _ => 4,
+            }
+        );
+        if mode == HeadlessEventMode::Summary {
+            assert!(emitted.iter().all(|event| matches!(event, HeadlessEvent::Envelope(envelope) if matches!(envelope.payload.decode_event(), Ok(EventPayload::RunParked(_) | EventPayload::RunResumed(_))))));
+        }
+    }
 }

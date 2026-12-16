@@ -5,6 +5,7 @@
 //! ELF targets, and a PDB on MSVC. The archive key comes from the shipped
 //! executable: Mach-O UUID, ELF build ID, or PE CodeView PDB GUID+age.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use std::collections::BTreeSet;
 #[cfg(unix)]
 use std::ffi::OsStr;

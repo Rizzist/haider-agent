@@ -4100,6 +4100,10 @@ fn apply_oauth_auth_headers(
     Ok(request)
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Non-account Kimi installation ID uses a fixed device-id alias; it is not serving credential material."
+)]
 async fn load_or_create_kimi_device_id(
     vault: Arc<dyn Vault>,
 ) -> Result<SecretHandle, OAuthPublicError> {
@@ -6267,40 +6271,165 @@ impl CredentialBroker {
         }
     }
 
-    /// Runs the gcloud source off the async runtime, vaults the fresh token
-    /// under the SAME alias, and returns the re-read handle. The vault write
-    /// is the durable truth (the transcription-secret precedent): the next
-    /// resolve serves the refreshed token with no descriptor mutation.
+    /// Automatic refresh uses the same account actor intake as explicit import.
     async fn refresh_gcloud(
         &self,
         descriptor: &CredentialDescriptor,
     ) -> Result<SecretHandle, HaiderError> {
-        let gcloud = Arc::clone(&self.inner.gcloud);
-        let token = tokio::task::spawn_blocking(move || gcloud.print_access_token())
+        let (completed, result) = oneshot::channel();
+        self.inner
+            .status_commands
+            .send(crate::accounts::AccountCommand::RefreshGcloud {
+                source: self.inner.gcloud.clone(),
+                descriptor: descriptor.clone(),
+                completed,
+            })
             .await
-            .map_err(|_| crate::gcloud::gcloud_error("refresh worker was lost"))??;
-        let vault = Arc::clone(&self.inner.vault);
-        let alias = descriptor.alias.clone();
-        tokio::task::spawn_blocking(move || {
-            vault
-                .put(&alias, &token)
-                .and_then(|()| vault.resolve(&alias))
-        })
-        .await
-        .map_err(|_| crate::gcloud::gcloud_error("vault worker was lost"))?
+            .map_err(|_| crate::gcloud::gcloud_error("account actor unavailable"))?;
+        result
+            .await
+            .map_err(|_| crate::gcloud::gcloud_error("refresh completion lost"))?
     }
 
     pub(crate) async fn resolve_account(
         &self,
         provider: &str,
+        model: Option<&str>,
         failure: Option<(CredentialAlias, haider_accounts::RotationTrigger)>,
+    ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
+        self.resolve_account_with_quota(provider, model, failure, None, false)
+            .await
+    }
+
+    pub(crate) async fn resolve_account_for_attempt(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        failure: (CredentialAlias, haider_accounts::RotationTrigger),
+        quota_account: Option<haider_core::UsageMeterAccount>,
+    ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
+        self.resolve_account_with_quota(provider, model, Some(failure), quota_account, true)
+            .await
+    }
+
+    pub(crate) async fn resolve_usage_alternate(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        account: &str,
+        limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
+        let (completed, result) = oneshot::channel();
+        self.inner
+            .status_commands
+            .send(crate::accounts::AccountCommand::ResolveUsageAlternate {
+                provider: metadata.provider.clone(),
+                model: metadata.model.clone(),
+                account: CredentialAlias::new(account),
+                limit: limit.clone(),
+                completed,
+            })
+            .await
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "account resolver service is unavailable",
+                    true,
+                )
+            })?;
+        result.await.map_err(|_| {
+            HaiderError::new(
+                ErrorCode::ProviderError,
+                "account resolver service dropped its response",
+                true,
+            )
+        })?
+    }
+
+    async fn resolve_account_with_quota(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        failure: Option<(CredentialAlias, haider_accounts::RotationTrigger)>,
+        quota_account: Option<haider_core::UsageMeterAccount>,
+        require_quota_match: bool,
     ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
         let (completed, result) = oneshot::channel();
         self.inner
             .status_commands
             .send(crate::accounts::AccountCommand::ResolveCredential {
                 provider: provider.to_owned(),
+                model: model.map(str::to_owned),
                 failure,
+                quota_account,
+                require_quota_match,
+                completed,
+            })
+            .await
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "account resolver service is unavailable",
+                    true,
+                )
+            })?;
+        result.await.map_err(|_| {
+            HaiderError::new(
+                ErrorCode::ProviderError,
+                "account resolver service dropped its response",
+                true,
+            )
+        })?
+    }
+
+    /// Resolve an explicit selection under the same account actor that owns
+    /// external intake writes, including its quota revision at resolution.
+    pub(crate) async fn resolve_selected_account(
+        &self,
+        provider: &str,
+        alias: &str,
+    ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
+        let (completed, result) = oneshot::channel();
+        self.inner
+            .status_commands
+            .send(crate::accounts::AccountCommand::ResolveSelectedCredential {
+                provider: provider.to_owned(),
+                alias: CredentialAlias::new(alias),
+                completed,
+            })
+            .await
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "account resolver service is unavailable",
+                    true,
+                )
+            })?;
+        result.await.map_err(|_| {
+            HaiderError::new(
+                ErrorCode::ProviderError,
+                "account resolver service dropped its response",
+                true,
+            )
+        })?
+    }
+
+    pub(crate) async fn mark_limited(
+        &self,
+        alias: &CredentialAlias,
+        until_ms: u64,
+        window: Option<String>,
+        reset_unknown: bool,
+        quota_account: Option<haider_core::UsageMeterAccount>,
+    ) -> Result<Option<haider_protocol::credential::CredentialStatus>, HaiderError> {
+        let (completed, result) = oneshot::channel();
+        self.inner
+            .status_commands
+            .send(crate::accounts::AccountCommand::MarkLimited {
+                alias: alias.clone(),
+                quota_account,
+                until_ms,
+                window,
+                reset_unknown,
                 completed,
             })
             .await

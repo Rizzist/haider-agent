@@ -8,6 +8,116 @@ use haider_provider::{FakeProvider, FakeStep};
 use std::collections::BTreeMap;
 
 #[derive(Debug)]
+struct RequestInputResolver {
+    owned: bool,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl ProviderRebindResolver for RequestInputResolver {
+    fn dispatch_budget_owned(&self) -> bool {
+        self.owned
+    }
+
+    async fn refresh(
+        &self,
+        _model: &str,
+        _reasoning: &str,
+    ) -> Result<Option<ProviderRebindTarget>, HaiderError> {
+        Ok(None)
+    }
+
+    async fn dispatch_budget_for_request(
+        &self,
+        _provider: &str,
+        _model: &str,
+        _account: Option<&CredentialAlias>,
+        ceiling: u64,
+        input_tokens: &(dyn Fn() -> u64 + Send + Sync),
+    ) -> Result<u64, HaiderError> {
+        self.calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if self.owned {
+            assert!(input_tokens() > 0);
+            Ok(128)
+        } else {
+            Ok(ceiling)
+        }
+    }
+}
+
+#[tokio::test]
+async fn request_input_estimation_follows_the_live_resolver_decision() {
+    for shared in [false, true] {
+        for route in ["no-resolver", "ordinary", "quota"] {
+            let provider = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            }]));
+            let resolver = Arc::new(RequestInputResolver {
+                owned: route == "quota",
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            });
+            let mut config = HarnessConfig::for_session(
+                SessionId::new(format!("input-{route}-{shared}")),
+                DeviceId::new("input-device"),
+                7,
+                12,
+            );
+            config.max_tokens = 4096;
+            config.system_prompt = Some("input estimate fixture".into());
+            config.tools = vec![ToolDefinition {
+                name: "inspect".into(),
+                description: "input estimate fixture".into(),
+                input_schema: serde_json::json!({"type":"object"}),
+            }];
+            if shared {
+                config.shared_tools = Some(Arc::from(config.tools.clone()));
+            }
+            if route != "no-resolver" {
+                config.provider_rebind_resolver = Some(resolver.clone());
+            }
+            let (actor, handle) =
+                HarnessActor::new(config, provider.clone(), Arc::new(MemoryStore::new()));
+            let estimates = Arc::clone(&actor.dispatch_input_estimates);
+            let task = tokio::spawn(actor.run());
+            let turn = handle
+                .submit_turn(SubmitTurn::new("budget this request"))
+                .await
+                .expect("submit");
+            let outcome = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, turn.wait())
+                .await
+                .expect("bounded request")
+                .expect("outcome");
+            assert_eq!(
+                outcome.state,
+                RunState::Done,
+                "{route}/{shared}: {:?}",
+                outcome.error
+            );
+            let requests = provider.requests();
+            assert_eq!(requests.len(), 1);
+            let expected = if route == "quota" { 128 } else { 4096 };
+            assert_eq!(requests[0].max_tokens, expected);
+            assert_eq!(
+                estimates.load(std::sync::atomic::Ordering::Relaxed),
+                usize::from(route == "quota"),
+                "ordinary and absent resolvers must not serialize unused dispatch input"
+            );
+            assert_eq!(
+                resolver.calls.load(std::sync::atomic::Ordering::Relaxed),
+                usize::from(route != "no-resolver")
+            );
+            println!(
+                "REQUEST-INPUT route={route} shared={shared} estimates={} budget={expected}",
+                usize::from(route == "quota")
+            );
+            handle.stop().await.expect("stop");
+            task.await.expect("join");
+        }
+    }
+}
+
+#[derive(Debug)]
 struct RefusingNarrativeRequestGuard {
     admitted: std::sync::atomic::AtomicUsize,
 }

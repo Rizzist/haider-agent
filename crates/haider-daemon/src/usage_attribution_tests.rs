@@ -828,14 +828,14 @@ fn attribution_generated_journals_conserve_accounts_and_commute_across_runs() {
             let kind =
                 ["main_turn", "delegated_agent", "compaction", "future"][(draw() % 4) as usize];
             let agent = (kind == "delegated_agent").then(|| format!("child-{r}"));
-            let legacy = draw() % 2 == 0;
+            let legacy = draw().is_multiple_of(2);
             let mut accounts = std::collections::BTreeMap::new();
             for ordinal in 1..=1 + draw() % 5 {
                 let name = format!("account-{}", draw() % 3);
                 let input = 1 + draw() % 500;
                 let output = draw() % 50;
                 expected += input + output;
-                if draw() % 2 == 0 {
+                if draw().is_multiple_of(2) {
                     stream.read(&run, &format!("skills/skill-{r}/SKILL.md"), "completed");
                 }
                 stream.attempt(&run, ordinal);

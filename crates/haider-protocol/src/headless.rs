@@ -34,12 +34,21 @@ pub struct RunBudgetV1 {
     /// Absolute run lifetime measured from durable acceptance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_time_ms: Option<u64>,
+    /// Disable automatic provider usage-window parking for this run.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_limit_wait: bool,
+    /// Optional operator-selected maximum for one provider usage-window wait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_wait_max_ms: Option<u64>,
 }
 
 impl RunBudgetV1 {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.request_budget.is_none() && !self.has_shared_limits()
+        self.request_budget.is_none()
+            && !self.has_shared_limits()
+            && !self.no_limit_wait
+            && self.limit_wait_max_ms.is_none()
     }
 
     /// Token, cost, and time limits use the shared run/child coordinator.

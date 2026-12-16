@@ -168,6 +168,7 @@ fn resolved_account_route_advances_only_the_served_sessions_epoch() {
         provider: "fake".into(),
         model: "fake-v2".into(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: None,
@@ -488,6 +489,7 @@ fn c5_creation_coordinate_survives_reopen_and_receipt_but_clears_on_reselection(
     );
     let selected = store
         .select_session_model(&SessionSelectModelCommand {
+            quota_wait: None,
             automatic_run: None,
             command_id: "c5-reselect".into(),
             request_digest: "c5-reselect-digest".into(),
@@ -552,6 +554,7 @@ fn c6_owner_store_fixture(
             model: create.model,
             model_catalog_key: after.map(str::to_owned),
             expected_pair: None,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,

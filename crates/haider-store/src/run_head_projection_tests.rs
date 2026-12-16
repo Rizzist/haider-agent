@@ -1556,7 +1556,7 @@ fn task_projection_upgrade_repairs_indexes_and_rejects_wrong_fact_roles() {
     connection
         .execute_batch(
             "DROP TABLE task_orphan_starts; DROP TABLE task_fact_heads;
-            DELETE FROM schema_migrations WHERE version > 37; PRAGMA user_version = 37;",
+            DROP TABLE account_catalog_updates; DELETE FROM schema_migrations WHERE version > 37; PRAGMA user_version = 37;",
         )
         .expect("v37 fixture");
     drop(connection);
@@ -1916,7 +1916,7 @@ fn v36_snapshot_upgrade_rebuilds_live_facts_and_reports_corrupt_footprint() {
         .execute_batch(
             "DROP TABLE task_orphan_starts; DROP TABLE task_fact_heads;
             DROP TABLE session_read_live_tasks; DROP TABLE session_read_footprints;
-            DELETE FROM schema_migrations WHERE version > 36; PRAGMA user_version = 36;",
+            DROP TABLE account_catalog_updates; DELETE FROM schema_migrations WHERE version > 36; PRAGMA user_version = 36;",
         )
         .expect("v36 schema");
     drop(connection);
@@ -2126,7 +2126,7 @@ fn v35_scope_upgrade_backfills_command_item_markers() {
             .execute_batch(
                 "DROP TABLE task_orphan_starts; DROP TABLE task_fact_heads;
             ALTER TABLE event_scopes DROP COLUMN user_command;
-            DROP TABLE session_read_live_tasks; DROP TABLE session_read_footprints; DELETE FROM schema_migrations WHERE version >= 36; PRAGMA user_version = 35;",
+            DROP TABLE session_read_live_tasks; DROP TABLE session_read_footprints; DROP TABLE account_catalog_updates; DELETE FROM schema_migrations WHERE version >= 36; PRAGMA user_version = 35;",
             )
             .expect("restore v35 schema");
     drop(connection);
@@ -2173,7 +2173,7 @@ fn v34_scope_upgrade_backfills_legacy_usage_run_correlations() {
             ALTER TABLE event_scopes DROP COLUMN budget_attempt;
             ALTER TABLE event_scopes DROP COLUMN user_command;
             DROP TABLE session_read_live_tasks; DROP TABLE session_read_footprints;
-            DELETE FROM schema_migrations WHERE version >= 35;
+            DROP TABLE account_catalog_updates; DELETE FROM schema_migrations WHERE version >= 35;
             PRAGMA user_version = 34;",
         )
         .expect("restore previous candidate schema");
@@ -2880,6 +2880,7 @@ fn store_open_migrates_and_backfills_a_v22_journal_idempotently() {
              DROP TABLE event_scopes;
              DROP TABLE run_heads;
              DROP TABLE run_head_sessions;
+         DROP TABLE account_catalog_updates;
              DELETE FROM schema_migrations WHERE version >= 23;
              PRAGMA user_version = 22;",
     )

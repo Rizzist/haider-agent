@@ -371,16 +371,28 @@ pub(crate) fn agent_owned_meter_state(status: &CredentialStatus) -> AccountMeter
         };
     }
     match status {
-        CredentialStatus::Limited { until_ms } => AccountMeterStateV1::Metered {
-            windows: vec![UsageWindowV1 {
-                window: ACP_AGENT_RETRY_WINDOW.to_owned(),
-                // The account is rate-limited right now: that is what the
-                // upstream error said, not an extrapolation from usage.
-                utilization: 1.0,
-                resets_at_ms: Some(*until_ms),
-                label: None,
-            }],
-        },
+        CredentialStatus::Limited {
+            until_ms,
+            window,
+            reset_unknown,
+            additional_windows,
+        } => {
+            let meter_window = |until_ms: u64, window: Option<&str>, reset_unknown: bool| {
+                UsageWindowV1 {
+                    window: window.unwrap_or(ACP_AGENT_RETRY_WINDOW).to_owned(),
+                    // This is an upstream-reported limit, never an inferred
+                    // plan cadence or an opt-in to extra usage.
+                    utilization: 1.0,
+                    resets_at_ms: (!reset_unknown).then_some(until_ms),
+                    label: None,
+                }
+            };
+            let mut windows = vec![meter_window(*until_ms, window.as_deref(), *reset_unknown)];
+            windows.extend(additional_windows.iter().map(|extra| {
+                meter_window(extra.until_ms, extra.window.as_deref(), extra.reset_unknown)
+            }));
+            AccountMeterStateV1::Metered { windows }
+        }
         CredentialStatus::Ok
         | CredentialStatus::Expired
         | CredentialStatus::Revoked
@@ -418,7 +430,7 @@ pub(crate) fn meter_for(descriptor: &CredentialDescriptor) -> Option<UsageMeterE
 /// account email and ChatGPT plan ride the JWT payload. Display data only —
 /// nothing here authorizes anything, so no signature check is required
 /// (mirrors the codex CLI's own `IdTokenInfo` flat decode).
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct OpenAiTokenIdentity {
     pub email: Option<String>,
     pub plan: Option<String>,
@@ -471,6 +483,7 @@ pub(crate) fn openai_token_identity(token: &[u8]) -> OpenAiTokenIdentity {
     }
 }
 
+#[derive(Clone)]
 struct MeterCacheEntry {
     fetched_at_ms: u64,
     outcome: Result<MeterReading, MeterUnavailable>,
@@ -483,8 +496,26 @@ struct MeterCacheEntry {
 
 #[derive(Debug, Clone)]
 struct HeldHaiderCodePlan {
+    fetched_at_ms: u64,
     snapshot: HaiderCodePlanSnapshotV1,
+    account: MeterAccountIdentity,
 }
+
+impl HeldHaiderCodePlan {
+    fn is_fresh(&self, now_ms: u64) -> bool {
+        self.snapshot.cached != Some(true) && meter_snapshot_is_fresh(self.fetched_at_ms, now_ms)
+    }
+
+    fn funds_overage(&self) -> bool {
+        self.snapshot.auto_topup_enabled == Some(true)
+            || self
+                .snapshot
+                .usage_credits_usd
+                .is_some_and(|credits| credits > 0.0)
+    }
+}
+
+type MeterFlights = HashMap<(String, CredentialAlias), Arc<tokio::sync::Mutex<()>>>;
 
 /// The installed `usage.report` service (hub seam, like the worker manager).
 pub(crate) struct UsageReportService {
@@ -493,7 +524,164 @@ pub(crate) struct UsageReportService {
     http: Arc<dyn UsageMeterHttp>,
     clock: Box<dyn Fn() -> u64 + Send + Sync>,
     cache: tokio::sync::Mutex<HashMap<(String, CredentialAlias), MeterCacheEntry>>,
+    cache_accounts: std::sync::Mutex<HashMap<(String, CredentialAlias), MeterAccountIdentity>>,
+    incarnation_store: Option<haider_core::SqliteStoreHandle>,
+    meter_flights: tokio::sync::Mutex<MeterFlights>,
     haider_code_plans: tokio::sync::Mutex<HashMap<CredentialAlias, HeldHaiderCodePlan>>,
+}
+
+impl std::fmt::Debug for UsageReportService {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("UsageReportService")
+            .finish_non_exhaustive()
+    }
+}
+
+pub(crate) type MeterAccountIdentity = haider_core::UsageMeterAccount;
+
+/// Keep the same intake comparison on resolver, report, and request paths.
+fn same_meter_account(left: &CredentialDescriptor, right: &CredentialDescriptor) -> bool {
+    MeterAccountIdentity::same_descriptor(left, right)
+}
+
+const MAX_SNAPSHOT_AGE_MS: u64 = 5 * 60_000;
+
+fn meter_snapshot_is_fresh(fetched_at_ms: u64, now_ms: u64) -> bool {
+    now_ms
+        .checked_sub(fetched_at_ms)
+        .is_some_and(|age_ms| age_ms <= MAX_SNAPSHOT_AGE_MS)
+}
+
+#[async_trait::async_trait]
+impl haider_core::UsageLimitMeter for UsageReportService {
+    async fn overage_funded_for_request(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        resolved: Option<&haider_core::UsageMeterAccount>,
+    ) -> bool {
+        let Some(resolved) = resolved else {
+            return false;
+        };
+        if resolved.descriptor.provider != provider
+            || resolved.descriptor.alias != *account
+            || !self.account_is_current(resolved).await
+        {
+            return false;
+        }
+        let funded = self.overage_funded(provider, account).await;
+        funded && self.account_is_current(resolved).await
+    }
+
+    async fn cached_limit_for_request(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        window: &str,
+        model: &str,
+        resolved: Option<&haider_core::UsageMeterAccount>,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        let resolved = resolved?;
+        if resolved.descriptor.provider != provider
+            || resolved.descriptor.alias != *account
+            || !self.account_is_current(resolved).await
+        {
+            return None;
+        }
+        let reading = self.cached_limit(provider, account, window, model).await;
+        self.account_is_current(resolved)
+            .await
+            .then_some(reading)
+            .flatten()
+    }
+
+    async fn overage_funded(&self, provider: &str, account: &CredentialAlias) -> bool {
+        if provider != haider_provider::HAIDER_CODE_PROVIDER_NAME {
+            return false;
+        }
+        let held = self.haider_code_plans.lock().await.get(account).cloned();
+        let Some(held) = held else {
+            return false;
+        };
+        self.account_is_current(&held.account).await
+            && held.is_fresh((self.clock)())
+            && held.funds_overage()
+    }
+
+    async fn cached_limit(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        preferred_window: &str,
+        model: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        // Held meters are advisory, never an independent quota signal.
+        // Five minutes bounds stale plan/overage state without network I/O.
+        let now_ms = (self.clock)();
+        let (windows, credit_offer) = if provider == haider_provider::HAIDER_CODE_PROVIDER_NAME {
+            let held = self.haider_code_plans.lock().await.get(account)?.clone();
+            if !self.account_is_current(&held.account).await
+                || !held.is_fresh(now_ms)
+                || held.funds_overage()
+            {
+                return None;
+            }
+            (haider_code_windows(&held.snapshot), false)
+        } else {
+            let identity = self.current_identity(provider, account).await?;
+            let entry = self.cached_meter(&identity).await?;
+            if !meter_snapshot_is_fresh(entry.fetched_at_ms, now_ms) {
+                return None;
+            }
+            let reading = entry.outcome.as_ref().ok()?;
+            (reading.windows.clone(), false)
+        };
+        let canonical = |window: &str| {
+            if provider == haider_provider::ANTHROPIC_OAUTH_PROVIDER_NAME {
+                haider_provider::canonical_anthropic_limit_window(window)
+            } else if provider == haider_provider::OPENAI_OAUTH_PROVIDER_NAME {
+                haider_provider::canonical_codex_limit_window(window)
+            } else {
+                haider_provider::canonical_limit_window(window)
+            }
+        };
+        let reset_for = |window: &UsageWindowV1| {
+            window
+                .resets_at_ms
+                .filter(|until| until.saturating_sub(now_ms) <= 31 * 24 * 60 * 60 * 1_000)
+                .filter(|until| *until > now_ms)
+        };
+        let preferred = |window: &UsageWindowV1| {
+            let name = canonical(&window.window);
+            if preferred_window == "unknown" {
+                haider_accounts::limited_meter_window_covers_model(Some(&name), model)
+            } else {
+                name == preferred_window
+            }
+        };
+        let window = windows
+            .iter()
+            .filter(|window| {
+                preferred(window)
+                    && window.resets_at_ms.is_none_or(|until| until > now_ms)
+                    && window.utilization.is_finite()
+                    && window.utilization >= 1.0
+            })
+            .max_by_key(|window| reset_for(window).unwrap_or(0))?;
+        let reset = reset_for(window);
+        let name = canonical(&window.window);
+        Some(haider_provider::UsageLimitInfo {
+            window: name,
+            resets_at_ms: reset,
+            source: if reset.is_some() {
+                haider_provider::UsageLimitSource::UsageMeter
+            } else {
+                haider_provider::UsageLimitSource::Unknown
+            },
+            credit_offer,
+        })
+    }
 }
 
 fn system_now_ms() -> u64 {
@@ -505,6 +693,16 @@ fn system_now_ms() -> u64 {
 }
 
 impl UsageReportService {
+    #[cfg(test)]
+    pub(crate) async fn hold_cache_for_test(&self) -> impl Drop + '_ {
+        self.cache.lock().await
+    }
+
+    pub(crate) fn with_account_store(mut self, store: haider_core::SqliteStoreHandle) -> Self {
+        self.incarnation_store = Some(store);
+        self
+    }
+
     pub(crate) fn new(
         snapshot: AccountsSnapshot,
         tokens: Option<Arc<dyn MeterTokenSource>>,
@@ -519,8 +717,28 @@ impl UsageReportService {
         http: Arc<dyn UsageMeterHttp>,
         clock: Box<dyn Fn() -> u64 + Send + Sync>,
     ) -> Self {
+        let cache_accounts = snapshot
+            .lock()
+            .map(|accounts| {
+                accounts
+                    .iter()
+                    .map(|account| {
+                        (
+                            (account.provider.clone(), account.alias.clone()),
+                            MeterAccountIdentity {
+                                descriptor: account.clone(),
+                                revision: None,
+                            },
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Self {
             snapshot,
+            cache_accounts: std::sync::Mutex::new(cache_accounts),
+            incarnation_store: None,
+            meter_flights: tokio::sync::Mutex::new(HashMap::new()),
             tokens,
             http,
             clock,
@@ -533,6 +751,7 @@ impl UsageReportService {
     /// its weekly allowance into history when (and only when) the source JSON
     /// published an integer percent. This is fed by the existing plan poller;
     /// it never starts a second probe or changes that poller's cadence.
+    #[cfg(test)]
     pub(crate) async fn capture_haider_code_plan_status(
         &self,
         store: &haider_core::SqliteStoreHandle,
@@ -540,12 +759,47 @@ impl UsageReportService {
         snapshot: HaiderCodePlanSnapshotV1,
         meter: crate::haider_code_plan::PlanMeterValues,
     ) -> Result<(), haider_protocol::error::HaiderError> {
+        let Some(account) = self
+            .current_identity(haider_provider::HAIDER_CODE_PROVIDER_NAME, &account_alias)
+            .await
+        else {
+            return Ok(());
+        };
+        self.capture_haider_code_plan_for_account(store, account_alias, snapshot, meter, account)
+            .await
+    }
+
+    pub(crate) async fn capture_haider_code_plan_for_account(
+        &self,
+        store: &haider_core::SqliteStoreHandle,
+        account_alias: CredentialAlias,
+        snapshot: HaiderCodePlanSnapshotV1,
+        meter: crate::haider_code_plan::PlanMeterValues,
+        account: MeterAccountIdentity,
+    ) -> Result<(), haider_protocol::error::HaiderError> {
+        if account.descriptor.alias != account_alias || !self.account_is_current(&account).await {
+            return Ok(());
+        }
         self.haider_code_plans.lock().await.insert(
             account_alias.clone(),
             HeldHaiderCodePlan {
+                fetched_at_ms: (self.clock)(),
                 snapshot: snapshot.clone(),
+                account: account.clone(),
             },
         );
+        // Replacement can occur while this reply awaits the held-plan lock.
+        // Drop its cache entry and history sample after that await too.
+        if !self.account_is_current(&account).await {
+            let mut plans = self.haider_code_plans.lock().await;
+            if plans
+                .get(&account_alias)
+                .is_some_and(|held| held.account.matches(&account))
+            {
+                plans.remove(&account_alias);
+            }
+            return Ok(());
+        }
 
         let Some(allowance) = snapshot.weekly_allowance.as_ref() else {
             return Ok(());
@@ -782,13 +1036,13 @@ impl UsageReportService {
             let mut identity = Some(descriptor.identity.clone()).filter(|id| !id.is_empty());
             let meter = if descriptor.provider == haider_provider::HAIDER_CODE_PROVIDER_NAME {
                 match haider_code_plans.get(&descriptor.alias) {
-                    Some(held) => {
+                    Some(held) if self.account_is_current(&held.account).await => {
                         plan.clone_from(&held.snapshot.plan);
                         AccountMeterStateV1::Metered {
                             windows: haider_code_windows(&held.snapshot),
                         }
                     }
-                    None => AccountMeterStateV1::LocalOnly,
+                    _ => AccountMeterStateV1::LocalOnly,
                 }
             } else if agent_owned_meter(&descriptor) {
                 // The plan stays ABSENT: the supervised agent never reports
@@ -872,49 +1126,149 @@ impl UsageReportService {
         })
     }
 
-    /// One cached meter reading. The cache mutex is held across the fetch on
-    /// purpose: it is the single-flight guard, and the poll floor bounds how
-    /// often anything blocks here.
+    fn current_account(
+        &self,
+        provider: &str,
+        alias: &CredentialAlias,
+    ) -> Option<CredentialDescriptor> {
+        self.snapshot
+            .lock()
+            .ok()?
+            .iter()
+            .find(|account| account.provider == provider && &account.alias == alias)
+            .cloned()
+    }
+
+    pub(crate) async fn current_identity(
+        &self,
+        provider: &str,
+        alias: &CredentialAlias,
+    ) -> Option<MeterAccountIdentity> {
+        let descriptor = self.current_account(provider, alias)?;
+        let revision = if let Some(store) = &self.incarnation_store {
+            let intake = store.account_meter_incarnation(alias).await.ok()??;
+            intake.revision
+        } else {
+            None
+        };
+        // Recheck after the metadata await; never pair two incarnations.
+        if !self
+            .current_account(provider, alias)
+            .is_some_and(|current| same_meter_account(&current, &descriptor))
+        {
+            return None;
+        }
+        Some(MeterAccountIdentity {
+            descriptor,
+            revision,
+        })
+    }
+
+    async fn account_is_current(&self, expected: &MeterAccountIdentity) -> bool {
+        self.current_identity(&expected.descriptor.provider, &expected.descriptor.alias)
+            .await
+            .is_some_and(|current| current.matches(expected))
+    }
+
+    /// Identity and the cached value change under the same short cache lock.
+    /// No credential resolution or HTTP await occurs while this lock is held.
+    async fn cached_meter(&self, identity: &MeterAccountIdentity) -> Option<MeterCacheEntry> {
+        if !self.account_is_current(identity).await {
+            return None;
+        }
+        let key = (
+            identity.descriptor.provider.clone(),
+            identity.descriptor.alias.clone(),
+        );
+        let entry = {
+            let mut cache = self.cache.lock().await;
+            let mut accounts = self.cache_accounts.lock().ok()?;
+            if accounts
+                .get(&key)
+                .is_none_or(|prior| !prior.matches(identity))
+            {
+                cache.remove(&key);
+                accounts.insert(key.clone(), identity.clone());
+            }
+            cache.get(&key).cloned()
+        };
+        if self.account_is_current(identity).await {
+            entry
+        } else {
+            None
+        }
+    }
+
+    /// Fetches are single-flight per alias, leaving every other account and
+    /// cached-limit reader free to proceed. Replacement replies are discarded.
     async fn metered(
         &self,
         endpoint: UsageMeterEndpoint,
         descriptor: &CredentialDescriptor,
     ) -> MeterCacheEntry {
         let key = (descriptor.provider.clone(), descriptor.alias.clone());
+        let flight = self
+            .meter_flights
+            .lock()
+            .await
+            .entry(key.clone())
+            .or_default()
+            .clone();
+        let _flight = flight.lock().await;
         let now = (self.clock)();
-        let mut cache = self.cache.lock().await;
-        if let Some(entry) = cache.get(&key)
-            && now.saturating_sub(entry.fetched_at_ms) < endpoint.min_poll_interval_ms()
+        let identity = self
+            .current_identity(&descriptor.provider, &descriptor.alias)
+            .await
+            .filter(|identity| same_meter_account(&identity.descriptor, descriptor));
+        if let Some(mut entry) = match identity.as_ref() {
+            Some(identity) => self.cached_meter(identity).await,
+            None => None,
+        } && now.saturating_sub(entry.fetched_at_ms) < endpoint.min_poll_interval_ms()
         {
-            return MeterCacheEntry {
-                fetched_at_ms: entry.fetched_at_ms,
-                outcome: entry.outcome.clone(),
-                fresh: false,
-                token_identity: OpenAiTokenIdentity {
-                    email: entry.token_identity.email.clone(),
-                    plan: entry.token_identity.plan.clone(),
-                },
-            };
+            entry.fresh = false;
+            return entry;
         }
-        let (outcome, token_identity) = self.fetch(endpoint, descriptor).await;
-        cache.insert(
-            key,
-            MeterCacheEntry {
+        let Some(identity) = identity else {
+            return MeterCacheEntry {
                 fetched_at_ms: now,
-                outcome: outcome.clone(),
+                outcome: Err(MeterUnavailable::new("credential_source_gone")),
                 fresh: false,
-                token_identity: OpenAiTokenIdentity {
-                    email: token_identity.email.clone(),
-                    plan: token_identity.plan.clone(),
-                },
-            },
-        );
-        MeterCacheEntry {
+                token_identity: OpenAiTokenIdentity::default(),
+            };
+        };
+        let (outcome, token_identity) = self.fetch(endpoint, descriptor).await;
+        let mut entry = MeterCacheEntry {
             fetched_at_ms: now,
             outcome,
             fresh: true,
             token_identity,
+        };
+        if self.account_is_current(&identity).await {
+            let mut cache = self.cache.lock().await;
+            if let Ok(mut accounts) = self.cache_accounts.lock() {
+                accounts.insert(key.clone(), identity.clone());
+                let mut held = entry.clone();
+                held.fresh = false;
+                cache.insert(key.clone(), held);
+            }
         }
+        // A replacement can race while this task waits for the short cache
+        // lock. Recheck after releasing it and erase only our incarnation.
+        if !self.account_is_current(&identity).await {
+            let mut cache = self.cache.lock().await;
+            if let Ok(mut accounts) = self.cache_accounts.lock()
+                && accounts
+                    .get(&key)
+                    .is_some_and(|held| held.matches(&identity))
+            {
+                cache.remove(&key);
+                accounts.remove(&key);
+            }
+            entry.outcome = Err(MeterUnavailable::new("credential_source_gone"));
+            entry.token_identity = OpenAiTokenIdentity::default();
+            entry.fresh = false;
+        }
+        entry
     }
 
     async fn fetch(

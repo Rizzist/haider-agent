@@ -1,5 +1,6 @@
 //! Linux companion for the daemon's bounded Wayland portal protocol.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 fn main() {
     // Bundle installation probes every executable before publication. Report
     // build identity without creating a runtime or connecting to the portal.
