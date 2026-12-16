@@ -231,6 +231,7 @@ mod profile_vault;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod project_instructions;
 #[cfg(all(test, unix))]
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod refusal_tests;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod retained_size;
