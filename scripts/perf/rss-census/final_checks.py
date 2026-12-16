@@ -15,23 +15,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+from measurements import Census, EXPECTED
+
 H = Path("/Users/rizzist/Developer/haiderharness")
 POLICY = H / "state/evidence/973-accounts-ux/10-verify3-opus/loopback-only.sb"
 RELEASE = H / "state/evidence/releases"
-EXPECTED = {
-    "971": {
-        "haider": "6c56d701aa721f6a3200d483d42a0256b7ae60d91a17f7ae91ea049d2695942d",
-        "haiderd": "1ad1837aa80c40a7fd6c368f0def574065b98ca38fe23f2ff3347c0b5f094225",
-        "haider-tui": "89194c2abcd2dc28c21417c4aebbf3b6296d631fd24820f4fc8102522cd2b517",
-    },
-    "972": {
-        "haider": "3f9f483bda01a9469f9cfa6fffab57f1afe54af7c6ec3df1c225b79f417461b3",
-        "haiderd": "3a2ce05e4009d3c6ac7052e0eb78c1463a264155a69d6a96ca81b650089d1840",
-        "haider-tui": "2df052be96f4da49c80cd1160bfe6b8d3b3232c06bf6d19baf5b83628a152a8c",
-    },
-}
-
-
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -100,6 +88,12 @@ def main() -> int:
             directory = RELEASE / f"rel-0.0.{version}/payload/haider-v0.0.{version}-aarch64-apple-darwin-split"
         checks[f"{version}_binary_hashes"] = {name: digest(directory / name) == sha
                                                for name, sha in EXPECTED[version].items()}
+        observed = Census(args.raw, version)
+        groups = [observed.idle, observed.small, observed.large, observed.warm.turns,
+                  *observed.warm.snapshots.values(), *observed.widths.values(),
+                  *observed.live.values(), *observed.replays.values(), *observed.streams.values()]
+        checks[f"{version}_measurement_identity_and_counts"] = (
+            observed.hashes == EXPECTED[version] and not any(g.reason for g in groups))
         r1 = read(args.raw / f"r1-{version}-n5/report.json")
         checks[f"{version}_r1"] = (r1["hashes_unchanged"] and len(r1["runs"]) == 5
                                    and all(all(info["sandbox_argv"][:3] ==

@@ -388,7 +388,7 @@ def measure_tui(
         # Opt-in census path only. Routine footprint guards retain their
         # existing one-shot sampling and timing behavior.
         sys.path.insert(0, str(Path(__file__).resolve().parent / "rss-census"))
-        from measure import Sampler  # type: ignore[import-not-found]
+        from measure import Sampler, sha256  # type: ignore[import-not-found]
         sampler = Sampler(pid)
         sampler.__enter__()
 
@@ -464,6 +464,12 @@ def measure_tui(
         )
         if sampler is not None:
             sampler.__exit__(None, None, None)
+            # The launch path can be a sandbox wrapper. Bind this replay to
+            # the executable actually running at the sample boundary.
+            executable = ctypes.create_string_buffer(4096)
+            if metrics.lib.proc_pidpath(pid, executable, len(executable)) <= 0:
+                raise RuntimeError("could not identify the replay TUI")
+            sample["tui_sha256"] = sha256(Path(os.fsdecode(executable.value)))
             sampler_path = artefact_dir / "rss-census-samples.json"
             sampler_path.write_text(json.dumps(sampler.samples) + "\n", encoding="utf-8")
             if not sampler.samples:

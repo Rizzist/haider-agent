@@ -12,13 +12,14 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
+import sys
 
-from time_units import time_record
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from m1_regions import parse_region_lines  # noqa: E402
+from time_units import CPU_KEYS, time_record  # noqa: E402
 
 MIB = 1 << 20
-HEADER = re.compile(r"([a-z_]+)=([0-9]+)")
 MALLOC_TAGS = {1, 2, 3, 7}
 IMAGE_SUFFIXES = (".dylib", ".so", ".framework", "/dyld")
 
@@ -40,25 +41,21 @@ def classify(row: dict[str, str], own_binary: Path) -> str:
     return "other_regions"
 
 
-def parse_regions(raw: str, own_binary: Path) -> dict:
+def parse_regions(raw: str, own_binary: Path, expected_pid: int | None = None) -> dict:
     lines = raw.splitlines()
-    if len(lines) < 3 or not lines[0].startswith("# pid="):
-        raise ValueError("region helper did not provide a complete header and rows")
-    header = {key: int(value) for key, value in HEADER.findall(lines[0])}
-    metadata = dict(re.findall(r"([a-z_]+)=([^\s]+)", lines[0]))
-    # Old helpers used the same field names for raw ticks. Only the helper's
-    # explicit unit/source record establishes what these numbers mean.
-    header["time_fields"] = {}
-    for key in ("user_cpu_ns", "system_cpu_ns", "capture_wall_ns"):
+    header, error = parse_region_lines(lines, expected_pid)
+    if error:
+        raise ValueError(error)
+    # Retain metadata even when incomplete. Only an old untagged header
+    # can use the historical timebase sidecar.
+    for key in (*CPU_KEYS, "capture_wall_ns"):
         prefix = "capture_wall" if key == "capture_wall_ns" else "cpu"
-        if f"{prefix}_unit" in metadata and f"{prefix}_source" in metadata:
-            header["time_fields"][key] = time_record(
-                metadata[f"{prefix}_unit"], metadata[f"{prefix}_source"],
-                **{name: header[name] for name in ("mach_timebase_numer", "mach_timebase_denom") if name in header}
-            )
+        unit, source = header.get(f"{prefix}_unit"), header.get(f"{prefix}_source")
+        if key in header and unit and source:
+            header.setdefault("time_fields", {})[key] = time_record(
+                unit, source, **{name: header[name] for name in
+                                ("mach_timebase_numer", "mach_timebase_denom") if name in header})
     fields = lines[1].split("\t")
-    if fields[:3] != ["address", "size_bytes", "resident_bytes"]:
-        raise ValueError("region helper field schema changed")
     values = {key: 0 for key in (
         "image_text", "other_images", "malloc", "stacks", "sqlite_shm", "other_regions"
     )}
@@ -68,8 +65,6 @@ def parse_regions(raw: str, own_binary: Path) -> dict:
     count = 0
     for line in lines[2:]:
         parts = line.split("\t", len(fields) - 1)
-        if len(parts) != len(fields):
-            raise ValueError(f"malformed region row {count}")
         row = dict(zip(fields, parts))
         category = classify(row, own_binary)
         resident = int(row["resident_bytes"])
@@ -82,8 +77,6 @@ def parse_regions(raw: str, own_binary: Path) -> dict:
             framework = row["path"].split(".framework/")[0].rsplit("/", 1)[-1]
             framework_images[framework] = framework_images.get(framework, 0) + resident
         count += 1
-    if count == 0:
-        raise ValueError("empty region list")
     return {"rusage_v6": header, "region_count": count,
             "resident_components_bytes": values, "private_components_bytes": private,
             "malloc_tags_resident_bytes": tags,
@@ -123,7 +116,7 @@ def main() -> None:
               "exit_code": done.returncode, "stderr": done.stderr,
               "regions_path": str(raw_path)}
     if done.returncode == 0:
-        result.update(parse_regions(done.stdout, args.binary))
+        result.update(parse_regions(done.stdout, args.binary, args.pid))
     if args.diagnostics:
         result["footprint_command"] = run_optional(["/usr/bin/footprint", "-p", str(args.pid)])
         result["vmmap_command"] = run_optional(["/usr/bin/vmmap", "--summary", str(args.pid)])

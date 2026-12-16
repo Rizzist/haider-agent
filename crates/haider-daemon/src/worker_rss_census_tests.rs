@@ -534,3 +534,64 @@ fn empty_shared_allocations_and_absent_fallback_have_exact_deltas() {
         header
     );
 }
+
+#[test]
+fn all_variant_buffers_count_even_when_definitions_alias() {
+    let mut pack = (*packs()).clone();
+    let mut digest = String::with_capacity(93);
+    digest.push_str("different");
+    let names = vec!["another".to_owned()];
+    let buffers =
+        names.capacity() * std::mem::size_of::<String>() + names[0].capacity() + digest.capacity();
+    let original = fixture_variant_bytes(&pack);
+    let capacity = pack.variants.capacity();
+    Arc::make_mut(&mut pack.variants).insert(names, (Arc::clone(&pack.base), digest));
+    let slots = (pack.variants.capacity() - capacity)
+        * std::mem::size_of::<(Vec<String>, (Arc<[ToolDefinition]>, String))>();
+    let expected = astra_owned_pack_bytes(&pack) + original + buffers + slots;
+    let mut cache = TurnToolPackCache::new();
+    cache.insert(key("two", &pack.base), Arc::new(pack));
+    let result = tool_pack_rss_census_stats_for(&cache);
+    assert_eq!(payload_bytes(&result), expected);
+    assert_eq!(
+        result["definition_slice_bytes_shallow_shared_non_additive"],
+        std::mem::size_of::<ToolDefinition>() + 2 * std::mem::size_of::<usize>()
+    );
+}
+
+#[tokio::test]
+async fn rss_census_turn_setup_details_precede_queued_removal() {
+    let cache = TurnSetupReductionCache::default();
+    let id = SessionId::new("sample");
+    let selector = TurnSetupReductionSelector {
+        run_id: RunId::new("run"),
+        branch_id: None,
+        agent_id: None,
+        provider: "test".into(),
+        model: "test".into(),
+        account_scope: None,
+        auth_scope: "test".into(),
+    };
+    cache
+        .install(
+            id.clone(),
+            (&selector).into(),
+            CachedTurnSetupReduction {
+                last_touched: 0,
+                revision: None,
+                reduction: TurnSetupReduction::new(selector),
+            },
+        )
+        .await;
+    let guard = cache.entries.lock().await;
+    let ((total, detail), removed, ()) = tokio::join!(
+        biased;
+        cache.rss_census_stats(),
+        cache.remove_session(&id),
+        async { drop(guard) }
+    );
+    assert_eq!((total, removed), (1, 1));
+    assert_eq!(detail["entries"], total);
+    assert_eq!(detail["per_session"][0]["entries"], total);
+    assert_eq!(cache.rss_census_stats().await.0, 0);
+}

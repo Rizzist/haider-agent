@@ -82,7 +82,7 @@ class LiveTuiReportTests(unittest.TestCase):
         self.write("r11-973", [observation(), observation(ratio={**RATIO, "mach_timebase_denom": 0})])
         for cells in self.render():
             for cpu, _ in cells.values():
-                self.assertEqual(cpu, "unit unknown (n=2)")
+                self.assertEqual(cpu, "unavailable — unit unknown (n=2)")
             self.assertIn("28.00 ± 0.00 ms", cells["r11-973"][1])
 
     def test_clock_endpoints_and_cpu_use_independent_records(self):
@@ -95,7 +95,7 @@ class LiveTuiReportTests(unittest.TestCase):
         self.write("r11-971", [tagged])
         for cells in self.render():
             self.assertIn("28.00 ± 0.00 ms", cells["r9-971"][1])
-            self.assertEqual(cells["r11-971"][1], "unit unknown (n=1)")
+            self.assertEqual(cells["r11-971"][1], "unavailable — unit unknown (n=1)")
             self.assertIn("200.00 ± 0.00 ms", cells["r11-971"][0])
 
     def test_legacy_ticks_require_a_valid_saved_ratio(self):
@@ -127,7 +127,7 @@ class LiveTuiReportTests(unittest.TestCase):
             self.write(f"r11-{version}-{kind}", [{"workload_timing": {"product_cpu_ms": 15.5, "wall_ms": 27}}])
         for cells in self.render():
             for version in ("971", "972", "973"):
-                self.assertIn("unit unknown", cells["r9-" + version][0])
+                self.assertIn("unavailable", cells["r9-" + version][0])
             self.assertIn("200.00 ± 0.00 ms", cells["r11-971"][0])
             for version in ("972", "973"):
                 cpu, wall = cells["r11-" + version]

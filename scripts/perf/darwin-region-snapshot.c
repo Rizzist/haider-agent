@@ -20,6 +20,10 @@
  * the companion analysis records the categorisation rather than baking policy
  * into the sampler.
  */
+static uint64_t ticks_to_ns(uint64_t ticks, mach_timebase_info_data_t timebase) {
+    return (uint64_t)(((unsigned __int128)ticks * timebase.numer) / timebase.denom);
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) {
         fprintf(stderr, "usage: %s PID\n", argv[0]);
@@ -57,20 +61,19 @@ int main(int argc, char **argv) {
         fputs("mach_timebase_info failed\n", stderr);
         return 4;
     }
-    const uint64_t user_cpu_ns = (uint64_t)(
-        ((unsigned __int128)usage.ri_user_time * timebase.numer) / timebase.denom);
-    const uint64_t system_cpu_ns = (uint64_t)(
-        ((unsigned __int128)usage.ri_system_time * timebase.numer) / timebase.denom);
     uint64_t capture_wall_ns = (uint64_t)captured.tv_sec * UINT64_C(1000000000) +
                                (uint64_t)captured.tv_nsec;
     printf("# pid=%d capture_wall_ns=%" PRIu64 " rss_bytes=%" PRIu64
            " footprint_bytes=%" PRIu64
            " user_cpu_ns=%" PRIu64 " system_cpu_ns=%" PRIu64
+           " child_user_cpu_ns=%" PRIu64 " child_system_cpu_ns=%" PRIu64
            " cpu_unit=nanoseconds cpu_source=proc_pid_rusage(RUSAGE_INFO_V6)"
            " capture_wall_unit=nanoseconds capture_wall_source=clock_gettime(CLOCK_REALTIME)"
            " mach_timebase_numer=%u mach_timebase_denom=%u\n",
            pid, capture_wall_ns, usage.ri_resident_size, usage.ri_phys_footprint,
-           user_cpu_ns, system_cpu_ns, timebase.numer, timebase.denom);
+           ticks_to_ns(usage.ri_user_time, timebase), ticks_to_ns(usage.ri_system_time, timebase),
+           ticks_to_ns(usage.ri_child_user_time, timebase),
+           ticks_to_ns(usage.ri_child_system_time, timebase), timebase.numer, timebase.denom);
     puts("address\tsize_bytes\tresident_bytes\tprivate_resident_bytes\tshared_resident_bytes\tdirtied_bytes\tprotection\tmax_protection\tuser_tag\tshare_mode\toffset\tpath");
     uint64_t cursor = 0;
     size_t region_count = 0;

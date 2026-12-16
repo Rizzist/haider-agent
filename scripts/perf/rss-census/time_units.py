@@ -5,6 +5,8 @@ from __future__ import annotations
 import ctypes
 import math
 
+CPU_KEYS = ("user_cpu_ns", "system_cpu_ns", "child_user_cpu_ns", "child_system_cpu_ns")
+
 
 def mach_timebase() -> dict[str, int]:
     class Timebase(ctypes.Structure):

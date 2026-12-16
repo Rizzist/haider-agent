@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -160,7 +161,7 @@ class IsolationTests(unittest.TestCase):
             {"id": "R1-971-daemon-rss_peak_bytes", "total_bytes": None},
             {"id": "R1-971-daemon-10s-footprint_bytes", "total_bytes": 1 << 20, "spread_bytes": 0, "n": 2}]}))
         for rows in self.render(inputs()):
-            self.assertEqual(rows["R1", "971"][0], "invalid total_bytes")
+            self.assertEqual(rows["R1", "971"][0], "unavailable — invalid total_bytes")
             self.assertIn("1.00 ± 0.00 MiB", rows["R1", "971"][2])
 
     def test_collector_records_missing_result_before_failing(self):
@@ -190,9 +191,11 @@ class IsolationTests(unittest.TestCase):
         self.assertIsNone(report["large_reply_peak_bytes"])
         self.assertEqual(report["rounds"][0]["large_reply"]["status"], "PASS")
         self.assertEqual(report["rounds"][1]["large_reply"], {"status": "MISSING", "reason": "missing report"})
-        for rows in self.render({"r11-973-paired-v2-n5/report.json": inputs()["r11-973-paired-v2-n5/report.json"]}):
-            for value in rows["R3", "971"][3:]:
-                self.assertEqual(value, "missing large_reply result (n=2)")
+        from measurements import EXPECTED
+        with mock.patch.dict(EXPECTED["971"], haider=hashlib.sha256(self.cells.read_bytes()).hexdigest()):
+            for rows in self.render({"r11-973-paired-v2-n5/report.json": inputs()["r11-973-paired-v2-n5/report.json"]}):
+                for value in rows["R3", "971"][3:]:
+                    self.assertEqual(value, "unavailable — missing large_reply result (n=2)")
 
     def test_collector_handles_unreadable_or_absent_cases(self):
         path = self.root / "round.json"

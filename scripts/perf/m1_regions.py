@@ -7,7 +7,7 @@ import re
 import shutil
 
 REQUIRED = {"pid", "capture_wall_ns", "rss_bytes", "footprint_bytes", "user_cpu_ns", "system_cpu_ns"}
-COUNTERS = REQUIRED | {"mach_timebase_numer", "mach_timebase_denom"}
+COUNTERS = REQUIRED | {"child_user_cpu_ns", "child_system_cpu_ns", "mach_timebase_numer", "mach_timebase_denom"}
 REGION_SNAPSHOT_HEADER = (
     "address\tsize_bytes\tresident_bytes\tprivate_resident_bytes\t"
     "shared_resident_bytes\tdirtied_bytes\tprotection\tmax_protection\t"
@@ -23,6 +23,12 @@ def region_snapshot_metadata(
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError) as error:
         return None, f"cannot read output: {error}"
+    return parse_region_lines(lines, expected_pid)
+
+
+def parse_region_lines(
+    lines: list[str], expected_pid: int | None
+) -> tuple[dict[str, int | str] | None, str | None]:
     if len(lines) < 3:
         return None, "output lacks metadata, header, or a region row"
     metadata_fields = lines[0].split()
@@ -47,7 +53,7 @@ def region_snapshot_metadata(
             metadata[key] = value
     if not REQUIRED.issubset(metadata):
         return None, "metadata lacks one or more required counters"
-    if metadata["pid"] != expected_pid:
+    if expected_pid is not None and metadata["pid"] != expected_pid:
         return None, f"metadata does not name requested pid={expected_pid}"
     if lines[1] != REGION_SNAPSHOT_HEADER:
         return None, "TSV header does not match the region snapshot schema"

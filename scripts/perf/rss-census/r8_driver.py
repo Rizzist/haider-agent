@@ -212,7 +212,7 @@ def main() -> None:
     report = {"schema": "rss-census-r8-v1", "binary": str(args.binary), "sha256_before": before,
               "sha256_after": after, "hashes_unchanged": before == after,
               "cpu_accounting_self_check": cpu_check,
-              "sampler_cadence_ms": 2, "widths": summary, "runs": rows}
+              "sampler_cadence_ms": 2, "repeats": args.repeats, "widths": summary, "runs": rows}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     if before != after:
         raise RuntimeError("binary changed during R8 measurement")

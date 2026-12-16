@@ -122,10 +122,9 @@ def median_mad(values: list[int]) -> dict:
             "min": min(values), "max": max(values)}
 
 
-def one(args: argparse.Namespace, index: int) -> dict:
+def one(args: argparse.Namespace, index: int, row: dict) -> None:
     root = Path(tempfile.mkdtemp(prefix="rc.", dir="/tmp"))
-    row = {"repeat": index, "root": str(root), "load_1m_start": os.getloadavg()[0],
-           "slot_state_start": slot_state()}
+    row.update(root=str(root), load_1m_start=os.getloadavg()[0], slot_state_start=slot_state())
     profile = None
     try:
         with FakeAnthropic() as provider:
@@ -171,14 +170,12 @@ def one(args: argparse.Namespace, index: int) -> dict:
             row["load_1m_end"] = os.getloadavg()[0]
             row["slot_state_end"] = slot_state()
             row["outcome"] = "PASS"
-            return row
     finally:
         if profile is not None:
             profile.dispose(observed_pid=row.get("daemon_pid"))
             row["cleanup"] = "exact_profile_stopped"
         shutil.rmtree(root)
         row["scratch_removed"] = True
-        (args.output / "runs.json").write_text(json.dumps([row], indent=2) + "\n")
 
 
 def main() -> None:
@@ -194,9 +191,14 @@ def main() -> None:
     daemon_before = digest(args.tui_binary.parent / "haiderd")
     rows = []
     for index in range(1, args.repeats + 1):
-        row = one(args, index)
+        row = {"repeat": index, "outcome": "FAIL"}
         rows.append(row)
-        (args.output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
+        try:
+            one(args, index, row)
+        finally:
+            checkpoint = args.output / "runs.json.tmp"
+            checkpoint.write_text(json.dumps(rows, indent=2) + "\n")
+            checkpoint.replace(args.output / "runs.json")
         print(f"R11 repeat={index} TUI peak={row['tui']['sampled_peak_rss_bytes']}", flush=True)
     after = digest(args.tui_binary)
     daemon_after = digest(args.tui_binary.parent / "haiderd")

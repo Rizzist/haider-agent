@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import statistics
 import sys
@@ -28,6 +29,7 @@ from turnperf_support import (  # noqa: E402
 )
 sys.path.insert(0, str(HERE))
 from measure import snapshot, slot_state  # noqa: E402
+from measurements import timer_side_valid  # noqa: E402
 
 OFFSETS = (0, 4.5, 5, 6, 15, 60)
 H = Path("/Users/rizzist/Developer/haiderharness")
@@ -84,6 +86,7 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
             for index, shape in enumerate(order):
                 case_id = provider.state.begin_case(shape)
                 result = profile.command(run_arguments(shape), timeout=82, observe_pid=pid)
+                completed = time.monotonic_ns()
                 if result.returncode or result.timed_out:
                     raise RuntimeError(f"turn {index} failed: exit={result.returncode} {result.stderr[-300:]}")
                 parsed = validate_jsonl(result.stdout, shape)
@@ -103,10 +106,8 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                                      "combined_simultaneous_peak_rss_kib": result.combined_peak_rss_kib,
                                      "daemon_pid": result.observed_pid,
                                      "provider_requests": len(ledger)})
-            row["burst_duration_s"] = (time.monotonic_ns() - started) / 1e9
-            (args.output / f"provider-ledger-{repeat}.json").write_text(
-                json.dumps(provider.state.read_disk_ledger(), indent=2) + "\n")
-            row["last_completion_monotonic_ns"] = time.monotonic_ns()
+            row["last_completion_monotonic_ns"] = completed
+            row["burst_duration_s"] = (completed - started) / 1e9
             row["distinct_sessions"] = len({turn["session_id"] for turn in row["turns"]})
             if row["distinct_sessions"] != 60:
                 raise RuntimeError("warm burst did not produce 60 distinct sessions")
@@ -118,11 +119,16 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                 if own_build_running():
                     row["own_build_overlapped"] = True
                 label = str(offset).replace(".", "p")
+                capture_start = time.monotonic_ns()
                 snap = snapshot(args.helper, pid, args.daemon_binary,
                                 args.output / f"warm-{repeat}-{label}s.json",
                                 args.diagnostics_at_end and offset == 0)
-                snap["actual_offset_s"] = (time.monotonic_ns() - row["last_completion_monotonic_ns"]) / 1e9
+                snap["capture_start_s"] = (capture_start - completed) / 1e9
+                snap["actual_offset_s"] = (time.monotonic_ns() - completed) / 1e9
+                snap["timer_side_valid"] = timer_side_valid(offset, snap["capture_start_s"], snap["actual_offset_s"])
                 row["snapshots"][str(offset)] = snap
+            (args.output / f"provider-ledger-{repeat}.json").write_text(
+                json.dumps(provider.state.read_disk_ledger(), indent=2) + "\n")
             row["load_1m_end"] = os.getloadavg()[0]
             row["slot_state_end"] = slot_state()
             row["outcome"] = "PASS"
@@ -140,6 +146,19 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
             row["scratch_removed"] = True
 
 
+def wrapper_toggles(directory: Path) -> dict:
+    """Read the actual fixed assignments from measure.write_wrappers."""
+    def settings(name):
+        lines = (directory / name).read_text().splitlines()
+        return dict(token.split("=", 1) for line in lines if line.startswith("export ")
+                    for token in shlex.split(line)[1:] if token.startswith("HAIDER_RSS_CENSUS_"))
+
+    toggles = settings("haiderd")
+    if settings("haider") != toggles:
+        raise ValueError("CLI and daemon wrapper settings disagree")
+    return toggles
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
@@ -151,6 +170,7 @@ def main() -> None:
                         help="separate slow footprint/vmmap probes at R4 end only")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    toggles = wrapper_toggles(args.bin_dir)
     before = digest(args.daemon_binary)
     rows = []
     for repeat in range(1, args.repeats + 1):
@@ -159,15 +179,17 @@ def main() -> None:
         (args.output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
         print(f"warm repeat={repeat} duration={row['burst_duration_s']:.3f}s end={row['snapshots']['0']['rusage_v6']['rss_bytes']}", flush=True)
     after = digest(args.daemon_binary)
+    if toggles != wrapper_toggles(args.bin_dir):
+        raise RuntimeError("warm wrapper settings changed")
     report = {"schema": "rss-census-warm-v1", "binary": str(args.daemon_binary),
               "sha256_before": before, "sha256_after": after, "hashes_unchanged": before == after,
               "turn_harness_source": str(REPO / "scripts/qa-gate/turn_wall_harness.py"),
               "repeats": args.repeats, "warmups_per_shape": 5, "measured_per_shape": 25,
-              "order": "ABBA", "sessions_per_burst": 60, "snap_offsets_s": OFFSETS,
+              "order": "ABBA", "sessions_per_burst": 60, "toggles": toggles, "snap_offsets_s": OFFSETS,
               "rows": rows}
     report["rss_by_offset"] = {str(offset): median_mad([
         row["snapshots"][str(offset)]["rusage_v6"]["rss_bytes"] for row in rows])
-        for offset in OFFSETS}
+        for offset in OFFSETS if all(row["snapshots"][str(offset)]["timer_side_valid"] for row in rows)}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     if before != after:
         raise RuntimeError("binary hash changed during warm measurement")

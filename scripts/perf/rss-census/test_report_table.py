@@ -154,7 +154,7 @@ class ReportTimingTests(unittest.TestCase):
         self.assertIsNone(snapshot_cpu_ms(old))
         self.assertEqual(snapshot_cpu_ms(old, TIMEBASE), .375)
         self.assertIsNone(snapshot_cpu_ms(old, {"mach_timebase_numer": 125}))
-        self.assertEqual(ab_report.fmt([ab_report.cpu_ms(old)], "ms"), "unit unknown (n=1)")
+        self.assertEqual(ab_report.fmt([ab_report.cpu_ms(old)], "ms"), "unavailable — unit unknown (n=1)")
 
     def test_existing_millisecond_rows_are_unchanged(self):
         for output in self.report({"cpu_total_us": 1}, other_rows=True):

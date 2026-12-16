@@ -39,9 +39,9 @@ def check_entry(entry: dict, *, delta: bool = False) -> None:
     total = _integer(entry.get("total_bytes"), f"{name}.total_bytes")
     residual = _integer(entry.get("residual_bytes"), f"{name}.residual_bytes")
     basis = entry.get("basis")
-    if basis not in BASES:
+    if not isinstance(basis, str) or basis not in BASES:
         raise ReconciliationError(f"{name}: unknown additive basis {basis!r}")
-    if delta != bool(entry.get("is_delta", False)):
+    if delta is not entry.get("is_delta", False):
         raise ReconciliationError(f"{name}: delta designation disagrees with array")
     components = entry.get("components")
     if not isinstance(components, list) or not components:
@@ -63,9 +63,18 @@ def check_entry(entry: dict, *, delta: bool = False) -> None:
         raise ReconciliationError(f"{name}: RSS region basis contains overlapping counter")
     if basis == "footprint_bridge" and seen != BRIDGE_NAMES:
         raise ReconciliationError(f"{name}: footprint bridge must have both disjoint terms")
-    if basis == "footprint_components" and (seen & (BRIDGE_NAMES | REGION_NAMES)):
-        raise ReconciliationError(f"{name}: footprint components include an overlapping RSS term")
-    if basis == "private_plus_shared_envelope" and not seen <= (PRIVATE_NAMES | {"shared_file_envelope"}):
+    if basis == "footprint_components" and not (
+        seen <= PRIVATE_NAMES or (not delta and seen == {"tui_private_unattributed"}
+                                  and entry.get("row") == "R10")
+    ):
+        raise ReconciliationError(f"{name}: invalid or overlapping footprint components")
+    if basis == "subsystem_delta" and (
+        not delta or seen not in ({"measured_subsystem_delta"}, {"heap"})
+    ):
+        raise ReconciliationError(f"{name}: invalid or overlapping subsystem delta")
+    if basis == "private_plus_shared_envelope" and (
+        "shared_file_envelope" not in seen or not seen <= (PRIVATE_NAMES | {"shared_file_envelope"})
+    ):
         raise ReconciliationError(f"{name}: private/shared basis contains an overlapping counter")
     if basis in {"malloc_zone_rss", "malloc_zone_footprint"}:
         other = "other_rss" if basis == "malloc_zone_rss" else "other_footprint"

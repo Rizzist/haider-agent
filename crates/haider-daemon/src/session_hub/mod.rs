@@ -140,6 +140,42 @@ pub(crate) async fn open_retention_test_hub(
     Ok((store, hub))
 }
 
+#[cfg(all(test, feature = "rss-census"))]
+#[tokio::test]
+#[allow(clippy::expect_used)]
+async fn rss_census_counts_across_a_detach() {
+    let root = tempfile::tempdir().expect("store root");
+    let (_store, hub) = open_retention_test_hub(root.path()).await.expect("hub");
+    let session = SessionId::new("observed");
+    let id = AttachmentId::new("test");
+    hub.inner.attachments.lock().expect("owners").insert(
+        id.clone(),
+        AttachmentOwner {
+            connection_id: "connection".into(),
+            session_id: session.clone(),
+            mode: AttachMode::Control,
+            actor: SessionActorHandle {
+                commands: mpsc::channel(1).0,
+                closing: Arc::default(),
+            },
+            cancel: watch::channel(false).0,
+        },
+    );
+    assert_eq!(hub.attachment_counts(&session), (1, 1));
+    assert_eq!(hub.attachment_counts(&SessionId::new("other")), (0, 1));
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            start.wait();
+            assert!(hub.take_attachment(&id, None).expect("detach").is_some());
+        });
+        start.wait();
+        let (matching, total) = hub.attachment_counts(&session);
+        assert_eq!(matching, total);
+    });
+    assert_eq!(hub.attachment_counts(&session), (0, 0));
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 fn lockdown_crash_checkpoint(stage: &str) {
@@ -2574,11 +2610,32 @@ impl SessionHub {
             .await
     }
 
+    #[cfg(feature = "rss-census")]
+    fn attachment_counts(&self, session_id: &SessionId) -> (usize, usize) {
+        let owners = self
+            .inner
+            .attachments
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let matching = owners
+            .values()
+            .filter(|owner| owner.session_id == *session_id)
+            .count();
+        (matching, owners.len())
+    }
+
     async fn trace_retention_snapshot(&self, session_id: &SessionId, head_seq: u64, phase: &str) {
         if !retention_trace_enabled() {
             return;
         }
+        #[cfg(feature = "rss-census")]
+        let (prompt, prompt_detail) = self.inner.prompt_history.rss_census_retention().await;
+        #[cfg(feature = "rss-census")]
+        let (turn_setup_entries, turn_setup_detail) =
+            self.inner.turn_setup_reductions.rss_census_stats().await;
+        #[cfg(not(feature = "rss-census"))]
         let prompt = self.inner.prompt_history.retention_stats().await;
+        #[cfg(not(feature = "rss-census"))]
         let turn_setup_entries = self
             .inner
             .turn_setup_reductions
@@ -2591,6 +2648,9 @@ impl SessionHub {
             observe_session_runs,
             observe_session_bytes,
         ) = self.inner.observe_digests.retention_stats(session_id);
+        #[cfg(feature = "rss-census")]
+        let (attachments, attachments_total) = self.attachment_counts(session_id);
+        #[cfg(not(feature = "rss-census"))]
         let attachments = self
             .inner
             .attachments
@@ -2599,13 +2659,6 @@ impl SessionHub {
             .values()
             .filter(|owner| owner.session_id == *session_id)
             .count();
-        #[cfg(feature = "rss-census")]
-        let attachments_total = self
-            .inner
-            .attachments
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len();
         #[cfg(not(feature = "rss-census"))]
         eprintln!(
             "haider_retention {}",
@@ -2625,12 +2678,6 @@ impl SessionHub {
         );
         #[cfg(feature = "rss-census")]
         {
-            let prompt_detail = self
-                .inner
-                .prompt_history
-                .rss_census_retention_detail()
-                .await;
-            let turn_setup_detail = self.inner.turn_setup_reductions.rss_census_stats().await;
             let warm_projection_detail = self.inner.warm_journal_projections.rss_census_stats();
             let tool_pack_detail = crate::worker::tool_pack_rss_census_stats();
             let sqlite_memory_used_bytes = rss_census_sqlite_memory_used();

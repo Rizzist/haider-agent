@@ -38,13 +38,16 @@ def round_result(path: Path) -> dict:
         report = json.loads(path.read_text())
     except FileNotFoundError:
         return {"large_reply": missing}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {"large_reply": {**missing, "reason": "invalid report"}}
     cases = report.get("cases") if isinstance(report, dict) else None
     if not isinstance(cases, list):
         return {"large_reply": {**missing, "reason": "invalid cases"}}
-    named = {case["name"]: case for case in cases
-             if isinstance(case, dict) and isinstance(case.get("name"), str)}
+    named = {}
+    for case in cases:
+        if isinstance(case, dict) and isinstance(case.get("name"), str):
+            name = case["name"]
+            named[name] = case if name not in named else {**missing, "reason": "duplicate case"}
     return {
         "status_set": {name: case.get("status") for name, case in named.items()},
         "large_reply": named.get(LARGE, {**missing, "reason": "missing case"}),
@@ -102,7 +105,7 @@ def main() -> None:
     original_after = digest(args.original)
     complete = len(peaks) == args.rounds and all(
         row.get("no_tool", {}).keys() == NO_TOOL and row.get("overall") is not None
-        and all(status is not None for status in row["status_set"].values())
+        and all(status not in (None, "MISSING") for status in row["status_set"].values())
         for row in rounds
     )
     report = {"schema": "rss-census-conformance-v1", "original_binary": str(args.original),
@@ -111,7 +114,7 @@ def main() -> None:
               "adapter_source_sha256": digest(ADAPTER), "adapter_copy_sha256": digest(adapter_copy),
               "peak_source": "wait4_high_water_reaped_launch_tree",
               "large_reply_peak_bytes": median_mad(peaks) if peaks and complete else None,
-              "rounds": rounds}
+              "expected_rounds": args.rounds, "rounds": rounds}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     if not report["hashes_unchanged"] or not complete:
         raise RuntimeError("conformance output incomplete or binary changed")

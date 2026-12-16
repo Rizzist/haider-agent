@@ -225,15 +225,13 @@ def one(args: argparse.Namespace, index: int) -> dict:
                 (args.output / f"turn-{index}-{turn_index}.jsonl").write_text(result.stdout)
                 if result.returncode or result.timed_out:
                     raise RuntimeError(f"turn {turn_index} exit={result.returncode}: {result.stderr[-250:]}")
-                if session_id is None:
-                    parsed = validate_jsonl(result.stdout, "single")
-                else:
-                    events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-                    if not events or not any(event.get("payload", {}).get("type") == "run_state"
-                                             and event["payload"].get("state") == "done"
-                                             for event in events):
-                        raise RuntimeError(f"follow-up turn {turn_index} has no terminal done event")
-                    parsed = {"session_id": session_id}
+                parsed = validate_jsonl(result.stdout, "single", continuation=session_id is not None)
+                terminal = parsed["events"][-1]
+                if (terminal.get("session_id") != parsed["session_id"]
+                        or terminal.get("run_id") != parsed["run_id"]
+                        or parsed["accepted"].get("run_id", parsed["run_id"]) != parsed["run_id"]
+                        or terminal["payload"].get("state") != "done"):
+                    raise RuntimeError("terminal run or session does not match the accepted turn")
                 if session_id is not None and parsed["session_id"] != session_id:
                     raise RuntimeError("follow-up turn created another session")
                 session_id = parsed["session_id"]
@@ -243,7 +241,8 @@ def one(args: argparse.Namespace, index: int) -> dict:
                 ledger = provider.state.snapshot_case()
                 assert_provider_ledger(ledger, "single")
                 row["turns"].append({"index": turn_index, "argv": argv,
-                                     "session_id": session_id, "exit_code": result.returncode,
+                                     "session_id": session_id, "run_id": parsed["run_id"],
+                                     "exit_code": result.returncode,
                                      "client_tree_cpu_ms": result.cpu_ms,
                                      "wall_ms": result.wall_ms,
                                      "provider_requests": len(ledger)})

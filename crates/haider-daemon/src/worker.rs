@@ -11254,7 +11254,7 @@ pub(crate) struct TurnSetupReductionCache {
 
 impl TurnSetupReductionCache {
     #[cfg(feature = "rss-census")]
-    pub(crate) async fn rss_census_stats(&self) -> serde_json::Value {
+    pub(crate) async fn rss_census_stats(&self) -> (usize, serde_json::Value) {
         let entries = self.entries.lock().await;
         let mut session_counts = std::collections::BTreeMap::<String, usize>::new();
         for (session_id, _) in entries.reductions.keys() {
@@ -11271,15 +11271,19 @@ impl TurnSetupReductionCache {
                 })
             })
             .collect();
-        serde_json::json!({
-            "entries": entries.reductions.len(),
-            "entry_struct_bytes_lower_bound": entries.reductions.len()
-                .saturating_mul(std::mem::size_of::<CachedTurnSetupReduction>()),
-            "per_session": per_session,
-            "nested_allocations_included": false,
-        })
+        (
+            entries.reductions.len(),
+            serde_json::json!({
+                "entries": entries.reductions.len(),
+                "entry_struct_bytes_lower_bound": entries.reductions.len()
+                    .saturating_mul(std::mem::size_of::<CachedTurnSetupReduction>()),
+                "per_session": per_session,
+                "nested_allocations_included": false,
+            }),
+        )
     }
 
+    #[cfg(not(feature = "rss-census"))]
     pub(crate) async fn retention_entry_count(&self) -> usize {
         self.entries.lock().await.reductions.len()
     }

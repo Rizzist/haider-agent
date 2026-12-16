@@ -158,6 +158,33 @@ pub struct PromptHistoryRetentionStats {
     pub tree_entries: usize,
 }
 
+impl PromptHistoryRetentionStats {
+    fn add_session(&mut self, cached: &CachedPromptSession) -> (usize, usize) {
+        let envelope_bytes = cached.retained_envelope_allocation_bytes();
+        let projection_bytes = cached.retained_projection_bytes();
+        self.body_bytes = self
+            .body_bytes
+            .saturating_add(envelope_bytes)
+            .saturating_add(projection_bytes);
+        self.envelope_bytes = self.envelope_bytes.saturating_add(envelope_bytes);
+        self.projection_bytes = self.projection_bytes.saturating_add(projection_bytes);
+        self.envelopes = self.envelopes.saturating_add(cached.envelopes.len());
+        self.exact_projections = self
+            .exact_projections
+            .saturating_add(cached.projections.len());
+        self.append_prefixes = self
+            .append_prefixes
+            .saturating_add(cached.append_prefixes.len());
+        self.journal_index_entries = self
+            .journal_index_entries
+            .saturating_add(cached.render_facts.entry_count());
+        self.tree_entries = self
+            .tree_entries
+            .saturating_add(cached.tree_index.ordered.len());
+        (envelope_bytes, projection_bytes)
+    }
+}
+
 #[derive(Default)]
 struct CachedPromptSession {
     last_touched: u64,
@@ -1011,17 +1038,18 @@ impl PromptHistoryCache {
     /// Samples one cache's retained shape for the opt-in memory-attribution
     /// harness. This is diagnostic only; cache admission never reads it.
     #[cfg(feature = "rss-census")]
-    pub async fn rss_census_retention_detail(&self) -> serde_json::Value {
+    pub async fn rss_census_retention(&self) -> (PromptHistoryRetentionStats, serde_json::Value) {
         let sessions = self.sessions.lock().await;
-        let mut total_projection = 0_usize;
-        let mut total_envelope = 0_usize;
+        let mut stats = PromptHistoryRetentionStats {
+            sessions: sessions.len(),
+            ..PromptHistoryRetentionStats::default()
+        };
         let mut total_node_spine = 0_usize;
         let mut total_indexes = 0_usize;
         let mut total_reply_live = 0_usize;
         let mut per_session = Vec::with_capacity(sessions.len());
         for (session_id, cached) in sessions.iter() {
-            let projection = cached.retained_projection_bytes();
-            let envelope = cached.retained_envelope_allocation_bytes();
+            let (envelope, projection) = stats.add_session(cached);
             let node_spine = cached
                 .tree_index
                 .ordered
@@ -1049,8 +1077,6 @@ impl PromptHistoryCache {
                         .map(|(_, text)| text.len()),
                 )
                 .fold(0_usize, usize::saturating_add);
-            total_projection = total_projection.saturating_add(projection);
-            total_envelope = total_envelope.saturating_add(envelope);
             total_node_spine = total_node_spine.saturating_add(node_spine);
             total_indexes = total_indexes.saturating_add(indexes);
             total_reply_live = total_reply_live.saturating_add(reply_live);
@@ -1067,16 +1093,19 @@ impl PromptHistoryCache {
                 "head_seq": cached.head_seq,
             }));
         }
-        serde_json::json!({
-            "estimate_notice": "allocation/slot estimates exclude nested map capacity and overlap resident allocator pages; ReplyText live bytes can overlap decoded/projection bodies",
-            "sessions": sessions.len(),
-            "compiled_projection_message_bytes_estimate": total_projection,
-            "decoded_body_bytes_estimate": total_envelope,
-            "node_spine_bytes_estimate": total_node_spine,
-            "index_slots_bytes_lower_bound": total_indexes,
-            "reply_text_live_bytes_non_additive": total_reply_live,
-            "per_session": per_session,
-        })
+        (
+            stats,
+            serde_json::json!({
+                "estimate_notice": "allocation/slot estimates exclude nested map capacity and overlap resident allocator pages; ReplyText live bytes can overlap decoded/projection bodies",
+                "sessions": sessions.len(),
+                "compiled_projection_message_bytes_estimate": stats.projection_bytes,
+                "decoded_body_bytes_estimate": stats.envelope_bytes,
+                "node_spine_bytes_estimate": total_node_spine,
+                "index_slots_bytes_lower_bound": total_indexes,
+                "reply_text_live_bytes_non_additive": total_reply_live,
+                "per_session": per_session,
+            }),
+        )
     }
 
     pub async fn retention_stats(&self) -> PromptHistoryRetentionStats {
@@ -1086,27 +1115,7 @@ impl PromptHistoryCache {
             ..PromptHistoryRetentionStats::default()
         };
         for cached in sessions.values() {
-            let envelope_bytes = cached.retained_envelope_allocation_bytes();
-            let projection_bytes = cached.retained_projection_bytes();
-            stats.body_bytes = stats
-                .body_bytes
-                .saturating_add(envelope_bytes)
-                .saturating_add(projection_bytes);
-            stats.envelope_bytes = stats.envelope_bytes.saturating_add(envelope_bytes);
-            stats.projection_bytes = stats.projection_bytes.saturating_add(projection_bytes);
-            stats.envelopes = stats.envelopes.saturating_add(cached.envelopes.len());
-            stats.exact_projections = stats
-                .exact_projections
-                .saturating_add(cached.projections.len());
-            stats.append_prefixes = stats
-                .append_prefixes
-                .saturating_add(cached.append_prefixes.len());
-            stats.journal_index_entries = stats
-                .journal_index_entries
-                .saturating_add(cached.render_facts.entry_count());
-            stats.tree_entries = stats
-                .tree_entries
-                .saturating_add(cached.tree_index.ordered.len());
+            stats.add_session(cached);
         }
         stats
     }
@@ -5643,6 +5652,26 @@ mod cache_bound_tests {
             head_seq,
             ..CachedPromptSession::default()
         }
+    }
+
+    #[cfg(feature = "rss-census")]
+    #[tokio::test]
+    async fn rss_census_prompt_totals_and_details_precede_queued_removal() {
+        let cache = PromptHistoryCache::default();
+        cache.install(SessionId::new("one"), resident(42)).await;
+        let expected = cache.retention_stats().await;
+        // Queue a removal immediately behind the reader on the FIFO mutex.
+        let guard = cache.sessions.lock().await;
+        let ((total, detail), (), ()) = tokio::join!(
+            biased;
+            cache.rss_census_retention(),
+            async { cache.sessions.lock().await.clear() },
+            async { drop(guard) }
+        );
+        assert_eq!(total, expected);
+        assert_eq!(detail["sessions"], 1);
+        assert_eq!(detail["per_session"][0]["head_seq"], 42);
+        assert_eq!(cache.retention_stats().await.sessions, 0);
     }
 
     #[tokio::test]
