@@ -346,3 +346,28 @@ fn diagnostic_exception_ends_with_the_error_object() {
         );
     }
 }
+
+#[test]
+fn compiler_links_keep_lint_names_through_output_redaction() {
+    for version in ["master", "rust-1.95.0"] {
+        let index = format!("https://rust-lang.github.io/rust-clippy/{version}/index.html");
+        for lint in [
+            "literal_detail",
+            "needless_borrow",
+            "cloned_ref_to_slice_refs",
+        ] {
+            for ending in ["", "\n", r"\n= help", r"\r\n= help"] {
+                let input = format!("help: {index}#{lint}{ending}");
+                let expected = format!("help: {MASK}#{lint}{ending}");
+                assert_eq!(haider_tools::redact_output_text(&input), expected);
+            }
+        }
+        for suffix in ["Qx5zTm8", "literal_detail?key=Qx5zTm8", OPAQUE] {
+            let input = format!("help: {index}#{suffix}");
+            assert_eq!(
+                haider_tools::redact_output_text(&input),
+                format!("help: {MASK}")
+            );
+        }
+    }
+}

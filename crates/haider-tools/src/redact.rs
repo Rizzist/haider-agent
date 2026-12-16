@@ -769,6 +769,16 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
             } else {
                 whole_identifier_atom(input, found.start(), found.end())
             };
+            // The URL and the lint name are distinct parts of a compiler
+            // help line. Keep the link subject to the ordinary entropy scan.
+            let atom_end = if policy == RedactionPolicy::Standard
+                && input[found.end()..atom_end].starts_with('#')
+                && clippy_lint_link(&input[atom_start..atom_end])
+            {
+                found.end()
+            } else {
+                atom_end
+            };
             let atom = &input[atom_start..atom_end];
             // Preserve a complete emitted marker through another entropy scan.
             // Unknown kinds and opaque continuations fail this exact check.
@@ -1194,6 +1204,28 @@ fn whole_identifier_atom(input: &str, start: usize, end: usize) -> (usize, usize
         .map_or(0, |(offset, ch)| offset + ch.len_utf8());
     let end = end + input[end..].find(separator).unwrap_or(input.len() - end);
     (start, end)
+}
+
+/// Only a complete Clippy index link can end its mask at a lint anchor.
+/// Rust's JSON output also represents a following line break as an escape.
+/// A query, another fragment or opaque continuation invalidates the match.
+fn clippy_lint_link(atom: &str) -> bool {
+    static LINK: OnceLock<Option<Regex>> = OnceLock::new();
+    LINK.get_or_init(|| {
+        Regex::new(concat!(
+            r"\Ahttps://rust-lang\.github\.io/rust-clippy/",
+            r"(?:master|rust-[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})/index\.html#",
+            r"([a-z]+(?:_[a-z]+)*)(?:\\(?:r\\)?n=?)?\z"
+        ))
+        .ok()
+    })
+    .as_ref()
+    .and_then(|link| link.captures(atom))
+    .is_some_and(|captures| {
+        let lint = &captures[1];
+        // Never shorten the span of a second entropy candidate.
+        lint.len() < 26 && is_code_identifier(lint)
+    })
 }
 
 fn identifier_candidate_regex() -> Option<&'static Regex> {

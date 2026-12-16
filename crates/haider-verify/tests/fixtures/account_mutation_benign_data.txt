@@ -125,7 +125,7 @@ crates/haider-tools/tests/fixtures/output_corpus/55-real-doctest-23.log|146aaef4
 crates/haider-tools/tests/fixtures/output_corpus/56-real-doctest-24.log|b7e9c65b0e0ff24047efa865b5019873b38d39ee3159a1e09ddd987fd81da73b
 crates/haider-tools/tests/fixtures/output_corpus/57-real-doctest-25.log|2760bd0dee405c8c50f2fa4e33f852490885723e3270b2d0f6ef7105083b6629
 crates/haider-tools/tests/fixtures/output_corpus/63-gen-mixed-warn-build.log|bdf3f14b02cbf91403237ac983c0460057a30e2cd063b566411c5017ac2fe5fb
-crates/haider-tools/tests/fixtures/output_corpus/manifest.json|61a5d378e521937ec1b5a6bb339103f8db938e7d76eb7a92823777e0fb90354a
+crates/haider-tools/tests/fixtures/output_corpus/manifest.json|8fe810b3443b88ca8ae520d606197ee111e1aad3550167c05e2b7ff7e09bf67d
 crates/haider-tools/tests/fixtures/rust_child_retention/must-use-error-human.raw|b027f38212ec717f84779e96df23e45313567a2a5c951c4bfb42f0c21f978337
 crates/haider-tools/tests/fixtures/rust_child_retention/must-use-error-json.raw|b75f4fecf5c262d805eb60c757be3d30d73bf12834eb18e19ee9f093b610ba60
 crates/haider-tools/tests/fixtures/rust_child_retention/must-use-warning-human.raw|ebcc6f92a2d614a6d036359d2c8c39b32c03025accb258e93f97eb2e016051b2

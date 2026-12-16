@@ -2346,7 +2346,7 @@
       },
       {
         "kind": "help",
-        "line": "      = help: for further information visit [REDACTED:high_entropy]",
+        "line": "      = help: for further information visit [REDACTED:high_entropy]#needless_borrow",
         "class": "must"
       },
       {
@@ -2508,7 +2508,7 @@
       },
       {
         "kind": "help",
-        "line": "     = help: for further information visit [REDACTED:high_entropy]",
+        "line": "     = help: for further information visit [REDACTED:high_entropy]#too_many_arguments",
         "class": "must"
       },
       {
@@ -2574,7 +2574,7 @@
       },
       {
         "kind": "help",
-        "line": "   = help: for further information visit [REDACTED:high_entropy]",
+        "line": "   = help: for further information visit [REDACTED:high_entropy]#assertions_on_constants",
         "class": "must"
       },
       {
@@ -2794,7 +2794,7 @@
       },
       {
         "kind": "help",
-        "line": "    = help: for further information visit [REDACTED:high_entropy]",
+        "line": "    = help: for further information visit [REDACTED:high_entropy]#useless_conversion",
         "class": "must"
       },
       {
@@ -3378,7 +3378,7 @@
       },
       {
         "kind": "help",
-        "line": "      = help: for further information visit [REDACTED:high_entropy]",
+        "line": "      = help: for further information visit [REDACTED:high_entropy]#collapsible_if",
         "class": "must"
       },
       {
@@ -3438,7 +3438,7 @@
       },
       {
         "kind": "help",
-        "line": "     = help: for further information visit [REDACTED:high_entropy]",
+        "line": "     = help: for further information visit [REDACTED:high_entropy]#cloned_ref_to_slice_refs",
         "class": "must"
       },
       {
@@ -3841,7 +3841,7 @@
       },
       {
         "kind": "help",
-        "line": "  = help: for further information visit [REDACTED:high_entropy]",
+        "line": "  = help: for further information visit [REDACTED:high_entropy]#ptr_arg",
         "class": "must"
       },
       {
