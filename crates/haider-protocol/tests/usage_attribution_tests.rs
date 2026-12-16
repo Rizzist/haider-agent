@@ -17,10 +17,48 @@ fn usage_attribution_is_additive_tolerates_future_origins_and_leaves_old_bytes_a
     let report: UsageReportV1 = serde_json::from_value(value).expect("future");
     let item = &report.attribution[0].origins[0];
     assert_eq!(item.origin, UsageOriginV1::Unattributed);
-    assert_eq!(item.tokens.total(), 13);
+    assert_eq!(item.tokens.total(), Some(13));
     let bytes = rmp_serde::to_vec_named(&report).expect("msgpack");
     assert_eq!(
         rmp_serde::from_slice::<UsageReportV1>(&bytes).expect("decode"),
         report
     );
+}
+
+#[test]
+fn unknown_cache_reasons_accumulate_in_json_and_messagepack() {
+    use haider_protocol::usage::{CacheMissReasonV1, PromptCacheSummaryV1};
+    let wire = json!({"covered_input":90,"read_input":0,"hits":0,
+        "misses":{"unknown":2,"future_a":3,"future_b":4,"tool_list":1},
+        "unavailable":0,"warm":0,"cold":0,"non_provider":0});
+    for summary in [
+        serde_json::from_value::<PromptCacheSummaryV1>(wire.clone()).expect("json"),
+        rmp_serde::from_slice(&rmp_serde::to_vec_named(&wire).expect("pack")).expect("unpack"),
+    ] {
+        assert_eq!(summary.misses[&CacheMissReasonV1::Unknown], Some(9));
+        assert_eq!(summary.misses[&CacheMissReasonV1::ToolList], Some(1));
+    }
+}
+
+#[test]
+fn checked_origin_and_miss_sums_keep_overflow_unavailable_after_roundtrip() {
+    use haider_protocol::usage::{CacheMissReasonV1, OriginTokensV1, PromptCacheSummaryV1};
+    let mut tokens = OriginTokensV1 {
+        input: Some(u64::MAX),
+        output: Some(1),
+        ..Default::default()
+    };
+    assert_eq!(tokens.total(), None);
+    tokens.add(&OriginTokensV1 {
+        input: Some(1),
+        ..Default::default()
+    });
+    tokens.add(&OriginTokensV1::default());
+    assert_eq!(tokens.input, None);
+    let summary:PromptCacheSummaryV1=serde_json::from_value(json!({"covered_input":100,"read_input":0,"hits":0,
+        "misses":{"future_a":u64::MAX,"future_b":1,"unknown":3},"warm":0,"cold":0,"unavailable":0,"non_provider":0})).expect("overflow");
+    assert_eq!(summary.misses[&CacheMissReasonV1::Unknown], None);
+    let decoded: PromptCacheSummaryV1 =
+        rmp_serde::from_slice(&rmp_serde::to_vec_named(&summary).expect("pack")).expect("unpack");
+    assert_eq!(summary, decoded);
 }

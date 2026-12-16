@@ -15069,6 +15069,13 @@ impl AppModel {
     /// range; `f` re-reads (live). Everything else is swallowed.
     fn handle_usage_key(&mut self, code: KeyCode) {
         match code {
+            // Origins exposes no account selection or reveal indicator.
+            KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Char('<' | '>' | 'r')
+                if self.usage.scope == UsageScope::Origins => {}
             KeyCode::Esc => self.exit_usage(),
             KeyCode::Up | KeyCode::Char('k')
                 if matches!(self.usage.scope, UsageScope::Models | UsageScope::Origins) =>

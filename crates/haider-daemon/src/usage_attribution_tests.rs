@@ -10,10 +10,10 @@ use haider_protocol::usage::{
 use serde_json::{Value, json};
 
 #[derive(Default)]
-struct Journal(Vec<RawEnvelope>);
+pub(super) struct Journal(pub(super) Vec<RawEnvelope>);
 
 impl Journal {
-    fn push(&mut self, run: &str, payload: Value) {
+    pub(super) fn push(&mut self, run: &str, payload: Value) {
         let seq = self.0.len() + 1;
         self.0.push(
             serde_json::from_value(json!({
@@ -26,12 +26,28 @@ impl Journal {
         );
     }
 
-    fn attempt(&mut self, run: &str, ordinal: u64) {
+    pub(super) fn attempt(&mut self, run: &str, ordinal: u64) {
         self.push(run, json!({"type":"item","event":"completed","item_id":"attempt",
             "item":{"item":"extension","kind":"cache_request_attempt_v1","data":{"ordinal":ordinal}}}));
     }
 
     fn read(&mut self, run: &str, path: &str, status: &str) {
+        self.result(
+            run,
+            "read",
+            json!({"preview":"1: Follow the project guide","truncated":false}),
+        );
+        self.completed_read(run, path, status);
+    }
+
+    pub(super) fn result(&mut self, run: &str, call: &str, result: Value) {
+        self.push(
+            run,
+            json!({"type":"tool_result","call_id":call,"result":result}),
+        );
+    }
+
+    pub(super) fn completed_read(&mut self, run: &str, path: &str, status: &str) {
         self.push(
             run,
             json!({"type":"item","event":"completed","item_id":"tool",
@@ -60,7 +76,7 @@ impl Journal {
     }
 }
 
-fn usage(ordinal: u64, read: u64) -> Value {
+pub(super) fn usage(ordinal: u64, read: u64) -> Value {
     // Parent is intentionally cumulative, request is always 100 + 7.
     json!({
         "type":"usage", "input":100*ordinal, "output":7*ordinal, "source":"provider_reported",
@@ -82,7 +98,7 @@ fn total(report: &UsageAttributionV1, origin: &Origin) -> u64 {
         .origins
         .iter()
         .filter(|row| row.origin == *origin)
-        .map(|row| row.tokens.total())
+        .map(|row| row.tokens.total().expect("exact total"))
         .sum()
 }
 
@@ -119,7 +135,11 @@ fn attribution_nested_and_detached_agents_are_exclusive_and_stream_updates_repla
         );
     }
     assert_eq!(
-        report.origins.iter().map(|r| r.tokens.total()).sum::<u64>(),
+        report
+            .origins
+            .iter()
+            .map(|r| r.tokens.total().expect("exact total"))
+            .sum::<u64>(),
         543
     );
     assert_eq!(report.cache.hits, 5);
@@ -191,24 +211,13 @@ fn attribution_skills_follow_successful_local_reads_at_dispatch_and_survive_repl
 #[test]
 fn attribution_workflow_monitor_and_automation_have_distinct_lifetimes() {
     let mut journal = Journal::default();
-    journal.push(
-        "r",
-        json!({"type":"graph_pinned","graph_id":"loop-1","template":"test"}),
-    );
+    journal.push("r", pin("loop-1"));
     journal.attempt("r", 1);
     journal.push("r", usage(1, 0));
     journal.push("r", json!({"type":"graph_completed","graph_id":"loop-1"}));
     journal.attempt("r", 2);
     journal.push("r", usage(2, 0));
-    journal.push(
-        "r",
-        json!({"type":"monitor_report_pending","pending":{"report":{
-        "session_id":"fixture","report_id":"trigger","monitor_id":"timer"}}}),
-    );
-    journal.push(
-        "r",
-        json!({"type":"completion_admitted","obligation_id":"monitor:trigger","run_id":"wake"}),
-    );
+    admit(&mut journal, "trigger", "timer", "fixture", false);
     journal.attempt("wake", 1);
     journal.push("wake", usage(1, 0));
     let mut device = DeviceOrigins::default();
@@ -249,7 +258,7 @@ fn attribution_unknown_or_missing_split_is_never_an_estimate_or_miss() {
     assert_eq!(total(&report, &Origin::Main), 107);
     assert_eq!(report.cache.non_provider, 1);
     assert_eq!(report.cache.unavailable, 4);
-    assert_eq!(report.cache.covered_input, 0);
+    assert_eq!(report.cache.covered_input, Some(0));
     assert_eq!(report.cache.hits, 0);
     assert!(report.cache.misses.is_empty());
 }
@@ -279,7 +288,7 @@ fn attribution_cache_uses_previous_ttl_at_boundary_and_disjoint_causes() {
     let cache = journal.report().cache;
     assert_eq!(
         (cache.read_input, cache.covered_input, cache.hits),
-        (80, 700, 1)
+        (Some(80), Some(700), 1)
     );
     assert_eq!(cache.cold, 1);
     assert_eq!(cache.misses.len(), 6);
@@ -291,7 +300,7 @@ fn attribution_cache_uses_previous_ttl_at_boundary_and_disjoint_causes() {
         Reason::ToolList,
         Reason::BelowMinimum,
     ] {
-        assert_eq!(cache.misses.get(&cause), Some(&1), "{cause:?}");
+        assert_eq!(cache.misses.get(&cause), Some(&Some(1)), "{cause:?}");
     }
 }
 
@@ -307,7 +316,7 @@ fn attribution_missing_or_cross_domain_lifetime_stays_unknown() {
     journal.push("a", last);
     let cache = journal.report().cache;
     assert_eq!((cache.warm, cache.cold), (0, 0));
-    assert_eq!(cache.misses.get(&Reason::Unknown), Some(&2));
+    assert_eq!(cache.misses.get(&Reason::Unknown), Some(&Some(2)));
 }
 
 #[test]
@@ -398,12 +407,16 @@ fn attribution_tool_receipts_and_unscoped_totals_never_create_a_split() {
 #[test]
 fn attribution_workflow_dispatch_survives_abandon_and_does_not_consume_later_child_work() {
     let mut journal = Journal::default();
+    journal.push("r", pin("pinned"));
     journal.push(
         "r",
         json!({"type":"workflow_graph_started","graph_id":"pinned"}),
     );
     journal.attempt("r", 1);
-    journal.push("r", json!({"type":"graph_abandoned","graph_id":"pinned"}));
+    journal.push(
+        "r",
+        json!({"type":"graph_abandoned","graph_id":"pinned","why":"done"}),
+    );
     for ordinal in 1..=2 {
         if ordinal == 2 {
             journal.attempt("r", ordinal);
@@ -476,7 +489,485 @@ fn attribution_cache_prior_write_controls_ttl_and_tool_versions_invalidate_it() 
     }
     let cache = journal.report().cache;
     assert_eq!((cache.warm, cache.cold), (1, 0));
-    assert_eq!(cache.misses.get(&Reason::WithinTtl), Some(&1));
-    assert_eq!(cache.misses.get(&Reason::Unknown), Some(&2));
-    assert_eq!(cache.misses.get(&Reason::ToolList), Some(&2));
+    assert_eq!(cache.misses.get(&Reason::WithinTtl), Some(&Some(1)));
+    assert_eq!(cache.misses.get(&Reason::Unknown), Some(&Some(2)));
+    assert_eq!(cache.misses.get(&Reason::ToolList), Some(&Some(2)));
+}
+
+fn pin(id: &str) -> Value {
+    json!({"type":"graph_pinned","graph_id":id,"template":"test","digest":"fixture","nodes":[]})
+}
+
+#[test]
+fn attribution_rotation_replaces_per_account_even_across_epochs() {
+    let mut journal = Journal::default();
+    let mut first = usage(1, 0);
+    first["request"] = Value::Null;
+    first["accounts"] = json!([{"account":"a","input":60,"source":"provider_reported"}]);
+    journal.push("rotate", first.clone());
+    first["scope"]["cache_epoch"] = json!("rotated");
+    first["accounts"]
+        .as_array_mut()
+        .expect("parts")
+        .push(json!({"account":"b","input":40,"source":"provider_reported"}));
+    journal.push("rotate", first.clone());
+    let mut device = DeviceOrigins::default();
+    let stats = journal.fold(&mut device, false).finish();
+    assert_eq!(total(&device.finish()[0], &Origin::Main), 100);
+    assert_eq!(stats.tokens[&CredentialAlias::new("a")].input, 60);
+    assert_eq!(stats.tokens[&CredentialAlias::new("b")].input, 40);
+
+    first["accounts"] = json!([]);
+    first["account"] = Value::Null;
+    let mut unowned = Journal::default();
+    unowned.push("r", first.clone());
+    first["scope"]["cache_epoch"] = json!("newer");
+    first["input"] = json!(120);
+    unowned.push("r", first);
+    assert_eq!(total(&unowned.report(), &Origin::Main), 127);
+}
+
+#[test]
+fn attribution_only_the_active_root_owns_unbound_todo_work() {
+    let mut j = Journal::default();
+    j.push("r", pin("root"));
+    j.push(
+        "r",
+        json!({"type":"graph_run_set_opened","run_set_id":"set","root_graph_id":"root",
+        "plan_item_id":"plan","plan_event_id":"event","required_children":2}),
+    );
+    for (todo, id, dependency) in [(1, "a", None), (2, "b", Some(1))] {
+        j.push(
+            "r",
+            json!({"type":"todo_graph_attached","run_set_id":"set","plan_item_id":"plan",
+            "todo_id":todo,"depends_on_todo_id":dependency,"child_graph_id":id,"ordinal":todo}),
+        );
+        j.push("r", pin(id));
+        j.push("r", json!({"type":"workflow_graph_started","graph_id":id}));
+    }
+    j.attempt("r", 1);
+    j.push("r", json!({"type":"graph_completed","graph_id":"b"}));
+    j.push("r", usage(1, 0));
+    j.attempt("r", 2);
+    j.push("r", usage(2, 0));
+    j.push(
+        "r",
+        json!({"type":"graph_abandoned","graph_id":"root","why":"cancelled"}),
+    );
+    j.push(
+        "r",
+        json!({"type":"workflow_graph_started","graph_id":"root"}),
+    );
+    j.attempt("r", 3);
+    j.push("r", usage(3, 0));
+    let report = j.report();
+    assert_eq!(total(&report, &Origin::Workflow { id: "root".into() }), 214);
+    assert_eq!(total(&report, &Origin::Main), 107);
+    assert_eq!(report.origins.len(), 2);
+}
+
+fn admit(j: &mut Journal, id: &str, watch: &str, session: &str, wrapped: bool) {
+    let pending = json!({"type":"monitor_report_pending","pending":{"queued_at_ms":1,
+        "report":{"session_id":session,"report_id":id,"monitor_id":watch,
+        "source":if wrapped {"task"}else{"timer"},"status":"matched","events":[],
+        "coalesced_count":0,"omitted_count":0,"action":{"report":true}}}});
+    j.push(
+        "r",
+        if wrapped {
+            json!({"type":"monitor_removed","monitor_id":watch,
+        "reason":"removed","removed_at_ms":1,"monitor_v2":pending})
+        } else {
+            pending
+        },
+    );
+    let obligation = format!("monitor:{id}");
+    j.push("r",json!({"type":"completion_attempt","obligation_id":obligation,"attempt":1,"worker_generation":1}));
+    j.push(
+        "r",
+        json!({"type":"completion_admitted","obligation_id":obligation,"run_id":"wake",
+        "attempt":1,"accepted_seq":2,"worker_generation":1}),
+    );
+    j.push(
+        "r",
+        json!({"type":"completion_delivered","obligation_id":obligation,"attempt":1}),
+    );
+}
+
+#[test]
+fn attribution_wrapped_monitor_is_session_fenced_and_skill_has_priority() {
+    let mut j = Journal::default();
+    admit(&mut j, "one", "task", "fixture", true);
+    admit(&mut j, "other", "foreign", "elsewhere", false);
+    j.attempt("wake", 1);
+    j.read("wake", "skills/local/SKILL.md", "completed");
+    j.push("wake", usage(1, 10));
+    j.attempt("wake", 2);
+    j.push("wake", usage(2, 0));
+    let report = j.report();
+    assert_eq!(total(&report, &Origin::Monitor { id: "task".into() }), 107);
+    assert_eq!(
+        total(
+            &report,
+            &Origin::SkillRead {
+                name: "local".into()
+            }
+        ),
+        107
+    );
+}
+
+#[test]
+fn attribution_monitor_ties_and_attempt_scoped_settlement_at_dispatch() {
+    let mut j = Journal::default();
+    admit(&mut j, "a", "first", "fixture", false);
+    admit(&mut j, "b", "second", "fixture", false);
+    j.push(
+        "wake",
+        json!({"type":"completion_dismissed","obligation_id":"monitor:a","attempt":0}),
+    );
+    j.attempt("wake", 1);
+    j.push(
+        "wake",
+        json!({"type":"completion_dismissed","obligation_id":"monitor:b","attempt":1}),
+    );
+    j.push("wake", usage(1, 0));
+    j.attempt("wake", 2);
+    j.push(
+        "wake",
+        json!({"type":"completion_handled","obligation_id":"monitor:a","attempt":1,
+        "run_id":"wake","evidence_event_ids":["reply"]}),
+    );
+    j.push("wake", usage(2, 0));
+    j.attempt("wake", 3);
+    j.push("wake", usage(3, 0));
+    let report = j.report();
+    assert_eq!(total(&report, &Origin::Unattributed), 107);
+    assert_eq!(total(&report, &Origin::Monitor { id: "first".into() }), 107);
+    assert_eq!(total(&report, &Origin::Main), 107);
+}
+
+#[test]
+fn attribution_raw_counts_require_evidence_of_overlap() {
+    for (provider, family, expected) in [
+        ("other", None, None),
+        ("custom", Some("anthropic_messages"), Some(100)),
+        ("deepseek", Some("openai_chat_completions"), Some(100)),
+        ("custom", Some("openai_responses"), Some(60)),
+    ] {
+        let mut j = Journal::default();
+        let mut fact = usage(1, 0);
+        fact["scope"]["provider"] = json!(provider);
+        fact["scope"]["api_family"] = json!(family);
+        fact["request"] =
+            json!({"ordinal":1,"source":"provider_reported","input":60,"cached":40,"output":7});
+        j.push("r", fact);
+        let tokens = serde_json::to_value(&j.report().origins[0].tokens).expect("tokens");
+        assert_eq!(tokens["input"], json!(expected), "{provider} {family:?}");
+        assert_eq!(tokens["output"], 7);
+    }
+    let mut j = Journal::default();
+    j.push("r",json!({"type":"usage","input":60,"output":7,"cached":40,"reasoning":3,"source":"provider_reported"}));
+    let report = j.report();
+    assert_eq!(report.origins[0].origin, Origin::Unattributed);
+    let tokens = serde_json::to_value(&report.origins[0].tokens).expect("tokens");
+    assert!(tokens["input"].is_null() && tokens["additional_reasoning"].is_null());
+}
+
+#[test]
+fn attribution_skill_requires_matching_nonempty_file_content() {
+    let mut j = Journal::default();
+    j.read("r", "skills/a/SKILL.md", "completed");
+    let other = "skills/b/SKILL.md";
+    for result in [
+        json!({"preview":"1: directory entry","data":{"kind":"fs_read","entries_seen":1,"collapsed_entries":0}}),
+        json!({"preview":""}),
+        json!({"preview":"2:  \n3: "}),
+        json!({"preview":"1: [REDACTED:sensitive_file]\n"}),
+        json!({"preview":"\n[File preview truncated; continue with fs_read({})]\n"}),
+        json!({"preview":"1: failed","status":"failed"}),
+    ] {
+        j.result("r", "read", result);
+        j.completed_read("r", other, "completed");
+        j.attempt("r", 1);
+        j.push("r", usage(1, 0));
+        assert_eq!(
+            total(&j.report(), &Origin::SkillRead { name: "a".into() }),
+            107
+        );
+    }
+    j.result(
+        "foreign",
+        "read",
+        json!({"preview":"1: foreign","truncated":false}),
+    );
+    j.result(
+        "r",
+        "different",
+        json!({"preview":"1: unrelated","truncated":false}),
+    );
+    j.completed_read("r", other, "completed");
+    j.attempt("r", 2);
+    j.push("r", usage(2, 0));
+    j.result("r","read",json!({"preview":"3: actual content\n[File preview truncated; continue with fs_read({})]\n","truncated":true}));
+    j.completed_read("r", other, "completed");
+    j.attempt("r", 3);
+    j.push("r", usage(3, 0));
+    j.completed_read("r", "skills/c/SKILL.md", "completed");
+    j.attempt("r", 4);
+    j.push("r", usage(4, 0));
+    let report = j.report();
+    assert_eq!(total(&report, &Origin::SkillRead { name: "a".into() }), 214);
+    assert_eq!(total(&report, &Origin::SkillRead { name: "b".into() }), 214);
+}
+
+#[test]
+fn attribution_lifetime_requires_the_same_predecessor_for_gap_and_prefix() {
+    let mut j = Journal::default();
+    for (run, branch, time, gap) in [
+        ("a", "left", 0, 0),
+        ("b", "right", 350000, 350000),
+        ("c", "left", 360000, 10000),
+    ] {
+        j.attempt(run, 1);
+        j.0.last_mut().expect("attempt").branch_id =
+            Some(haider_protocol::ids::BranchId::new(branch));
+        let mut fact = usage(1, 0);
+        fact["request"]["cache"]["reuse_gap_ms"] = json!(gap);
+        fact["request"]["cache"]["breakpoint_hashes"]["history"] = json!(branch);
+        j.push(run, fact);
+        let last = j.0.last_mut().expect("usage");
+        last.committed_at_ms = time;
+        last.branch_id = Some(haider_protocol::ids::BranchId::new(branch));
+    }
+    let cache = j.report().cache;
+    assert_eq!((cache.warm, cache.cold), (0, 0));
+    assert_eq!(cache.misses[&Reason::Unknown], Some(3));
+}
+
+#[test]
+fn attribution_cache_never_crosses_accounts_auth_or_an_unrelated_breakpoint() {
+    for (key, value) in [("account_scope", "other"), ("auth_scope", "oauth")] {
+        let mut j = Journal::default();
+        j.push("r", usage(1, 0));
+        let mut fact = usage(2, 0);
+        fact["scope"][key] = json!(value);
+        j.push("r", fact);
+        assert_eq!((j.report().cache.warm, j.report().cache.cold), (0, 0));
+    }
+    let mut j = Journal::default();
+    j.push("r", usage(1, 0));
+    let mut next = usage(2, 0);
+    next["request"]["cache"]["previous_breakpoint"] =
+        json!({"message_count":1,"expected_hash":"other","actual_hash":"other"});
+    j.push("r", next);
+    assert_eq!(j.report().cache.warm, 0);
+}
+
+#[test]
+fn attribution_unknown_kind_and_inconsistent_splits_never_classify() {
+    let mut j = Journal::default();
+    for i in 1..=2 {
+        let mut fact = usage(i, if i == 1 { 0 } else { 30 });
+        fact["scope"]["request_kind"] = json!("future_kind");
+        j.push("r", fact);
+    }
+    let mut bad = usage(3, 20);
+    bad["request"]["normalized"]["uncached_input"] = json!(81);
+    j.push("r", bad);
+    let report = j.report();
+    assert_eq!(total(&report, &Origin::Unattributed), 214);
+    assert_eq!(report.cache.unavailable, 3);
+    assert_eq!(
+        (
+            report.cache.covered_input,
+            report.cache.hits,
+            report.cache.warm
+        ),
+        (Some(0), 0, 0)
+    );
+    assert!(report.cache.misses.is_empty());
+}
+
+#[test]
+fn attribution_daemon_overflow_invalidates_cache_and_affected_token_counts() {
+    let mut j = Journal::default();
+    let n = u64::MAX / 2;
+    for i in 1..=3 {
+        let mut fact = usage(i, 0);
+        let norm = &mut fact["request"]["normalized"];
+        norm["logical_input"] = json!(n);
+        norm["cache_telemetry_input"] = json!(n);
+        norm["uncached_input"] = json!(if i == 1 { 0 } else { n });
+        norm["cache_read_input"] = json!(if i == 1 { n } else { 0 });
+        j.push("r", fact);
+    }
+    let wire = serde_json::to_value(j.report()).expect("wire");
+    assert!(wire["origins"][0]["tokens"]["input"].is_null());
+    assert!(wire["cache"]["covered_input"].is_null());
+}
+
+// Generate independent run journals, then shuffle their interleaving without
+// moving a cause past its own request. The oracle counts final values at
+// generation time, independently of both production reducers.
+#[test]
+fn attribution_generated_journals_conserve_accounts_and_commute_across_runs() {
+    for seed in 0..96_u64 {
+        let mut random = blake3::Hasher::new()
+            .update(&seed.to_le_bytes())
+            .finalize_xof();
+        let mut draw = || {
+            let mut word = [0; 2];
+            random.fill(&mut word);
+            u64::from(u16::from_le_bytes(word))
+        };
+        let mut expected = 0;
+        let mut streams = Vec::new();
+        for r in 0..(2 + draw() % 6) {
+            let run = format!("run-{r}");
+            let mut stream = Journal::default();
+            let kind =
+                ["main_turn", "delegated_agent", "compaction", "future"][(draw() % 4) as usize];
+            let agent = (kind == "delegated_agent").then(|| format!("child-{r}"));
+            let legacy = draw() % 2 == 0;
+            let mut accounts = std::collections::BTreeMap::new();
+            for ordinal in 1..=1 + draw() % 5 {
+                let name = format!("account-{}", draw() % 3);
+                let input = 1 + draw() % 500;
+                let output = draw() % 50;
+                expected += input + output;
+                if draw() % 2 == 0 {
+                    stream.read(&run, &format!("skills/skill-{r}/SKILL.md"), "completed");
+                }
+                stream.attempt(&run, ordinal);
+                let mut fact = usage(ordinal, 0);
+                fact["scope"]["request_kind"] = json!(kind);
+                fact["scope"]["agent"] = json!(agent);
+                fact["scope"]["cache_epoch"] = json!(format!("epoch-{ordinal}"));
+                if legacy {
+                    let part = accounts.entry(name).or_insert((0_u64, 0_u64));
+                    part.0 += input;
+                    part.1 += output;
+                    fact["request"] = Value::Null;
+                    fact["accounts"] = json!(accounts.iter().map(|(alias,(i,o))|
+                        json!({"account":alias,"input":i,"output":o,"source":"provider_reported"})
+                    ).collect::<Vec<_>>());
+                } else {
+                    let req = &mut fact["request"];
+                    req["account"] = json!(name);
+                    req["input"] = json!(input);
+                    req["output"] = json!(output);
+                    req["normalized"]["logical_input"] = json!(input);
+                    req["normalized"]["uncached_input"] = json!(input);
+                    req["normalized"]["cache_telemetry_input"] = json!(input);
+                    req["normalized"]["billed_output"] = json!(output);
+                    let mut partial = fact.clone();
+                    partial["request"]["output"] = json!(0);
+                    partial["request"]["normalized"]["billed_output"] = json!(0);
+                    stream.push(&run, partial);
+                }
+                stream.push(&run, fact);
+            }
+            streams.push(std::collections::VecDeque::from(stream.0));
+        }
+        let ordered = Journal(streams.iter().flatten().cloned().collect());
+        let mut shuffled = Journal::default();
+        while !streams.is_empty() {
+            let idx = draw() as usize % streams.len();
+            shuffled
+                .0
+                .push(streams[idx].pop_front().expect("nonempty stream"));
+            if streams[idx].is_empty() {
+                streams.swap_remove(idx);
+            }
+        }
+        let mut reference = None;
+        for mut journal in [ordered, shuffled] {
+            for (i, e) in journal.0.iter_mut().enumerate() {
+                e.seq = i as u64 + 1;
+            }
+            let mut device = DeviceOrigins::default();
+            let stats = journal.fold(&mut device, false).finish();
+            let group = device.finish().remove(0);
+            let sum = group
+                .origins
+                .iter()
+                .map(|r| r.tokens.total().expect("exact total"))
+                .sum::<u64>();
+            let account_sum = stats
+                .tokens
+                .values()
+                .map(|a| a.input + a.output)
+                .sum::<u64>();
+            assert_eq!(sum, expected, "seed {seed}");
+            assert_eq!(sum, account_sum, "seed {seed}");
+            if let Some(first) = reference.replace(group.origins.clone()) {
+                assert_eq!(group.origins, first, "seed {seed}");
+            }
+        }
+    }
+}
+
+#[test]
+fn attribution_distinct_branches_with_identical_hashes_have_no_shared_lifetime() {
+    let mut j = Journal::default();
+    for label in ["a", "b"] {
+        j.attempt(label, 1);
+        j.0.last_mut().expect("attempt").branch_id =
+            Some(haider_protocol::ids::BranchId::new(label));
+        j.push(label, usage(1, 0));
+    }
+    let report = j.report();
+    assert_eq!(report.cache.warm, 0);
+    assert_eq!(report.cache.misses[&Reason::Unknown], Some(2));
+}
+
+#[test]
+fn attribution_park_resume_retry_and_remove_change_only_future_dispatches() {
+    let mut j = Journal::default();
+    admit(&mut j, "a", "timer", "fixture", false);
+    j.attempt("wake", 1);
+    j.push("wake",json!({"type":"completion_parked","obligation_id":"monitor:a","attempt":1,"reason":"budget"}));
+    j.push("wake", usage(1, 0));
+    j.attempt("wake", 2);
+    j.push("wake", usage(2, 0));
+    j.push(
+        "wake",
+        json!({"type":"completion_resumed","obligation_id":"monitor:a","attempt":1}),
+    );
+    j.push("wake",json!({"type":"completion_attempt","obligation_id":"monitor:a","attempt":2,"worker_generation":2}));
+    j.push(
+        "wake",
+        json!({"type":"completion_admitted","obligation_id":"monitor:a","attempt":2,
+        "run_id":"retry","worker_generation":2,"accepted_seq":8}),
+    );
+    j.push(
+        "retry",
+        json!({"type":"completion_dismissed","obligation_id":"monitor:a","attempt":1}),
+    );
+    j.attempt("retry", 1);
+    j.push("retry", usage(1, 0));
+    j.push("retry",json!({"type":"monitor_removed","monitor_id":"timer","reason":"removed","removed_at_ms":15}));
+    j.attempt("retry", 2);
+    j.push("retry", usage(2, 0));
+    let report = j.report();
+    assert_eq!(total(&report, &Origin::Monitor { id: "timer".into() }), 214);
+    assert_eq!(total(&report, &Origin::Main), 214);
+}
+
+#[test]
+fn attribution_compaction_epoch_change_breaks_the_old_lifetime() {
+    let mut j = Journal::default();
+    j.push("r", usage(1, 0));
+    let mut compaction = usage(2, 0);
+    compaction["scope"]["request_kind"] = json!("compaction");
+    j.push("r", compaction);
+    let mut after = usage(3, 0);
+    after["scope"]["cache_epoch"] = json!("after-summary");
+    after["request"]["cache"]["rewarm"] = json!("planned_compaction");
+    j.push("r", after);
+    let report = j.report();
+    assert_eq!(report.cache.misses[&Reason::Compaction], Some(1));
+    assert_eq!((report.cache.warm, report.cache.cold), (0, 0));
+    assert_eq!(total(&report, &Origin::Compaction), 107);
+    assert_eq!(total(&report, &Origin::Main), 214);
 }

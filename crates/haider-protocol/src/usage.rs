@@ -356,27 +356,59 @@ pub struct UsageOriginRowV1 {
     pub tokens: OriginTokensV1,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A null counter cannot be added exactly (unknown overlap or overflow).
+/// A measured zero remains distinct from an unavailable value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OriginTokensV1 {
-    pub input: u64,
-    pub output: u64,
-    pub additional_reasoning: u64,
+    pub input: Option<u64>,
+    pub output: Option<u64>,
+    pub additional_reasoning: Option<u64>,
+    /// Original fields of partial snapshots only. Never add these a second time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial: Option<PartialUsageV1>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartialUsageV1 {
+    pub input: Option<u64>,
+    pub cached: Option<u64>,
+    pub reasoning: Option<u64>,
+}
+
+fn sum(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    a?.checked_add(b?)
+}
+
+impl Default for OriginTokensV1 {
+    fn default() -> Self {
+        Self {
+            input: Some(0),
+            output: Some(0),
+            additional_reasoning: Some(0),
+            partial: None,
+        }
+    }
 }
 
 impl OriginTokensV1 {
     #[must_use]
-    pub fn total(&self) -> u64 {
-        self.input
-            .saturating_add(self.output)
-            .saturating_add(self.additional_reasoning)
+    pub fn total(&self) -> Option<u64> {
+        sum(sum(self.input, self.output), self.additional_reasoning)
     }
 
     pub fn add(&mut self, other: &Self) {
-        self.input = self.input.saturating_add(other.input);
-        self.output = self.output.saturating_add(other.output);
-        self.additional_reasoning = self
-            .additional_reasoning
-            .saturating_add(other.additional_reasoning);
+        self.input = sum(self.input, other.input);
+        self.output = sum(self.output, other.output);
+        self.additional_reasoning = sum(self.additional_reasoning, other.additional_reasoning);
+        if let Some(raw) = &other.partial {
+            if let Some(part) = &mut self.partial {
+                part.input = sum(part.input, raw.input);
+                part.cached = sum(part.cached, raw.cached);
+                part.reasoning = sum(part.reasoning, raw.reasoning);
+            } else {
+                self.partial = Some(raw.clone());
+            }
+        }
     }
 }
 
@@ -384,17 +416,85 @@ impl OriginTokensV1 {
 /// rate requires positive covered input and no uncovered input. TTL buckets
 /// compare a recorded gap to the preceding cache lifetime, never a clock
 /// prediction of provider-side residency.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromptCacheSummaryV1 {
-    pub covered_input: u64,
-    pub read_input: u64,
+    pub covered_input: Option<u64>,
+    pub read_input: Option<u64>,
     pub unavailable: u64,
     pub hits: u64,
-    pub misses: std::collections::BTreeMap<CacheMissReasonV1, u64>,
+    #[serde(deserialize_with = "decode_misses")]
+    pub misses: std::collections::BTreeMap<CacheMissReasonV1, Option<u64>>,
     pub warm: u64,
     pub cold: u64,
     /// Records excluded from the provider total, e.g. local estimates.
     pub non_provider: u64,
+}
+
+impl Default for PromptCacheSummaryV1 {
+    fn default() -> Self {
+        Self {
+            covered_input: Some(0),
+            read_input: Some(0),
+            unavailable: 0,
+            hits: 0,
+            misses: Default::default(),
+            warm: 0,
+            cold: 0,
+            non_provider: 0,
+        }
+    }
+}
+
+impl PromptCacheSummaryV1 {
+    pub fn add_input(&mut self, covered: Option<u64>, read: Option<u64>) {
+        self.covered_input = sum(self.covered_input, covered);
+        self.read_input = sum(self.read_input, read);
+    }
+
+    pub fn add_misses(&mut self, reason: CacheMissReasonV1, count: Option<u64>) {
+        let n = self.misses.entry(reason).or_insert(Some(0));
+        *n = sum(*n, count);
+    }
+
+    /// Reject an unrepresentable request count. Token counters and individual
+    /// miss causes propagate their own unavailability independently.
+    pub fn merge(&mut self, other: &Self) -> Option<()> {
+        self.add_input(other.covered_input, other.read_input);
+        self.hits = self.hits.checked_add(other.hits)?;
+        self.unavailable = self.unavailable.checked_add(other.unavailable)?;
+        self.warm = self.warm.checked_add(other.warm)?;
+        self.cold = self.cold.checked_add(other.cold)?;
+        self.non_provider = self.non_provider.checked_add(other.non_provider)?;
+        for (&reason, &count) in &other.misses {
+            self.add_misses(reason, count);
+        }
+        Some(())
+    }
+}
+
+/// Several future spellings can decode to the same reason. Visit every map
+/// entry before inserting it so the last spelling cannot erase earlier ones.
+fn decode_misses<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<std::collections::BTreeMap<CacheMissReasonV1, Option<u64>>, D::Error> {
+    struct Misses;
+    impl<'de> serde::de::Visitor<'de> for Misses {
+        type Value = std::collections::BTreeMap<CacheMissReasonV1, Option<u64>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("cache miss counts by reason")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut summary = PromptCacheSummaryV1::default();
+            while let Some((reason, count)) = map.next_entry()? {
+                summary.add_misses(reason, count);
+            }
+            Ok(summary.misses)
+        }
+    }
+    deserializer.deserialize_map(Misses)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

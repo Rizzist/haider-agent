@@ -2,23 +2,25 @@
 //! replacement. Resolve ownership only for its surviving chunks, using the
 //! context at dispatch, never the state at the end of the session.
 
-use super::{SessionFolder, UsageChunkKey};
+use super::{SessionFolder, UsageChunk, UsageChunkKey, UsagePayload};
 use haider_protocol::cache::CACHE_REQUEST_ATTEMPT_EXTENSION_KIND;
+use haider_protocol::completion::CompletionProjection;
 use haider_protocol::envelope::{PromptRender, RawEnvelope};
-use haider_protocol::ids::{BranchId, SessionId};
+use haider_protocol::graph::{GraphPhase, GraphReductions};
+use haider_protocol::ids::{BranchId, RunId, SessionId};
 use haider_protocol::provider::{
     CacheBreakpointV1, CacheControlObservationV1, CacheMissClassificationV1, CachePrefixMatchV1,
-    CacheRewarmReasonV1, CacheStatAvailability, NormalizedUsage, ReasoningAccounting, RequestUsage,
+    CacheRewarmReasonV1, CacheStatAvailability, ReasoningAccounting, RequestUsage,
     UsageRequestKind, UsageScope, UsageSource,
 };
 use haider_protocol::session_fork::SessionForked;
 use haider_protocol::usage::{
-    CacheMissReasonV1 as Reason, OriginTokensV1, PromptCacheSummaryV1, UsageAttributionV1,
-    UsageOriginRowV1, UsageOriginV1 as Origin,
+    CacheMissReasonV1 as Reason, OriginTokensV1, PartialUsageV1, PromptCacheSummaryV1,
+    UsageAttributionV1, UsageOriginRowV1, UsageOriginV1 as Origin,
 };
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The account reducer historically ignored this field. Do not lose an
 /// entire legacy usage item if a future writer adds a source variant.
@@ -32,19 +34,20 @@ pub(super) fn usage_source<'de, D: Deserializer<'de>>(
 #[derive(Default)]
 pub(super) struct SessionContext {
     inherited_through: u64,
-    workflow: Option<String>,
-    monitors: HashMap<String, String>,
+    graphs: GraphReductions,
+    completions: CompletionProjection,
     runs: HashMap<String, RunContext>,
 }
 
 #[derive(Default)]
 struct RunContext {
     skill: Option<String>,
-    monitor: Option<String>,
+    file_results: HashSet<String>,
     attempts: HashMap<u64, Dispatch>,
 }
 
 struct Dispatch {
+    seq: u64,
     branch: Option<BranchId>,
     context: Option<Origin>,
 }
@@ -52,92 +55,135 @@ struct Dispatch {
 impl SessionContext {
     pub(super) fn observe(&mut self, envelope: &RawEnvelope) {
         let payload = &envelope.payload;
+        if payload.type_tag() == Some("session_forked")
+            && SessionForked::from_payload_value(payload).is_some()
+        {
+            // A fork physically copies its parent's prefix. None of those
+            // dispatches, reads or obligations authorize work in the child.
+            *self = Self {
+                inherited_through: envelope.seq,
+                ..Self::default()
+            };
+            return;
+        }
+        // Only the graph forest knows whether a pin is an attached todo.
+        // Derived Loom starts are not new roots, even during migration.
+        self.graphs.apply_envelope(envelope);
+        let pending = payload.type_tag() == Some("monitor_report_pending")
+            || payload.pointer("/monitor_v2/type").and_then(Value::as_str)
+                == Some("monitor_report_pending");
+        if !pending
+            || crate::monitor::pending_monitor_report(payload)
+                .is_some_and(|report| report.session_id == envelope.session_id)
+        {
+            self.completions.apply(envelope);
+        }
+
+        let Some(run) = envelope.run_id.as_ref() else {
+            return;
+        };
         match payload.type_tag() {
-            Some("session_forked") if SessionForked::from_payload_value(payload).is_some() => {
-                // A fork physically copies its parent's prefix. As in the
-                // device ledger, that prefix is not new provider work.
-                *self = Self {
-                    inherited_through: envelope.seq,
-                    ..Self::default()
+            Some("tool_result") => {
+                let Some(call) = payload.get("call_id").and_then(Value::as_str) else {
+                    return;
                 };
-            }
-            Some("graph_pinned" | "workflow_graph_started") => {
-                self.workflow = payload
-                    .get("graph_id")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-            }
-            Some("graph_completed" | "graph_abandoned" | "graph_superseded")
-                if self.workflow.as_deref()
-                    == payload
-                        .get("graph_id")
-                        .or_else(|| payload.get("old"))
-                        .and_then(Value::as_str) =>
-            {
-                self.workflow = None;
-            }
-            Some("monitor_report_pending") => {
-                if let Some(report) = payload.pointer("/pending/report")
-                    && report.get("session_id").and_then(Value::as_str)
-                        == Some(envelope.session_id.as_str())
-                    && let Some(id) = report.get("report_id").and_then(Value::as_str)
-                    && let Some(watch) = report.get("monitor_id").and_then(Value::as_str)
+                let results = &mut self.runs.entry(run.to_string()).or_default().file_results;
+                if envelope.render.prompt == PromptRender::Verbatim
+                    && payload.get("result").is_some_and(has_file_content)
                 {
-                    self.monitors
-                        .insert(format!("monitor:{id}"), display_id(watch));
-                }
-            }
-            Some("completion_admitted") => {
-                if let Some(id) = payload.get("obligation_id").and_then(Value::as_str)
-                    && let Some(watch) = self.monitors.get(id)
-                    && let Some(run) = payload.get("run_id").and_then(Value::as_str)
-                {
-                    self.runs.entry(run.to_owned()).or_default().monitor = Some(watch.clone());
+                    results.insert(call.to_owned());
+                } else {
+                    results.remove(call);
                 }
             }
             Some("item") if payload.get("event").and_then(Value::as_str) == Some("completed") => {
-                let Some(run) = envelope.run_id.as_ref() else {
-                    return;
-                };
                 if crate::payload_select::completed_extension_kind(payload)
                     == Some(CACHE_REQUEST_ATTEMPT_EXTENSION_KIND)
                     && let Some(ordinal) = payload
                         .pointer("/item/data/ordinal")
                         .and_then(Value::as_u64)
                 {
-                    let state = self.runs.entry(run.to_string()).or_default();
-                    let context = state
-                        .skill
-                        .as_ref()
-                        .map(|name| Origin::SkillRead { name: name.clone() })
-                        .or_else(|| {
-                            state
-                                .monitor
-                                .as_ref()
-                                .map(|id| Origin::Monitor { id: id.clone() })
-                        })
-                        .or_else(|| {
-                            self.workflow
-                                .as_ref()
-                                .map(|id| Origin::Workflow { id: display_id(id) })
-                        });
-                    state.attempts.insert(
-                        ordinal,
-                        Dispatch {
-                            branch: envelope.branch_id.clone(),
-                            context,
-                        },
-                    );
-                } else if envelope.render.prompt == PromptRender::Verbatim
-                    && let Some(item) = payload.get("item")
+                    let context = self.dispatch_origin(run);
+                    self.runs
+                        .entry(run.to_string())
+                        .or_default()
+                        .attempts
+                        .insert(
+                            ordinal,
+                            Dispatch {
+                                seq: envelope.seq,
+                                branch: envelope.branch_id.clone(),
+                                context,
+                            },
+                        );
+                } else if let Some(item) = payload.get("item")
+                    && item.get("item").and_then(Value::as_str) == Some("tool_call")
+                    && let Some(id) = item.get("call_id").and_then(Value::as_str)
+                    && let Some(state) = self.runs.get_mut(run.as_str())
+                    && state.file_results.remove(id)
+                    && envelope.render.prompt == PromptRender::Verbatim
                     && let Some(skill) = skill_read(item)
                 {
-                    self.runs.entry(run.to_string()).or_default().skill = Some(skill);
+                    state.skill = Some(skill);
                 }
             }
             _ => {}
         }
     }
+
+    fn dispatch_origin(&self, run: &RunId) -> Option<Origin> {
+        if let Some(name) = self
+            .runs
+            .get(run.as_str())
+            .and_then(|state| state.skill.as_ref())
+        {
+            return Some(Origin::SkillRead { name: name.clone() });
+        }
+        let mut monitors = self.completions.active_monitors(run);
+        if let Some(watch) = monitors.next() {
+            return Some(if monitors.next().is_some() {
+                Origin::Unattributed
+            } else {
+                Origin::Monitor {
+                    id: display_id(watch),
+                }
+            });
+        }
+        let root = self.graphs.active()?.status.as_ref()?;
+        (root.phase == GraphPhase::Active).then(|| Origin::Workflow {
+            id: display_id(root.graph_id.as_str()),
+        })
+    }
+}
+
+// Bounded file reads have plain previews. Directory listings carry typed
+// data, and an empty page may contain only numbering and a continuation.
+fn has_file_content(result: &Value) -> bool {
+    if result.get("data").is_some_and(|data| !data.is_null())
+        || result
+            .get("status")
+            .is_some_and(|status| status != "completed")
+    {
+        return false;
+    }
+    result
+        .get("preview")
+        .and_then(Value::as_str)
+        .is_some_and(|preview| {
+            preview.lines().any(|line| {
+                let text = line
+                    .split_once(':')
+                    .filter(|(number, _)| {
+                        !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())
+                    })
+                    .map_or(line, |(_, body)| body)
+                    .trim();
+                !text.is_empty()
+                    && !text.starts_with("[File preview truncated;")
+                    && !text.starts_with("[haider:truncated ")
+                    && !text.starts_with("[REDACTED")
+            })
+        })
 }
 
 /// A completed local read is evidence of context, not a claim that the
@@ -246,50 +292,72 @@ impl DeviceOrigins {
         autonomous: bool,
     ) {
         let mut chunks = folder.chunks.iter().collect::<Vec<_>>();
-        chunks.sort_by_key(|(_, (_, _, seq))| *seq);
+        chunks.sort_by_key(|(_, chunk)| chunk.seq);
         let mut previous = HashMap::new();
-        for (key, (usage, _, seq)) in chunks {
-            if *seq <= context.inherited_through {
+        let mut domain_heads = HashMap::new();
+        for (key, chunk) in chunks {
+            if chunk.seq <= context.inherited_through {
                 continue;
             }
-            let request = usage.request.as_ref();
-            let dispatch =
-                request.and_then(|req| context.runs.get(&key.run)?.attempts.get(&req.ordinal));
+            let usage = &chunk.usage;
+            let dispatch = usage
+                .request
+                .as_ref()
+                .and_then(|r| context.runs.get(&key.run)?.attempts.get(&r.ordinal))
+                .filter(|d| d.seq < chunk.seq);
             let scope = usage.scope.as_ref();
-            let automation = autonomous.then_some(session);
-            if !usage.accounts.is_empty() {
-                // Legacy multi-account totals are cumulative. There is no
-                // evidence assigning a fraction to any one physical request.
-                for part in &usage.accounts {
-                    let scope = part.scope.as_ref().or(scope);
-                    let row = self.provider(scope);
-                    row.add(
-                        origin(key, scope, None, automation),
-                        part.source,
-                        part.input,
-                        part.output,
-                        part.normalized.as_ref(),
-                    );
-                    row.cache.unavailable += 1;
-                }
-                continue;
-            }
-            let lane = (
-                dispatch.and_then(|d| d.branch.as_ref()),
-                &key.agent,
-                key.request_kind,
-            );
-            let prior = previous.insert(lane, (scope, request));
             let row = self.provider(scope);
-            let source = request.map(|r| r.source).or(usage.source);
-            row.add(
-                origin(key, scope, dispatch, automation),
-                source,
-                usage.input,
-                usage.output,
-                usage.normalized.as_ref(),
+            let owner = origin(key, scope, dispatch, autonomous.then_some(session));
+            row.add(owner, usage);
+
+            let Some(scope) = scope.filter(|s| {
+                matches!(
+                    s.request_kind,
+                    UsageRequestKind::MainTurn
+                        | UsageRequestKind::DelegatedAgent
+                        | UsageRequestKind::Compaction
+                )
+            }) else {
+                row.cache.unavailable += 1;
+                continue;
+            };
+            let branch = dispatch.map_or(chunk.branch.as_ref(), |d| d.branch.as_ref());
+            let prior = previous.insert((branch, &key.agent, key.request_kind), (key, chunk));
+            // Setup selects the prefix by branch and agent, but takes a
+            // cross-run gap from the most recent main request in the domain.
+            // In-run gaps are sampled at consecutive sends by the actor.
+            let domain = (
+                scope.provider.as_str(),
+                scope.model.as_str(),
+                scope.account_scope.as_ref(),
+                scope.auth_scope.as_str(),
             );
-            summarize_cache(&mut row.cache, scope, request, prior);
+            let head: Option<(u64, u64)> = domain_heads.get(&domain).copied();
+            let same_predecessor = prior.is_some_and(|(old_key, old)| {
+                if dispatch.is_some_and(|d| old.seq >= d.seq) {
+                    return false;
+                }
+                if old_key.run == key.run {
+                    return old
+                        .usage
+                        .request
+                        .as_ref()
+                        .zip(usage.request.as_ref())
+                        .is_some_and(|(a, b)| a.ordinal.checked_add(1) == Some(b.ordinal));
+                }
+                head == Some((old.committed_at_ms, old.seq))
+            });
+            if scope.request_kind == UsageRequestKind::MainTurn {
+                let stamp = (chunk.committed_at_ms, chunk.seq);
+                domain_heads.insert(domain, head.map_or(stamp, |last| last.max(stamp)));
+            }
+            summarize_cache(
+                &mut row.cache,
+                scope,
+                usage.request.as_ref(),
+                prior.map(|(_, old)| old),
+                same_predecessor,
+            );
         }
     }
 
@@ -315,47 +383,86 @@ impl DeviceOrigins {
 }
 
 impl ProviderOrigins {
-    fn add(
-        &mut self,
-        owner: Origin,
-        source: Option<UsageSource>,
-        input: u64,
-        output: u64,
-        normalized: Option<&NormalizedUsage>,
-    ) {
-        if source != Some(UsageSource::ProviderReported) {
+    fn add(&mut self, owner: Origin, usage: &UsagePayload) {
+        if usage.source != Some(UsageSource::ProviderReported) {
             self.cache.non_provider += 1;
             return;
         }
-        let tokens = normalized.map_or_else(
-            || OriginTokensV1 {
-                input,
-                output,
-                additional_reasoning: 0,
-            },
-            |n| OriginTokensV1 {
-                input: n.logical_input,
-                output: n.billed_output,
-                additional_reasoning: if n.reasoning_accounting
-                    == ReasoningAccounting::AdditionalToOutput
-                {
-                    n.reasoning_detail
-                } else {
-                    0
-                },
-            },
-        );
+        let tokens = reported_tokens(usage);
         self.rows.entry(owner).or_default().add(&tokens);
     }
 }
 
-type Previous<'a> = (Option<&'a UsageScope>, Option<&'a RequestUsage>);
+fn reported_tokens(usage: &UsagePayload) -> OriginTokensV1 {
+    let (input, output, extra) = if let Some(n) = &usage.normalized {
+        let extra = match n.reasoning_accounting {
+            ReasoningAccounting::AdditionalToOutput => Some(n.reasoning_detail),
+            ReasoningAccounting::SubsetOfOutput => Some(0),
+            ReasoningAccounting::Unavailable => (n.reasoning_detail == 0).then_some(0),
+        };
+        (Some(n.logical_input), n.billed_output, extra)
+    } else {
+        // Old Messages and DeepSeek adapters recorded uncached input,
+        // Responses recorded the inclusive input. Generic chat adapters
+        // accepted either wire shape, so provider-like labels are not proof.
+        use haider_provider::{
+            ANTHROPIC_OAUTH_PROVIDER_NAME, ANTHROPIC_PROVIDER_NAME, DEEPSEEK_PROVIDER_NAME,
+            OPENAI_OAUTH_PROVIDER_NAME, OPENAI_PROVIDER_NAME,
+        };
+        let family = usage.scope.as_ref().and_then(|s| s.api_family.as_deref());
+        let provider = usage.scope.as_ref().map(|s| s.provider.as_str());
+        let responses = family == Some("openai_responses")
+            || (family.is_none()
+                && matches!(
+                    provider,
+                    Some(OPENAI_PROVIDER_NAME | OPENAI_OAUTH_PROVIDER_NAME)
+                ));
+        let deepseek = provider == Some(DEEPSEEK_PROVIDER_NAME)
+            && matches!(family, None | Some("openai_chat_completions"));
+        let messages = family == Some("anthropic_messages")
+            || (family.is_none()
+                && matches!(
+                    provider,
+                    Some(ANTHROPIC_PROVIDER_NAME | ANTHROPIC_OAUTH_PROVIDER_NAME)
+                ));
+        let input = if usage.cached == 0 {
+            Some(usage.input)
+        } else if messages || deepseek {
+            usage.input.checked_add(usage.cached)
+        } else if responses && usage.cached <= usage.input {
+            Some(usage.input)
+        } else {
+            None
+        };
+        let extra = (usage.reasoning == 0
+            || ((responses || deepseek) && usage.reasoning <= usage.output))
+            .then_some(0);
+        (input, usage.output, extra)
+    };
+    let partial = (input.is_none() || extra.is_none()).then(|| PartialUsageV1 {
+        input: Some(usage.input),
+        cached: Some(usage.cached),
+        reasoning: Some(
+            usage
+                .normalized
+                .as_ref()
+                .map_or(usage.reasoning, |n| n.reasoning_detail),
+        ),
+    });
+    OriginTokensV1 {
+        input,
+        output: Some(output),
+        additional_reasoning: extra,
+        partial,
+    }
+}
 
 fn summarize_cache(
     summary: &mut PromptCacheSummaryV1,
-    scope: Option<&UsageScope>,
+    scope: &UsageScope,
     request: Option<&RequestUsage>,
-    prior: Option<Previous<'_>>,
+    prior: Option<&UsageChunk>,
+    same_predecessor: bool,
 ) {
     let Some((request, usage)) = request
         .and_then(|r| r.normalized.as_ref().map(|n| (r, n)))
@@ -370,29 +477,11 @@ fn summarize_cache(
         summary.unavailable += 1;
         return;
     };
-    summary.covered_input = summary.covered_input.saturating_add(usage.logical_input);
-    summary.read_input = summary.read_input.saturating_add(usage.cache_read_input);
-    let previous_scope = prior.and_then(|(old, _)| old);
-    let ttl = prior.and_then(|(_, req)| req).and_then(previous_ttl);
-    let gap = request.cache.as_ref().and_then(|d| d.reuse_gap_ms);
-    let comparable = scope.zip(previous_scope).is_some_and(|(new, old)| {
-        new.provider == old.provider
-            && new.model == old.model
-            && new.account_scope == old.account_scope
-            && new.auth_scope == old.auth_scope
-            && !new.cache_epoch.is_empty()
-            && new.cache_epoch == old.cache_epoch
-            && new.cache_boundaries == old.cache_boundaries
-    }) && request.cache.as_ref().is_some_and(|d| {
-        d.cache_domain_changed == Some(false)
-            && d.prefix_match == CachePrefixMatchV1::Same
-            && d.rewarm.is_none()
-    });
-    let cold = if comparable {
-        gap.zip(ttl).map(|(gap, ttl)| gap >= ttl)
-    } else {
-        None
-    };
+    summary.add_input(Some(usage.logical_input), Some(usage.cache_read_input));
+    let previous_scope = prior.and_then(|old| old.usage.scope.as_ref());
+    let cold = prior
+        .filter(|_| same_predecessor)
+        .and_then(|old| compare_lifetime(scope, request, &old.usage));
     match cold {
         Some(true) => summary.cold += 1,
         Some(false) => summary.warm += 1,
@@ -401,9 +490,45 @@ fn summarize_cache(
     if usage.cache_read_input > 0 {
         summary.hits += 1;
     } else {
-        let reason = miss_reason(scope, previous_scope, request, cold);
-        *summary.misses.entry(reason).or_default() += 1;
+        let reason = miss_reason(Some(scope), previous_scope, request, cold);
+        summary.add_misses(reason, Some(1));
     }
+}
+
+fn compare_lifetime(
+    scope: &UsageScope,
+    request: &RequestUsage,
+    prior: &UsagePayload,
+) -> Option<bool> {
+    let old = prior.scope.as_ref()?;
+    let previous = prior.request.as_ref()?;
+    let diag = request.cache.as_ref()?;
+    let earlier = previous.cache.as_ref()?;
+    let prefix_matches = match &diag.previous_breakpoint {
+        Some(point) => {
+            point.message_count == earlier.history_message_count
+                && point.expected_hash == earlier.breakpoint_hashes.history
+                && point.actual_hash.as_ref() == Some(&point.expected_hash)
+        }
+        None => diag.breakpoint_hashes == earlier.breakpoint_hashes,
+    };
+    if scope.provider != old.provider
+        || scope.model != old.model
+        || scope.account_scope != old.account_scope
+        || scope.auth_scope != old.auth_scope
+        || scope.cache_epoch.is_empty()
+        || scope.cache_epoch != old.cache_epoch
+        || scope.cache_boundaries != old.cache_boundaries
+        || diag.cache_domain_hash != earlier.cache_domain_hash
+        || diag.cache_domain_changed != Some(false)
+        || diag.prefix_match != CachePrefixMatchV1::Same
+        || diag.rewarm.is_some()
+        || earlier.breakpoint_hashes.history.is_empty()
+        || !prefix_matches
+    {
+        return None;
+    }
+    Some(diag.reuse_gap_ms? >= previous_ttl(previous)?)
 }
 
 /// A new request may select a longer TTL precisely because of a long gap.

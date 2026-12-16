@@ -32,7 +32,7 @@ pub(crate) fn rows(
     width: usize,
 ) -> Vec<Row> {
     let mut origins = BTreeMap::<&Origin, OriginTokensV1>::new();
-    let mut cache = PromptCacheSummaryV1::default();
+    let mut cache = Some(PromptCacheSummaryV1::default());
     let filter = filter.unwrap_or_default().to_ascii_lowercase();
     for group in &report.attribution {
         if !group.provider.to_ascii_lowercase().starts_with(&filter) {
@@ -41,18 +41,10 @@ pub(crate) fn rows(
         for item in &group.origins {
             origins.entry(&item.origin).or_default().add(&item.tokens);
         }
-        let source = &group.cache;
-        cache.covered_input = cache.covered_input.saturating_add(source.covered_input);
-        cache.read_input = cache.read_input.saturating_add(source.read_input);
-        cache.hits = cache.hits.saturating_add(source.hits);
-        cache.unavailable = cache.unavailable.saturating_add(source.unavailable);
-        cache.warm = cache.warm.saturating_add(source.warm);
-        cache.cold = cache.cold.saturating_add(source.cold);
-        cache.non_provider = cache.non_provider.saturating_add(source.non_provider);
-        for (&reason, &count) in &source.misses {
-            let sum = cache.misses.entry(reason).or_default();
-            *sum = sum.saturating_add(count);
-        }
+        cache = cache.and_then(|mut summary| {
+            summary.merge(&group.cache)?;
+            Some(summary)
+        });
     }
     let mut lines = vec![row(
         Tone::Heading,
@@ -69,7 +61,10 @@ pub(crate) fn rows(
         for tokens in origins.values() {
             total.add(tokens);
         }
-        let compact = token_row("TOTAL", &total, false).len() > width;
+        let compact = token_row("TOTAL", &total, false).len() > width
+            || origins
+                .values()
+                .any(|tokens| token_row("", tokens, false).len() > width);
         let mut skills = false;
         lines.push(row(
             Tone::Note,
@@ -79,17 +74,49 @@ pub(crate) fn rows(
                 "  origin                              input      output     extra       total"
             },
         ));
+        // The map orders full origin identities, independently of provider
+        // order. Number only labels which actually collide after shortening.
+        let mut labels = BTreeMap::new();
+        for origin in origins.keys() {
+            *labels.entry(origin_label(origin, chips)).or_insert(0_usize) += 1;
+        }
+        let mut ranks = BTreeMap::new();
         for (origin, tokens) in origins {
             skills |= matches!(origin, Origin::SkillRead { .. });
-            lines.push(row(
-                Tone::Value,
-                token_row(&origin_label(origin, chips), &tokens, compact),
-            ));
+            let mut label = origin_label(origin, chips);
+            if labels[&label] > 1 {
+                let rank = ranks.entry(label.clone()).or_insert(0_usize);
+                *rank += 1;
+                let suffix = format!("#{rank}");
+                label = label
+                    .chars()
+                    .take(29_usize.saturating_sub(suffix.len()))
+                    .collect();
+                label.push_str(&suffix);
+            }
+            lines.push(row(Tone::Value, token_row(&label, &tokens, compact)));
+            if let Some(raw) = tokens.partial {
+                lines.push(row(
+                    Tone::Note,
+                    format!(
+                        "    Partial · raw input {} · cached {} · reasoning {}",
+                        count(raw.input),
+                        count(raw.cached),
+                        count(raw.reasoning)
+                    ),
+                ));
+            }
         }
         lines.push(row(Tone::Heading, token_row("TOTAL", &total, compact)));
         lines.push(row(
             Tone::Note,
-            "  Input includes cache reads · extra = separately billed reasoning",
+            if total.partial.is_some() {
+                "  Partial · n/a where cache or reasoning overlap is unknown"
+            } else if total.total().is_none() {
+                "  n/a · token counts exceed the reporting range"
+            } else {
+                "  Input includes cache reads · extra = separately billed reasoning"
+            },
         ));
         if skills {
             lines.push(row(
@@ -102,7 +129,9 @@ pub(crate) fn rows(
             "  Provider-hosted tool split n/a · no separate token counters",
         ));
     }
-    if cache.non_provider > 0 {
+    if let Some(cache) = &cache
+        && cache.non_provider > 0
+    {
         lines.push(row(
             Tone::Note,
             format!(
@@ -112,20 +141,24 @@ pub(crate) fn rows(
         ));
     }
     lines.push(row(Tone::Heading, "PROMPT CACHE"));
-    cache_lines(&mut lines, &cache);
+    cache_lines(&mut lines, cache.as_ref());
     lines
+}
+
+fn count(value: Option<u64>) -> String {
+    value.map_or_else(|| "n/a".to_owned(), |n| n.to_string())
 }
 
 fn token_row(label: &str, tokens: &OriginTokensV1, compact: bool) -> String {
     if compact {
-        return format!("  {:<9} {label}", tokens.total());
+        return format!("  {:<9} {label}", count(tokens.total()));
     }
     format!(
         "  {label:<29} {:>11} {:>11} {:>9} {:>11}",
-        tokens.input,
-        tokens.output,
-        tokens.additional_reasoning,
-        tokens.total()
+        count(tokens.input),
+        count(tokens.output),
+        count(tokens.additional_reasoning),
+        count(tokens.total())
     )
 }
 
@@ -161,48 +194,54 @@ fn origin_label(origin: &Origin, chips: &[crate::app::ChipModel]) -> String {
     }
 }
 
-fn cache_lines(lines: &mut Vec<Row>, cache: &PromptCacheSummaryV1) {
-    if cache.covered_input == 0 || cache.read_input > cache.covered_input {
+fn cache_lines(lines: &mut Vec<Row>, cache: Option<&PromptCacheSummaryV1>) {
+    let Some((cache, read, covered)) = cache
+        .and_then(|c| Some((c, c.read_input?, c.covered_input?)))
+        .filter(|(_, read, covered)| *covered > 0 && read <= covered)
+    else {
         lines.push(row(
             Tone::Note,
             "  Hit n/a · misses n/a · expected rebuilds n/a · TTL n/a",
         ));
         return;
-    }
+    };
     let hit = if cache.unavailable == 0 {
-        let bp = (u128::from(cache.read_input) * 10_000 + u128::from(cache.covered_input) / 2)
-            / u128::from(cache.covered_input);
+        let bp = (u128::from(read) * 10_000 + u128::from(covered) / 2) / u128::from(covered);
         format!("{}.{:02}%", bp / 100, bp % 100)
     } else {
         "n/a".into()
     };
-    let misses = cache
-        .misses
-        .values()
-        .copied()
-        .fold(0_u64, u64::saturating_add);
-    let expected = cache
-        .misses
-        .iter()
-        .filter(|(reason, _)| {
-            matches!(
-                reason,
-                Reason::ModelSwitch
-                    | Reason::Compaction
-                    | Reason::ToolList
-                    | Reason::Configuration
-                    | Reason::System
-                    | Reason::History
-                    | Reason::TtlElapsed
-            )
-        })
-        .map(|(_, n)| *n)
-        .fold(0_u64, u64::saturating_add);
+    let misses = count(
+        cache
+            .misses
+            .values()
+            .copied()
+            .try_fold(0_u64, |sum, n| sum.checked_add(n?)),
+    );
+    let expected = count(
+        cache
+            .misses
+            .iter()
+            .filter(|(reason, _)| {
+                matches!(
+                    reason,
+                    Reason::ModelSwitch
+                        | Reason::Compaction
+                        | Reason::ToolList
+                        | Reason::Configuration
+                        | Reason::System
+                        | Reason::History
+                        | Reason::TtlElapsed
+                )
+            })
+            .map(|(_, n)| *n)
+            .try_fold(0_u64, |sum, n| sum.checked_add(n?)),
+    );
     lines.push(row(
         Tone::Value,
         format!(
             "  Hit {hit} · {} / {} covered input tokens read from cache",
-            cache.read_input, cache.covered_input
+            read, covered
         ),
     ));
     if cache.unavailable > 0 {
@@ -235,7 +274,8 @@ fn cache_lines(lines: &mut Vec<Row>, cache: &PromptCacheSummaryV1) {
             "  TTL n/a · no comparable gap and lifetime",
         ));
     }
-    for (reason, count) in &cache.misses {
+    for (reason, n) in &cache.misses {
+        let count = count(*n);
         let label = match reason {
             Reason::ModelSwitch => "model switch",
             Reason::Compaction => "planned compaction",

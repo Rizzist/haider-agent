@@ -20,14 +20,15 @@ fn group(provider: &str, origin: Origin, read: u64) -> UsageAttributionV1 {
         origins: vec![UsageOriginRowV1 {
             origin,
             tokens: OriginTokensV1 {
-                input: 100,
-                output: 7,
-                additional_reasoning: 3,
+                input: Some(100),
+                output: Some(7),
+                additional_reasoning: Some(3),
+                partial: None,
             },
         }],
         cache: PromptCacheSummaryV1 {
-            covered_input: 100,
-            read_input: read,
+            covered_input: Some(100),
+            read_input: Some(read),
             hits: u64::from(read > 0),
             ..Default::default()
         },
@@ -80,7 +81,7 @@ fn usage_origins_open_without_fetching_and_render_identically_in_plain_and_style
         },
         0,
     );
-    child.cache.misses.insert(Reason::ModelSwitch, 1);
+    child.cache.misses.insert(Reason::ModelSwitch, Some(1));
     child.cache.cold = 1;
     let mut root = group("fake-b", Origin::Main, 60);
     root.cache.warm = 1;
@@ -145,7 +146,7 @@ fn usage_origins_scroll_to_last_row_and_guard_narrow_and_large_totals() {
                 id: format!("graph-{i}"),
             },
             tokens: OriginTokensV1 {
-                input: 1_000_000,
+                input: Some(1_000_000),
                 ..Default::default()
             },
         });
@@ -161,4 +162,141 @@ fn usage_origins_scroll_to_last_row_and_guard_narrow_and_large_totals() {
         end.contains("50000110") && end.contains("Hit 100.00%"),
         "{end}"
     );
+}
+
+#[test]
+fn origins_cannot_reveal_or_select_a_hidden_account() {
+    use haider_protocol::credential::AuthMethod;
+    use haider_protocol::ids::CredentialAlias;
+    use haider_protocol::usage::{AccountMeterStateV1, AccountUsageReportV1};
+    let mut m = model("/usage origins", vec![group("fake", Origin::Main, 0)]);
+    let mut report = m.usage.report.take().expect("held report");
+    for alias in ["one", "two"] {
+        report.accounts.push(AccountUsageReportV1 {
+            alias: CredentialAlias::new(alias),
+            identity: Some(format!("{alias}@example.invalid")),
+            provider: "fake".into(),
+            auth_method: AuthMethod::ApiKey,
+            plan: None,
+            meter: AccountMeterStateV1::LocalOnly,
+            reset_credits: None,
+            previous_resets: vec![],
+            local: Default::default(),
+        });
+    }
+    m.usage.apply_report(report);
+    let tabs = m.usage.tabs.clone();
+    let _ = screen(&m, 80, 14);
+    m.handle(key(KeyCode::Down));
+    let scroll = m.usage.scroll.get();
+    for code in [
+        KeyCode::Char('r'),
+        KeyCode::Tab,
+        KeyCode::BackTab,
+        KeyCode::Left,
+        KeyCode::Right,
+        KeyCode::Char('<'),
+        KeyCode::Char('>'),
+    ] {
+        m.handle(key(code));
+        let _ = screen(&m, 80, 14);
+        assert_eq!(m.usage.tabs, tabs);
+        assert_eq!(m.usage.scroll.get(), scroll);
+    }
+    m.handle(key(KeyCode::Char('o')));
+    assert!(!m.usage.revealed);
+    assert!(!screen(&m, 118, 36).contains("one@example.invalid"));
+    m.handle(key(KeyCode::Char('r')));
+    assert!(m.usage.revealed);
+}
+
+#[test]
+fn colliding_skill_names_stay_distinct_in_both_renderers_and_tool_changes_rebuild() {
+    let mut parts = ["alpha", "beta"].map(|part| {
+        group(
+            "p",
+            Origin::SkillRead {
+                name: format!("project-template-{part}-format"),
+            },
+            0,
+        )
+    });
+    parts[0].cache.misses.insert(Reason::ToolList, Some(2));
+    let m = model("/usage origins", parts.to_vec());
+    let plain = usage_plain(&m);
+    let labels = |text: &str| {
+        text.lines()
+            .filter_map(|line| {
+                let (_, rest) = line.split_once("Skill project")?;
+                Some(rest.split_whitespace().next()?.to_owned())
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(labels(&plain).len(), 2, "{plain}");
+    for text in [plain.clone(), screen(&m, 118, 36), screen(&m, 80, 24)] {
+        assert_eq!(labels(&text), labels(&plain), "{text}");
+        assert!(text.contains("2 expected rebuilds (inferred)"), "{text}");
+    }
+}
+
+#[test]
+fn origins_aggregate_overflow_never_displays_a_clamped_total_or_rate() {
+    let parts = [Origin::Main, Origin::Compaction, Origin::Unattributed]
+        .into_iter()
+        .enumerate()
+        .map(|(i, origin)| {
+            let n = u64::MAX / 2;
+            let mut part = group(&format!("p{i}"), origin, if i == 0 { n } else { 0 });
+            part.cache.covered_input = Some(n);
+            part.origins[0].tokens = OriginTokensV1 {
+                input: Some(n),
+                ..Default::default()
+            };
+            part
+        })
+        .collect();
+    let m = model("/usage origins", parts);
+    for text in [usage_plain(&m), screen(&m, 118, 36), screen(&m, 80, 24)] {
+        assert!(
+            text.lines()
+                .any(|line| line.contains("TOTAL") && line.contains("n/a")),
+            "{text}"
+        );
+        assert!(
+            text.contains("Hit n/a") && !text.contains("50.00%"),
+            "{text}"
+        );
+        assert!(!text.contains(&u64::MAX.to_string()));
+    }
+}
+
+#[test]
+fn legacy_overlap_keeps_raw_fields_but_marks_unknown_totals_in_both_views() {
+    let mut part = group("legacy", Origin::Unattributed, 0);
+    part.cache = PromptCacheSummaryV1 {
+        unavailable: 1,
+        ..Default::default()
+    };
+    part.origins[0].tokens = serde_json::from_value(serde_json::json!({
+        "input":null,"output":7,"additional_reasoning":null,
+        "partial":{"input":60,"cached":40,"reasoning":3}
+    }))
+    .expect("partial wire row");
+    let m = model(
+        "/usage origins",
+        vec![part, group("another", Origin::Main, 50)],
+    );
+    for text in [usage_plain(&m), screen(&m, 118, 36), screen(&m, 80, 24)] {
+        assert!(
+            text.contains("Partial · raw input 60 · cached 40 · reasoning 3"),
+            "{text}"
+        );
+        for label in ["Unattributed", "TOTAL"] {
+            assert!(
+                text.lines().any(|l| l.contains(label) && l.contains("n/a")),
+                "{text}"
+            );
+        }
+        assert!(!text.contains("Input includes cache reads"));
+    }
 }
