@@ -328,6 +328,19 @@ fn accepted_and_envelopes(stdout: &[u8]) -> (serde_json::Value, Vec<serde_json::
     assert!(!records.is_empty(), "JSONL stream has no records");
     let accepted = records.remove(0);
     assert_eq!(accepted["event"], "accepted");
+    let final_result = records.pop().expect("final run object");
+    assert_eq!(final_result["schema"], "haider.run.v1");
+    assert_eq!(final_result["session_id"], accepted["session_id"]);
+    assert_eq!(
+        final_result["run_id"].as_str(),
+        records.iter().find_map(|record| record["run_id"].as_str())
+    );
+    assert_eq!(final_result["limit_waits"], serde_json::json!([]));
+    assert!(
+        records
+            .iter()
+            .all(|record| record["seq"].as_u64().is_some())
+    );
     assert_eq!(accepted["head_seq"], records[0]["seq"]);
     assert!(
         records
@@ -434,6 +447,23 @@ fn normalize_jsonl(stdout: &[u8], workspace: &Path, replacements: &[(&str, &str)
         normalized.push('\n');
     }
     normalized
+}
+
+/// Existing event goldens pin the acceptance record and every journal envelope.
+/// Validate the additive final summary separately without rewriting those pins.
+fn normalize_completed_run_jsonl(
+    stdout: &[u8],
+    workspace: &Path,
+    replacements: &[(&str, &str)],
+) -> String {
+    accepted_and_envelopes(stdout);
+    let text = std::str::from_utf8(stdout).expect("UTF-8 JSONL");
+    let final_record_start = text
+        .trim_end_matches('\n')
+        .rfind('\n')
+        .expect("acceptance and envelope records before the final summary")
+        + 1;
+    normalize_jsonl(&stdout[..final_record_start], workspace, replacements)
 }
 
 fn fixture_path(name: &str) -> PathBuf {
@@ -642,14 +672,12 @@ fn normalize_body(body: &[u8], workspace: &Path) -> String {
     normalize_identities(&text.replace(escaped.trim_matches('"'), "<CWD>"))
 }
 
-const POSIX_PROCESS_COMMAND_DESCRIPTION: &str =
-    "Exact shell program passed to /bin/zsh -c when available, otherwise /bin/sh -c";
-const WINDOWS_PROCESS_COMMAND_DESCRIPTION: &str =
-    "Exact PowerShell program passed to the absolute System32 Windows PowerShell";
+const POSIX_PROCESS_COMMAND_DESCRIPTION: &str = "POSIX shell program";
+const WINDOWS_PROCESS_COMMAND_DESCRIPTION: &str = "Windows PowerShell program";
 
 /// The request golden is shared across platforms. Only this schema field is
-/// platform-specific: 78 POSIX bytes versus 75 Windows bytes. Validate the
-/// native manual before replacing its exact JSON string; preserve every other
+/// platform-specific: compact POSIX versus Windows PowerShell syntax. Validate
+/// the native hint before replacing its exact JSON string; preserve every other
 /// request byte, including field order and formatting, for the golden check.
 fn normalize_process_command_description(body: &str, native_description: &str) -> String {
     let parsed: serde_json::Value = serde_json::from_str(body).expect("chat body JSON");
@@ -800,7 +828,7 @@ fn run_jsonl_text_turn_matches_the_normalized_golden() {
 
     assert_golden(
         "run_jsonl_text_turn.jsonl",
-        &normalize_jsonl(&output.stdout, &profile.workspace, &[]),
+        &normalize_completed_run_jsonl(&output.stdout, &profile.workspace, &[]),
     );
 }
 
@@ -872,7 +900,7 @@ fn run_jsonl_tool_turn_matches_the_normalized_golden() {
 
     assert_golden(
         "run_jsonl_tool_turn.jsonl",
-        &normalize_jsonl(
+        &normalize_completed_run_jsonl(
             &output.stdout,
             &profile.workspace,
             &[(GOLDEN_EXEC_COMMAND, "<CMD>")],

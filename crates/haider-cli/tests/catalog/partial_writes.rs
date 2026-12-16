@@ -206,6 +206,19 @@ fn partial_write_cli_existing_source_add_retires_committed_owner() {
 
 #[test]
 fn partial_write_cli_auth_journal_error_retires_rows_default_and_automatic_selection() {
+    for explicit_origin in [false, true] {
+        auth_update_case(true, explicit_origin);
+    }
+}
+
+#[test]
+fn no_auth_cli_update_retires_the_credential_catalog() {
+    for explicit_origin in [false, true] {
+        auth_update_case(false, explicit_origin);
+    }
+}
+
+fn auth_update_case(journal_failure: bool, explicit_origin: bool) {
     let mut owner = haider();
     owner
         .env_remove("HAIDER_TEST_FAKE_PROVIDER")
@@ -245,13 +258,19 @@ fn partial_write_cli_auth_journal_error_retires_rows_default_and_automatic_selec
     );
     assert_eq!(session["method"], "session.create", "{session}");
     let db = rusqlite::Connection::open(owner.profile.join("store.sqlite")).expect("database");
-    db.execute_batch("CREATE TRIGGER catalog_auth_failure BEFORE INSERT ON events WHEN NEW.event_id LIKE '%provider-auth-%' BEGIN SELECT RAISE(ABORT, 'synthetic journal unavailable'); END;").expect("journal obstacle");
+    if journal_failure {
+        db.execute_batch("CREATE TRIGGER catalog_auth_failure BEFORE INSERT ON events WHEN NEW.event_id LIKE '%provider-auth-%' BEGIN SELECT RAISE(ABORT, 'synthetic journal unavailable'); END;").expect("journal obstacle");
+    }
     proxy.set_mode(CredentialCatalogMode::NotFound);
     let failed = attached_haider(&owner.profile)
         .args(["account", "update", "work", "--no-auth", "--json"])
         .output()
         .expect("auth change");
-    assert_failed_account_write(&failed, "synthetic journal unavailable", true);
+    if journal_failure {
+        assert_failed_account_write(&failed, "synthetic journal unavailable", true);
+    } else {
+        assert!(failed.status.success(), "{failed:?}");
+    }
     let current = provider_snapshot_json(&owner.profile, "work");
     assert_eq!(
         current["auth_methods"],
@@ -265,11 +284,54 @@ fn partial_write_cli_auth_journal_error_retires_rows_default_and_automatic_selec
         "",
         "after-auth-error",
     );
-    db.execute_batch("DROP TRIGGER catalog_auth_failure;")
-        .expect("remove obstacle");
-    attached_json(
-        &owner.profile,
-        &["account", "update", "work", "--no-auth", "--json"],
+    if journal_failure {
+        db.execute_batch("DROP TRIGGER catalog_auth_failure;")
+            .expect("remove obstacle");
+    }
+    let mut retry = attached_haider(&owner.profile);
+    retry.args(["account", "update", "work", "--no-auth", "--json"]);
+    if explicit_origin {
+        retry.args(["--base-url", proxy.origin.as_str()]);
+    }
+    let retry = retry.output().expect("retry auth change");
+    if !retry.status.success() {
+        let mut query = db.prepare("SELECT scope, account_state, provider_state FROM account_catalog_updates WHERE kind = 'lifecycle'").expect("lifecycle query");
+        let pending = query
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .expect("pending lifecycle rows")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("decode rows");
+        let mut query = db
+            .prepare("SELECT method, state FROM command_receipts ORDER BY rowid")
+            .expect("receipt query");
+        let receipts = query
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .expect("receipts")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("receipt states");
+        panic!(
+            "account update retry failed: {}; pending: {pending:?}; receipts: {receipts:?}",
+            String::from_utf8_lossy(&retry.stdout)
+        );
+    }
+    let pending: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM account_catalog_updates WHERE kind = 'lifecycle'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("completed account changes");
+    assert_eq!(
+        pending, 0,
+        "successful account update retires lifecycle changes"
     );
     let retried = provider_snapshot_json(&owner.profile, "work");
     assert!(
@@ -290,5 +352,16 @@ fn partial_write_cli_auth_journal_error_retires_rows_default_and_automatic_selec
             .expect("rows")
             .contains(&json!("fabricated-old")),
         "retry during discovery outage: {retried}"
+    );
+    attached_json(&owner.profile, &["daemon", "stop", "--json"]);
+    wait_for_profile_lock(&owner.profile, true);
+    let restarted = provider_snapshot_json(&owner.profile, "work");
+    assert_eq!(restarted["auth_methods"], json!([]));
+    assert!(
+        !restarted["models"]
+            .as_array()
+            .expect("restarted rows")
+            .contains(&json!("fabricated-old")),
+        "account update must keep the retired catalog unavailable after restart: {restarted}"
     );
 }

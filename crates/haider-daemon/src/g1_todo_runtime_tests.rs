@@ -52,12 +52,14 @@ impl ProviderFactory for FixedProviderFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(&self.provider) as Arc<dyn Provider>,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -829,14 +831,9 @@ fn todo_write_is_registered_advertised_and_routable() {
         .iter()
         .find(|definition| definition.name == "todo_write")
         .expect("todo_write is advertised to providers");
-    // Instruct pipe: the wire definition is description-free; the whole-list-
-    // replace teaching lives in the authored manifest (and, at turn time, the
-    // system-prompt tool manual), not on the advertised ToolDefinition.
-    assert!(
-        definition
-            .description
-            .contains("REPLACE the whole todo list")
-    );
+    // Compact native prose still teaches whole-plan replacement; the authored
+    // manifest retains the full runtime contract.
+    assert!(definition.description.contains("Replace the whole plan"));
     assert!(
         entry
             .manifest

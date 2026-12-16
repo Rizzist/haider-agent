@@ -27,6 +27,7 @@ serde.workspace = true
 termbg.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
+time.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 ratatui-image = { version = "11", default-features = false, features = ["crossterm"] }

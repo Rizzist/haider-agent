@@ -186,16 +186,10 @@ fn request_json_inner(
     }
     let cache_plan = cache_ttl.and_then(|_| {
         request.cache_metadata.as_ref().map(|metadata| {
-            crate::plan_inline_breakpoints(
-                &metadata.provider,
-                &request.model,
-                &request.messages,
-                metadata.cacheable_history_end(),
-                metadata.previous_stable_history_end,
-                metadata.latest_compaction_summary_end,
-                request.system_prompt.is_some(),
+            crate::cachemaxxing::plan_anthropic_request_breakpoints(
+                request,
+                metadata,
                 !tools.is_empty(),
-                metadata.stable_prefix_tokens,
             )
         })
     });
@@ -308,7 +302,7 @@ fn annotate_anthropic_message_boundary(
     if source_messages[boundary - 1]
         .blocks
         .last()
-        .is_none_or(|block| matches!(block, Block::ProviderOpaque { .. }))
+        .is_none_or(|block| !crate::cachemaxxing::anthropic_cache_endpoint_eligible(block))
     {
         return;
     }
@@ -2016,12 +2010,17 @@ pub(crate) struct WireApiError {
 }
 
 pub(crate) fn api_error(error: WireApiError) -> ProviderError {
-    let kind = if crate::anthropic::anthropic_billing_exhausted(&error.kind, &error.message) {
+    let error_type = if error.kind.trim().eq_ignore_ascii_case("rate_limit_error") {
+        "rate_limit_error"
+    } else {
+        error.kind.as_str()
+    };
+    let kind = if crate::anthropic::anthropic_billing_exhausted(error_type, &error.message) {
         ProviderErrorKind::QuotaExhausted
     } else if is_anthropic_context_error(&error.kind, &error.message) {
         ProviderErrorKind::ContextExceeded
     } else {
-        match error.kind.as_str() {
+        match error_type {
             "authentication_error" => ProviderErrorKind::Authentication,
             "permission_error" => ProviderErrorKind::PermissionDenied,
             "rate_limit_error" => ProviderErrorKind::RateLimited,
@@ -2034,7 +2033,7 @@ pub(crate) fn api_error(error: WireApiError) -> ProviderError {
         kind,
         format!("Anthropic API returned {}", provider_kind_name(kind)),
     )
-    .with_provider_error_type(Some(&error.kind))
+    .with_provider_error_type(Some(error_type))
     .with_provider_detail(&error.message)
 }
 

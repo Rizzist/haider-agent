@@ -274,6 +274,7 @@ impl ProviderAttemptResolver for RuntimeRotationResolver {
             provider: Arc::clone(&self.target) as Arc<dyn haider_provider::Provider>,
             account: to.clone(),
             account_incarnation: Some(2),
+            quota_account: None,
             rotation: RotationEvent {
                 provider: "fake-a".into(),
                 from: current_account.clone(),
@@ -316,6 +317,7 @@ impl ProviderAttemptResolver for RuntimeFallbackResolver {
             provider: Arc::clone(&self.target) as Arc<dyn haider_provider::Provider>,
             account: CredentialAlias::new("fake-b-account"),
             account_incarnation: Some(2),
+            quota_account: None,
             provider_name: "fake-b".into(),
             model_catalog_key: None,
             output_budget: None,
@@ -359,6 +361,7 @@ impl ProviderFactory for RoutingProviderFactory {
             })
         };
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(provider) as Arc<dyn haider_provider::Provider>,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
@@ -367,6 +370,7 @@ impl ProviderFactory for RoutingProviderFactory {
                 .as_ref()
                 .map(|_| "fake-a-account".to_owned()),
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -730,6 +734,7 @@ impl PairSwitchWorld {
             model_catalog_key: None,
             model: "model-b".into(),
             expected_pair: None,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,
@@ -2303,6 +2308,17 @@ async fn fallback_chain_switch_is_durable_visible_and_finishes_the_same_turn() {
         "automatic-pair-switch-{}",
         request_digest.get(..24).expect("digest prefix")
     );
+    let refusal = world
+        .store
+        .provider_command_selection(
+            command_id.clone(),
+            world.session_id.clone(),
+            "fake-b".into(),
+            false,
+        )
+        .await
+        .expect_err("automatic switch cannot become a provider command");
+    assert_eq!(refusal.code, ErrorCode::InvalidArgument);
     let receipt = world
         .store
         .session_select_model_receipt(command_id, request_digest, request_json)

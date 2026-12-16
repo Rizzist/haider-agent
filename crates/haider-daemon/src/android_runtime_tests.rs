@@ -19,12 +19,14 @@ impl ProviderFactory for Factory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, haider_protocol::error::HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(&self.0) as Arc<dyn Provider>,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: true,
             initial_rotation: None,
             rotation_budget_consumed: false,

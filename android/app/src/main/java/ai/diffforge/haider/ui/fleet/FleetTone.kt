@@ -72,6 +72,7 @@ object FleetTone {
             SessionVisualState.Running -> colors.stateRunning
             SessionVisualState.NeedsInput -> colors.stateNeedsInput
             SessionVisualState.WaitingForNetwork -> colors.amber
+            SessionVisualState.WaitingForReset -> colors.amber
             SessionVisualState.Errored -> colors.stateErrored
             SessionVisualState.Idle -> colors.stateIdle
             SessionVisualState.Unknown -> colors.stateUnknown
@@ -85,6 +86,7 @@ object FleetTone {
             SessionVisualState.Running -> R.string.state_running
             SessionVisualState.NeedsInput -> R.string.state_needs_input
             SessionVisualState.WaitingForNetwork -> R.string.state_waiting_network
+            SessionVisualState.WaitingForReset -> R.string.state_waiting_reset
             SessionVisualState.Errored -> R.string.state_errored
             SessionVisualState.Idle -> R.string.state_idle
             SessionVisualState.Unknown -> R.string.state_unknown

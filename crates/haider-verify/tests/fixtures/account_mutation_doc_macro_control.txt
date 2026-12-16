@@ -1,0 +1,1 @@
+macro_rules! review_module { ($a:meta) => { #[$a] mod astra_path_helper { pub(super) fn observe() {} } }; } review_module!(doc = "ordinary module metadata");

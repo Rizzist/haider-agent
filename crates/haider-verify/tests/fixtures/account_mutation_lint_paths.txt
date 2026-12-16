@@ -1,0 +1,10 @@
+all
+clippy::all
+clippy::disallowed_method
+clippy::disallowed_methods
+clippy::style
+clippy_all
+clippy_style
+disallowed_methods
+style
+warnings

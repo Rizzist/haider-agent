@@ -606,8 +606,8 @@ fn capability_profile_variants_only_change_windows_process_descriptions() {
         (fixture, descriptions.len(), descriptions)
     }
 
-    // The only platform-conditioned pack field is the process_exec command
-    // schema description (`worker.rs:21882-21886`, #[cfg(unix)]/#[cfg(windows)]).
+    // The only platform-conditioned pack field is the compact process_exec
+    // shell-syntax hint in advertised_input_schema.
     // `fs_read`'s column field and wording are unconditional manifest/manual
     // content (`haider-tools/src/filesystem.rs:399-417`), so they must remain
     // byte-identical. `computer_manifest` is platform-described too
@@ -628,12 +628,12 @@ fn capability_profile_variants_only_change_windows_process_descriptions() {
     assert!(
         shared_descriptions
             .iter()
-            .all(|description| description.contains("/bin/zsh"))
+            .all(|description| description == "POSIX shell program")
     );
     assert!(
         windows_descriptions
             .iter()
-            .all(|description| description.contains("PowerShell"))
+            .all(|description| description == "Windows PowerShell program")
     );
     assert_eq!(
         shared, windows,
@@ -1285,12 +1285,14 @@ impl ProviderFactory for ModeProfileProviderFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(&self.provider) as Arc<dyn Provider>,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: Some(32_000),
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

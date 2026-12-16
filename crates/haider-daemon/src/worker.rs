@@ -24,6 +24,12 @@
 
 #[path = "worker_evidence.rs"]
 mod evidence_selection;
+#[path = "worker_limit_wait.rs"]
+mod usage_limit_wait;
+use usage_limit_wait::{
+    RecoveredLimitWait, RecoveredLimitWaitContext, recovered_limit_reset,
+    recovered_probe_preflight_limit, wait_for_recovered_limit_reset,
+};
 
 // Crate-level task regressions use the same durable selector as dispatch.
 #[cfg(all(test, unix))]
@@ -58,11 +64,17 @@ mod orchestration_runtime_tests;
 #[path = "pair_switch_runtime_tests.rs"]
 mod pair_switch_runtime_tests;
 #[cfg(test)]
+#[path = "quota_compaction_test_support.rs"]
+pub(crate) mod quota_compaction_test_support;
+#[cfg(test)]
 #[path = "session_transcript_runtime_tests.rs"]
 mod session_transcript_runtime_tests;
 #[cfg(test)]
 #[path = "wd_pdf_runtime_tests.rs"]
 mod wd_pdf_runtime_tests;
+#[cfg(test)]
+#[path = "worker_limit_wait_tests.rs"]
+pub(crate) mod worker_limit_wait_tests;
 #[cfg(all(test, feature = "rss-census"))]
 #[path = "worker_rss_census_tests.rs"]
 mod worker_rss_census_tests;
@@ -284,6 +296,8 @@ fn trace_windows_process_publish(kind: &str, run_id: &RunId) {
 
 /// A provider resolved and pinned for one logical turn (R6).
 pub struct ResolvedTurnProvider {
+    /// Catalog producer captured for the actual serving credential before construction.
+    pub model_catalog_key: Option<String>,
     pub provider: Arc<dyn Provider>,
     pub provider_name: String,
     pub model: String,
@@ -293,6 +307,7 @@ pub struct ResolvedTurnProvider {
     pub account_alias: Option<String>,
     /// Immutable creation identity of the resolved stored credential.
     pub account_incarnation: Option<u64>,
+    pub quota_account: Option<haider_core::UsageMeterAccount>,
     /// True only when provider construction selected the synthesized custom
     /// no-auth account rather than a stored credential.
     pub active_no_auth: bool,
@@ -313,6 +328,18 @@ pub(crate) struct AcceptedCompaction {
     pub accepted_seq: u64,
     pub worker_generation: u64,
     pub branch_id: Option<BranchId>,
+}
+
+/// A quota admission retains the observed serving account for this run.
+/// The selector is local to resume; it never pins the session's next turn.
+pub(crate) fn quota_wait_account_alias(metadata: &SessionMetadataV1) -> Option<&str> {
+    metadata.account_alias.as_deref().or_else(|| {
+        metadata.model_catalog_key.as_ref()?;
+        metadata
+            .resolved_route_seen
+            .then_some(metadata.resolved_route_alias.as_deref())
+            .flatten()
+    })
 }
 
 /// Injectable, turn-scoped provider resolver (R6/R8): initial resolution
@@ -340,6 +367,86 @@ pub trait ProviderFactory: Send + Sync {
         &self,
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError>;
+
+    /// Resolve quota coordinates without constructing or requesting a provider.
+    async fn quota_account(
+        &self,
+        _metadata: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        Ok(None)
+    }
+
+    /// Read the quota context of the admitted run, independently of today's
+    /// default. Ordinary new turns continue to use `quota_account`.
+    async fn quota_account_for_wait(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        let mut scoped = metadata.clone();
+        scoped.account_alias = quota_wait_account_alias(metadata).map(str::to_owned);
+        self.quota_account(&scoped).await
+    }
+
+    /// Resolve the captured quota target without changing the durable pin.
+    /// Alternate-account admission uses its separate confirmation path.
+    async fn resolve_for_quota_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        degrade: WebCapabilityDegrade,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        let mut scoped = metadata.clone();
+        scoped.account_alias = quota_wait_account_alias(metadata).map(str::to_owned);
+        self.resolve_for_turn_with_web(&scoped, degrade).await
+    }
+
+    /// Existing account status, read without a provider request. A selected
+    /// limited alias enters a durable run wait before first transport.
+    fn limited_usage_limit(
+        &self,
+        _provider: &str,
+        _alias: &str,
+        _model: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        None
+    }
+
+    /// Record a genuine usage rejection without requesting another rotation.
+    /// Return the resulting saved health, including an unchanged status when
+    /// account consistency refused the write, so a wait can recognize repair.
+    async fn record_usage_park(
+        &self,
+        _account: &str,
+        _limit: &haider_provider::UsageLimitInfo,
+        _quota_account: Option<&haider_core::UsageMeterAccount>,
+    ) -> Result<Option<haider_protocol::credential::CredentialStatus>, HaiderError> {
+        Ok(None)
+    }
+
+    /// Local eligibility for a parked run. Same-account repair requires a
+    /// confirmed whole usage context; alternate routing does not assign health
+    /// to the current account. Resolution journals the rotation after wakeup.
+    async fn parked_account_resume_cause(
+        &self,
+        _metadata: &SessionMetadataV1,
+        _current_account: &str,
+        _parked_limit: Option<&haider_provider::UsageLimitInfo>,
+        _quota_account: Option<&haider_core::UsageMeterAccount>,
+        _health_at_park: Option<&haider_protocol::credential::CredentialStatus>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        None
+    }
+
+    /// Resolve a parked account again, retaining its rejected window so a
+    /// healthy alternate remains reachable after an unconfirmed account save.
+    async fn resolve_for_usage_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        degrade: WebCapabilityDegrade,
+        _account: &str,
+        _limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        self.resolve_for_turn_with_web(metadata, degrade).await
+    }
 
     /// W-B: pair resolution with the session's web-capability degrades in
     /// hand, so a latched anthropic degrade clears the native web-tools
@@ -656,6 +763,7 @@ impl ProviderPairSwitchCommitter for DaemonProviderPairSwitchCommitter {
             // Preserve a later next-turn choice while fencing this active
             // run against concurrent explicit rebinds.
             expected_pair: Some((switch.from_provider.clone(), switch.from_model.clone())),
+            quota_wait: None,
             automatic_run: Some(haider_store::AutomaticRunSelection {
                 run_id: switch.run_id.clone(),
                 branch_id: self.branch_id.clone(),
@@ -875,6 +983,41 @@ impl std::fmt::Debug for DaemonContextCompactor {
 }
 
 impl DaemonContextCompactor {
+    async fn dispatch_budget(&self, run_id: &RunId, input_tokens: u64) -> Result<u64, HaiderError> {
+        let Some(pair) = self
+            .store
+            .hub()
+            .run_output_pair(self.store.session_id(), run_id)
+            .await?
+        else {
+            return Ok(self.max_tokens.min(8_192));
+        };
+        if !pair.quota_budget_owned {
+            return Ok(self.max_tokens.min(8_192));
+        }
+        let mut metadata = fresh_turn_metadata(&self.store).await?;
+        pair.restore_metadata(&mut metadata)?;
+        if pair.provider != self.usage_scope.provider || pair.model_coordinate() != self.model {
+            return Err(HaiderError::new(
+                ErrorCode::RunNotActive,
+                "quota wait compaction route differs from the admitted run",
+                false,
+            ));
+        }
+        self.store
+            .hub()
+            .quota_dispatch_budget(
+                &metadata,
+                self.usage_account
+                    .as_ref()
+                    .map(haider_protocol::ids::CredentialAlias::as_str),
+                pair.budget_ceiling(),
+                input_tokens,
+            )
+            .await
+            .map(|budget| budget.min(8_192))
+    }
+
     async fn append_compaction_narrative(
         &self,
         correlation: &ProviderRequestAttemptV1,
@@ -1273,6 +1416,7 @@ impl DaemonContextCompactor {
             prefix_digests,
             cache_epoch,
             request_view_epoch: None,
+            request_local_start: None,
             header_epoch: String::new(),
             compaction_epoch,
             provider: self.usage_scope.provider.clone(),
@@ -1823,7 +1967,7 @@ impl ContextCompactor for DaemonContextCompactor {
             self.agent_id.as_ref(),
         )
         .await?;
-        let previous_stable_history_end = previous_provider_view
+        let mut previous_stable_history_end = previous_provider_view
             .as_ref()
             .and_then(|view| usize::try_from(view.stable_history_end).ok())
             .or_else(|| {
@@ -1863,12 +2007,32 @@ impl ContextCompactor for DaemonContextCompactor {
             prefix_digests.clone(),
             latest_compaction_summary_end,
         );
+        // The replay resends durable history without the main lane's
+        // request-local snapshot: anchor on the newest entry the previous
+        // request wrote before that snapshot, not on its full extent.
+        if let Some(view) = previous_provider_view.as_ref() {
+            let reusable =
+                haider_provider::reusable_previous_history_end(view, &cache_metadata.cache_epoch);
+            if reusable != view.stable_history_end
+                && let Ok(reusable) = usize::try_from(reusable)
+            {
+                previous_stable_history_end =
+                    Some(reusable).filter(|end| *end <= covered_history_end);
+                cache_metadata.previous_stable_history_end = previous_stable_history_end;
+            }
+        }
+        let projected_input_tokens = estimate_provider_request_input_tokens(
+            &replay_messages,
+            &self.post_compaction_system_prompt,
+            self.post_compaction_tools.as_ref(),
+            &source_attachments,
+        );
         let mut request = TurnRequest {
             messages: replay_messages,
             model: self.model.clone(),
             // Round 5: a lossless summary of a near-window history needs
             // real output room — 4K forced truncation into total failure.
-            max_tokens: self.max_tokens.min(8_192),
+            max_tokens: self.dispatch_budget(run_id, projected_input_tokens).await?,
             system_prompt: self.post_compaction_system_prompt.clone(),
             tools: Vec::new(),
             // Round 5: the ACTOR resolved these exactly as the live lane
@@ -1878,12 +2042,6 @@ impl ContextCompactor for DaemonContextCompactor {
             cache_metadata: Some(cache_metadata.clone()),
             tool_result_image_projection: source_image_projection.clone(),
         };
-        let projected_input_tokens = estimate_provider_request_input_tokens(
-            &request.messages,
-            &request.system_prompt,
-            self.post_compaction_tools.as_ref(),
-            &request.attachments,
-        );
         let mut prepared = self
             .provider
             .prepare_turn_with_tools_owned(&mut request, &self.post_compaction_tools);
@@ -2109,24 +2267,26 @@ impl ContextCompactor for DaemonContextCompactor {
                     &[],
                     &self.post_compaction_grant_scope,
                 ));
+                let fallback_projected_input_tokens = estimate_provider_request_input_tokens(
+                    &degraded_messages,
+                    &fallback_system_prompt,
+                    &[],
+                    &[],
+                );
                 let fallback = TurnRequest {
                     messages: degraded_messages,
                     model: self.model.clone(),
                     // Round 6: the degraded path needs the SAME output room
                     // as the replay — truncation is truncation either way.
-                    max_tokens: self.max_tokens.min(8_192),
+                    max_tokens: self
+                        .dispatch_budget(run_id, fallback_projected_input_tokens)
+                        .await?,
                     system_prompt: fallback_system_prompt.clone(),
                     tools: Vec::new(),
                     attachments: Vec::new(),
                     cache_metadata: None,
                     tool_result_image_projection: fallback_image_projection,
                 };
-                let fallback_projected_input_tokens = estimate_provider_request_input_tokens(
-                    &fallback.messages,
-                    &fallback.system_prompt,
-                    &fallback.tools,
-                    &fallback.attachments,
-                );
                 let fallback_prefix_digests = PrefixDigests {
                     system: digest_json(&fallback_system_prompt),
                     tools: empty_tool_definitions_digest().to_owned(),
@@ -2857,6 +3017,12 @@ pub trait TurnToolFactory: Send + Sync {
         self.definitions().into()
     }
 
+    /// Optional rich documentation for this factory's own catalog. Injected
+    /// factories keep their declared descriptions/schemas unless they opt in.
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        None
+    }
+
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -2993,6 +3159,10 @@ impl TurnToolFactory for ConfiguredToolExposureFactory {
 
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         self.inner.shared_definitions()
+    }
+
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        self.inner.discovery_details()
     }
 
     fn initial_tool_exposure(&self) -> Option<Vec<String>> {
@@ -3353,6 +3523,11 @@ struct PendingTurn {
     checkpoint: Option<RequestInputCheckpoint>,
     partial_stream: Option<PartialStreamCheckpoint>,
     route_wait: Option<RouteWaitCheckpoint>,
+    /// Outer `Some` means startup recovered a provider usage-limit park;
+    /// inner `None` means the provider did not give a reset instant.
+    limit_wait_until_ms: Option<Option<u64>>,
+    limit_wait_selection: Option<(String, String, Option<String>, String, bool)>,
+    limit_wait_partial: Option<haider_protocol::reply::ReplyText>,
     child_wait: Option<ChildWaitCheckpoint>,
     committed_answer: Option<haider_protocol::envelope::RawEnvelope>,
     provider_requests_already_made: usize,
@@ -3427,6 +3602,9 @@ impl PendingTurn {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made: 0,
@@ -3455,6 +3633,9 @@ impl PendingTurn {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made: 0,
@@ -3805,6 +3986,9 @@ impl WorkerManagerHandle {
             checkpoint: Some(checkpoint),
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer,
             provider_requests_already_made: 0,
@@ -3831,6 +4015,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: Some(partial_stream),
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer,
             provider_requests_already_made: 0,
@@ -3855,6 +4042,46 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
+            child_wait: None,
+            committed_answer: None,
+            provider_requests_already_made: 0,
+            provider_request_ordinal_already_made,
+            workflow_continuation: false,
+            admission_retry: false,
+            recovery_ready: Some(completed),
+            recovering: true,
+        })?;
+        response.await.map_err(|_| manager_stopped())?
+    }
+
+    pub(crate) async fn recover_limit_wait(
+        &self,
+        wait: crate::turn_recovery::RecoveredLimitWait,
+    ) -> Result<(), HaiderError> {
+        let crate::turn_recovery::RecoveredLimitWait {
+            accepted,
+            until_ms,
+            provider,
+            account,
+            model,
+            window,
+            partial,
+            provider_request_ordinal: provider_request_ordinal_already_made,
+            resumed_already,
+        } = wait;
+        let (completed, response) = oneshot::channel();
+        self.send_recovery(PendingTurn {
+            accepted,
+            prompt_run_id: None,
+            checkpoint: None,
+            partial_stream: None,
+            route_wait: None,
+            limit_wait_until_ms: Some(until_ms),
+            limit_wait_selection: Some((provider, account, model, window, resumed_already)),
+            limit_wait_partial: partial,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made: 0,
@@ -3881,6 +4108,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: Some(route_wait),
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made,
@@ -3906,6 +4136,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made,
@@ -3931,6 +4164,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made,
@@ -3970,6 +4206,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: Some(child_wait),
             committed_answer: None,
             provider_requests_already_made: 0,
@@ -4528,6 +4767,7 @@ async fn drain_accepted_without_handoff(hub: &SessionHub) -> Result<(), HaiderEr
                             | RunState::PermissionRequired { .. }
                             | RunState::Waiting {
                                 reason: haider_protocol::state::WaitReason::LocalChild
+                                    | haider_protocol::state::WaitReason::UsageLimit { .. }
                             }
                     )
             })
@@ -5006,6 +5246,7 @@ async fn run_supervisor(
     } = retirement;
     let mut queue = VecDeque::<PendingTurn>::new();
     let mut active: Option<ActiveTurn> = None;
+    let mut recovered_limit_wait: Option<RecoveredLimitWait> = None;
     let device_id = DeviceId::new(format!(
         "worker-{}-{}-{}",
         lease.session_id(),
@@ -5082,7 +5323,7 @@ async fn run_supervisor(
         if active.is_none() {
             queued_budget_arm = None;
         }
-        if active.is_none() && !stopping {
+        if active.is_none() && recovered_limit_wait.is_none() && !stopping {
             if let Some(pending) = deferred_shell.pop_front() {
                 if let Err(error) = perform_shell_exec(
                     &metadata,
@@ -5119,6 +5360,32 @@ async fn run_supervisor(
                 let branch_id = pending.accepted.branch_id.clone();
                 let mut recovery_ready = pending.recovery_ready.take();
                 let recovering = pending.recovering;
+                if let Some(until_ms) = pending.limit_wait_until_ms.take() {
+                    let store = lease.clone();
+                    let device = device_id.clone();
+                    let ids = Arc::clone(&event_ids);
+                    let selection = pending.limit_wait_selection.clone();
+                    let factory = Arc::clone(&dependencies.provider_factory);
+                    recovered_limit_wait = Some(RecoveredLimitWait {
+                        pending,
+                        reset: Box::pin(async move {
+                            wait_for_recovered_limit_reset(
+                                RecoveredLimitWaitContext {
+                                    store: &store,
+                                    factory: factory.as_ref(),
+                                    device_id: &device,
+                                    event_ids: &ids,
+                                    run_id: &run_id,
+                                    branch_id: branch_id.as_ref(),
+                                },
+                                until_ms,
+                                selection.as_ref(),
+                            )
+                            .await
+                        }),
+                    });
+                    break;
+                }
                 if pending.accepted.disposition == haider_core::TurnAdmissionDisposition::Queued {
                     match lease
                         .consume_queued_turn(run_id.clone(), event_ids.next(), device_id.clone())
@@ -5348,6 +5615,7 @@ async fn run_supervisor(
         }
 
         if active.is_none()
+            && recovered_limit_wait.is_none()
             && queue.is_empty()
             && deferred_shell.is_empty()
             && !rescan_needed
@@ -5568,6 +5836,7 @@ async fn run_supervisor(
                                     })
                                     | Some(RunState::Waiting {
                                         reason: haider_protocol::state::WaitReason::NetworkUnavailable
+                                            | haider_protocol::state::WaitReason::UsageLimit { .. }
                                     })
                             ) {
                                 if let Some(parked) = active.take() {
@@ -5933,6 +6202,25 @@ async fn run_supervisor(
             }
         } else {
             tokio::select! {
+                reset = recovered_limit_reset(&mut recovered_limit_wait) => {
+                    if let Some(wait) = recovered_limit_wait.take() {
+                        match reset {
+                            Ok(true) => queue.push_front(wait.pending),
+                            Ok(false) => {},
+                            Err(error) => {
+                                let run_id = &wait.pending.accepted.run_id;
+                                tracing::error!(%run_id, ?error, "recovered limit wait failed");
+                                let failed = failed_resumption_payloads(&lease, lease.session_id(), run_id, &error).await;
+                                if let Ok(mut payloads) = failed {
+                                    payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
+                                    if append_payloads(&lease, &device_id, run_id, wait.pending.accepted.branch_id.as_ref(), &event_ids, payloads).await.is_ok() {
+                                        let _ = append_session_idle(&lease, &device_id, &event_ids, true).await;
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
                 () = &mut adoption, if adoption_pending => {
                     adoption_pending = false;
                 }
@@ -6033,6 +6321,7 @@ async fn run_supervisor(
                     }
                     Some(SupervisorCommand::Shutdown) | None => {
                         stopping = true;
+                        parked_checkpoint |= recovered_limit_wait.take().is_some();
                         let last = cancel_durable_queued_turns(
                             &mut queue,
                             &lease,
@@ -6058,16 +6347,25 @@ async fn run_supervisor(
                     }
                 }
                 changed = cancellation_wakes.changed() => {
-                    if changed.is_ok()
-                        && reconcile_durable_cancellations(
+                    if changed.is_ok() {
+                        // Drop only the ended run's recovery future. Its
+                        // account lookup may remain pending indefinitely;
+                        // another queued run's cancellation must not free it.
+                        if let Some(wait) = &recovered_limit_wait
+                            && durable_run_state(&lease, &wait.pending.accepted.run_id).await
+                                .is_some_and(|state| state == RunState::Cancelling || state.is_terminal())
+                        {
+                            recovered_limit_wait = None;
+                        }
+                        if reconcile_durable_cancellations(
                             &mut queue,
                             &lease,
                             &device_id,
                             &event_ids,
                             None,
-                        ).await
-                    {
-                        signal_queued_budget_change(&mut queue_epoch, &queue_changed);
+                        ).await {
+                            signal_queued_budget_change(&mut queue_epoch, &queue_changed);
+                        }
                     }
                 }
             }
@@ -6132,6 +6430,23 @@ async fn admit_pending(
     active_run: Option<&RunId>,
     mut pending: PendingTurn,
 ) -> bool {
+    if pending.limit_wait_until_ms.is_some() {
+        if queue.len() >= SUPERVISOR_CAPACITY {
+            if let Some(ready) = pending.recovery_ready.take() {
+                let _ = ready.send(Err(HaiderError::new(
+                    ErrorCode::Busy,
+                    "recovered usage-limit wait could not enter the supervisor queue",
+                    true,
+                )));
+            }
+            return false;
+        }
+        if let Some(ready) = pending.recovery_ready.take() {
+            let _ = ready.send(Ok(()));
+        }
+        queue.push_back(pending);
+        return true;
+    }
     if pending.checkpoint.is_some()
         || pending.partial_stream.is_some()
         || pending.route_wait.is_some()
@@ -8889,22 +9204,14 @@ async fn fail_shell_exec(
 /// Everything outside the three native families speaks the chat-completions
 /// dialect, whose wire accepts the `openai-compatible` tag.
 fn accepted_opaque_provider(provider_name: &str) -> &'static str {
-    use haider_provider::{
-        GEMINI_PROVIDER_NAME, OPENAI_COMPATIBLE_PROVIDER_NAME, OPENAI_OAUTH_PROVIDER_NAME,
-        OPENAI_PROVIDER_NAME,
-    };
-    match provider_name {
-        ANTHROPIC_PROVIDER_NAME | ANTHROPIC_OAUTH_PROVIDER_NAME => ANTHROPIC_PROVIDER_NAME,
-        OPENAI_PROVIDER_NAME | OPENAI_OAUTH_PROVIDER_NAME => OPENAI_PROVIDER_NAME,
-        GEMINI_PROVIDER_NAME => GEMINI_PROVIDER_NAME,
-        _ => OPENAI_COMPATIBLE_PROVIDER_NAME,
-    }
+    haider_provider::opaque_provider_family(provider_name)
 }
 
 /// Drops provider-opaque blocks minted by a DIFFERENT provider family from
 /// the compiled prompt (G3/LT3), and with them any message left empty — an
 /// empty assistant content array is itself a wire error. Same-family facts
 /// pass through untouched: this is a strip, never a rewrite.
+#[cfg(test)]
 fn strip_foreign_provider_opaque(messages: &mut Vec<Message>, provider_name: &str) {
     let accepted = accepted_opaque_provider(provider_name);
     for message in messages.iter_mut() {
@@ -8929,34 +9236,7 @@ fn strip_foreign_provider_opaque_projection(
     let _phase = haider_platform::phase_trace::scope(
         haider_platform::phase_trace::Phase::ProviderViewCompile,
     );
-    let stable_before = projection.stable_history_end;
-    let current_before = projection.current_user_start;
-    let summary_before = projection.latest_compaction_summary_end;
-    let accepted = accepted_opaque_provider(provider_name);
-    let mut boundary_map = Vec::with_capacity(projection.messages.len().saturating_add(1));
-    boundary_map.push(0usize);
-    let mut retained = 0usize;
-    for message in &projection.messages {
-        let survives = message.blocks.iter().any(|block| {
-            !matches!(
-                block,
-                haider_protocol::provider::Block::ProviderOpaque { provider, .. }
-                    if provider != accepted
-            )
-        });
-        retained = retained.saturating_add(usize::from(survives));
-        boundary_map.push(retained);
-    }
-    strip_foreign_provider_opaque(&mut projection.messages, provider_name);
-    let remap = |boundary: usize| {
-        boundary_map
-            .get(boundary.min(boundary_map.len().saturating_sub(1)))
-            .copied()
-            .unwrap_or(projection.messages.len())
-    };
-    projection.stable_history_end = remap(stable_before);
-    projection.current_user_start = remap(current_before);
-    projection.latest_compaction_summary_end = summary_before.map(remap);
+    projection.retain_opaque_family(accepted_opaque_provider(provider_name));
 }
 
 #[cfg(test)]
@@ -9123,6 +9403,9 @@ async fn start_turn(
         checkpoint,
         partial_stream,
         route_wait,
+        limit_wait_until_ms: _,
+        limit_wait_selection,
+        limit_wait_partial,
         child_wait,
         mut committed_answer,
         provider_requests_already_made,
@@ -9171,7 +9454,7 @@ async fn start_turn(
     // The selection fence fixes the native pair at pickup and makes the
     // durable pin visible to rebind before provider resolution can suspend.
     // Recovery reuses that pin rather than the mutable next-turn selection.
-    let (mut pinned_metadata, run_rebind_seq) = {
+    let (mut pinned_metadata, run_rebind_seq, admitted_route) = {
         let _selection = lease
             .hub()
             .lock_workflow_selection(lease.session_id())
@@ -9184,12 +9467,13 @@ async fn start_turn(
         let needs_pin = recorded_pair.as_ref().is_none_or(|pair| !pair.complete_pin);
         // An already-started legacy native run also owns its reconstructed
         // pair. A native turn that is still queued has no legacy start boundary.
-        if let Some(pair) = recorded_pair
-            .as_ref()
-            .filter(|pair| pair.durably_pinned || headless.is_none())
-        {
+        if let Some(pair) = recorded_pair.as_ref().filter(|pair| {
+            pair.durably_pinned || headless.is_none() || limit_wait_selection.is_some()
+        }) {
+            // The quota wake durably adopts its selection before RunResumed.
+            // Every startup restores that pair, including a crash after resume.
             pair.restore_metadata(&mut fresh)?;
-        } else if let Some(context) = headless.as_ref() {
+        } else if let Some(context) = headless.as_ref().filter(|_| limit_wait_selection.is_none()) {
             if let Some(legacy) = recorded_pair.as_ref() {
                 fresh.max_tokens_source = legacy.source;
             }
@@ -9249,12 +9533,18 @@ async fn start_turn(
             })],
         )
         .await?;
-        let rebind_seq = lease
+        let pair = lease
             .hub()
             .run_output_pair(lease.session_id(), &accepted.run_id)
-            .await?
-            .map_or(0, |pair| pair.latest_rebind_seq);
-        (fresh, rebind_seq)
+            .await?;
+        // Capture proof with the restored coordinates. A newer rebind during
+        // provider resolution remains a later request-boundary change; it
+        // cannot make this already-admitted startup a fresh authority bind.
+        let admitted_route = pair
+            .as_ref()
+            .is_some_and(|pair| pair.provider == fresh.provider && pair.model == fresh.model);
+        let rebind_seq = pair.map_or(0, |pair| pair.latest_rebind_seq);
+        (fresh, rebind_seq, admitted_route)
     };
     pinned_metadata.context_economy = refresh_context_economy_from_journal(
         lease,
@@ -9264,13 +9554,18 @@ async fn start_turn(
     .await?;
     if let Some(context) = headless.as_ref() {
         let spec = &context.spec;
-        provider_rebind::pin_headless_turn_metadata(
-            &mut pinned_metadata,
-            spec,
-            lease,
-            &accepted.run_id,
-        )
-        .await?;
+        // A quota wake has the same live-selection contract after restart as
+        // in the actor: explicit model/account changes made while parked
+        // must not be overwritten by the original headless specification.
+        if limit_wait_selection.is_none() {
+            provider_rebind::pin_headless_turn_metadata(
+                &mut pinned_metadata,
+                spec,
+                lease,
+                &accepted.run_id,
+            )
+            .await?;
+        }
         let exhaustion = match context.exhausted.clone() {
             Some(exhausted) => Some(exhausted),
             None => check_run_budget(lease, &accepted.run_id, spec, context.accepted_at_ms).await?,
@@ -9621,7 +9916,6 @@ async fn start_turn(
     let session_id = lease.session_id().clone();
     let run_id = accepted.run_id.clone();
     let provider = resolved.provider_name.clone();
-    let explicitly_rebound = metadata.provider_rebind_id.is_some();
     let lockdown = haider_platform::phase_trace::measure(
         haider_platform::phase_trace::Phase::LockdownBindActivate,
         async move {
@@ -9630,7 +9924,7 @@ async fn start_turn(
                     &hub,
                     &session_id,
                     &run_id,
-                    explicitly_rebound,
+                    admitted_route,
                     &provider,
                     provider_policy,
                     &save,
@@ -9832,12 +10126,28 @@ async fn start_turn(
     // the old family's facts (openai encrypted reasoning, gemini signed
     // parts, anthropic thinking blocks), so they are stripped here, before
     // the request, instead of failing every turn on the new pair.
-    strip_foreign_provider_opaque_projection(&mut compiled, &resolved.provider_name);
+    let provider_capabilities = resolved.provider.capabilities().await;
+    let wire_provider = if provider_capabilities.provider == "fake" {
+        &resolved.provider_name
+    } else {
+        &provider_capabilities.provider
+    };
+    strip_foreign_provider_opaque_projection(&mut compiled, wire_provider);
     let compiled_stable_history_end = compiled.stable_history_end;
     let compiled_current_user_start = compiled.current_user_start;
     let compiled_compaction_summary_end = compiled.latest_compaction_summary_end;
     let mut messages = compiled.messages;
-    let provider_capabilities = resolved.provider.capabilities().await;
+    if let Some(partial) = limit_wait_partial {
+        // The incomplete item is already journaled and shown to the user.
+        // Resume by asking for only the suffix, as the live mid-stream path
+        // does, rather than replaying the original response from its start.
+        messages.push(Message::assistant(vec![
+            haider_protocol::provider::Block::Text { text: partial },
+        ]));
+        messages.push(Message::user_text(
+            "The previous response was interrupted. Continue exactly where it stopped without repeating any completed text.",
+        ));
+    }
     if let Some(prewarm) = prewarm {
         let _ = prewarm.await;
     }
@@ -10089,11 +10399,7 @@ async fn start_turn(
     )
     .with_event_ids(Arc::clone(&event_ids));
     let route_epoch = lease
-        .commit_turn_resolved_route(
-            &accepted.run_id,
-            metadata,
-            resolved.account_alias.as_deref(),
-        )
+        .commit_turn_provider_route(&accepted.run_id, metadata, &resolved)
         .await?;
     config.selection_epoch = Some(route_epoch);
     let mut route_selection = metadata.clone();
@@ -10106,11 +10412,16 @@ async fn start_turn(
     // durable rebind sequence still owns the run. Only adopt a fresher
     // sequence when it describes the exact route resolved by this factory.
     config.provider_rebind_seq = run_rebind_seq;
-    if let Some(pair) = lease
+    // Routing and the initial reserve share one turn-setup snapshot.
+    // Request dispatch still reads current quota ownership and account limits.
+    let (turn_run_pair, run_pair_reader) = lease
         .hub()
-        .run_output_pair(lease.session_id(), &accepted.run_id)
-        .await?
-    {
+        .open_run_output_pair_reader(lease.session_id(), &accepted.run_id)
+        .await?;
+    let quota_budget_owned = turn_run_pair
+        .as_ref()
+        .is_some_and(|pair| pair.quota_budget_owned);
+    if let Some(pair) = turn_run_pair {
         let mut current = route_selection.clone();
         pair.restore_route(&mut current)?;
         if pair.provider == route_selection.provider
@@ -10134,6 +10445,32 @@ async fn start_turn(
         .and_then(|context| context.spec.agent_spawn.clone());
     config.provider_route_epoch = metadata.provider_rebind_id.clone();
     config.provider_deadline = provider_deadline;
+    let (profile_limit_wait_enabled, profile_limit_wait_max_ms) = lease.hub().limit_wait_settings();
+    config.limit_wait_enabled = profile_limit_wait_enabled
+        && !headless
+            .as_ref()
+            .is_some_and(|context| context.spec.budget.no_limit_wait);
+    config.limit_wait_max_ms = headless
+        .as_ref()
+        .and_then(|context| context.spec.budget.limit_wait_max_ms)
+        .or(profile_limit_wait_max_ms);
+    config.usage_limit_meter = lease
+        .hub()
+        .usage_report_service()
+        .map_err(hub_error)?
+        .map(|service| service as Arc<dyn haider_core::UsageLimitMeter>);
+    config.quota_account = resolved.quota_account.clone();
+    config.preflight_usage_limit = recovered_probe_preflight_limit(
+        limit_wait_selection.as_ref(),
+        &resolved,
+        resolved.account_alias.as_deref().and_then(|alias| {
+            dependencies.provider_factory.limited_usage_limit(
+                &resolved.provider_name,
+                alias,
+                &resolved.model,
+            )
+        }),
+    );
     let provider_request_state = provider_derived_request_state(
         &resolved.provider_name,
         &provider_capabilities,
@@ -10192,7 +10529,11 @@ async fn start_turn(
             .as_ref()
             .map(|_| std::path::PathBuf::from(&metadata.cwd));
     }
-    config.reserved_output_tokens = metadata.max_tokens;
+    config.reserved_output_tokens = if quota_budget_owned {
+        1
+    } else {
+        metadata.max_tokens
+    };
     if let Some(window) = config.context_window
         && config.reserved_output_tokens >= window
     {
@@ -10237,6 +10578,9 @@ async fn start_turn(
         inputs,
         discovery,
     );
+    if let Some(details) = dependencies.tool_factory.discovery_details() {
+        config.install_tool_discovery_details(details);
+    }
     // Cache prefix law: common policy is the complete system prompt; native
     // semantics follow in the advertised schemas. Session/task/identity state
     // follows as a volatile user message, after providers have rendered the
@@ -10393,7 +10737,10 @@ async fn start_turn(
             Arc::clone(&dependencies.provider_factory),
             metadata.clone(),
             web_degrade,
-        ),
+        )
+        .with_run_pair_reader(run_pair_reader)?
+        .with_active_no_auth(resolved.active_no_auth)
+        .with_turn_selection(Arc::clone(&turn_selection)),
     ));
     config.provider_attempt_resolver = resolved.attempt_resolver;
     config.compaction_promotion = resolved.compaction_promotion;
@@ -13418,10 +13765,14 @@ fn missing_usage_budget_exhaustion(
 async fn wait_for_budget(
     receiver: &mut Option<oneshot::Receiver<RunBudgetExhaustedV1>>,
 ) -> RunBudgetExhaustedV1 {
-    if let Some(receiver) = receiver.take()
-        && let Ok(exhausted) = receiver.await
-    {
-        return exhausted;
+    if let Some(active_receiver) = receiver.as_mut() {
+        // Another supervisor select arm can win while this wait is pending.
+        // Keep the receiver in ActiveTurn until its notification completes.
+        let result = active_receiver.await;
+        *receiver = None;
+        if let Ok(exhausted) = result {
+            return exhausted;
+        }
     }
     std::future::pending().await
 }
@@ -15116,6 +15467,7 @@ pub(crate) struct RegisteredTool {
 struct RegisteredToolCatalog {
     tools: Arc<[RegisteredTool]>,
     provider_definitions: Arc<[ToolDefinition]>,
+    discovery_definitions: Arc<[ToolDefinition]>,
     provider_definition_pack: Arc<ToolDefinitionPack>,
     routes: HashMap<String, RegisteredToolRoute>,
     tool_indices: HashMap<String, usize>,
@@ -15347,7 +15699,7 @@ impl TurnToolPackCache {
                 .find(|tool| tool.name == "tool_script")
                 .cloned()
                 .unwrap_or_else(|| {
-                    tool_script_definition_for_names(registered_tools(), Some(&children))
+                    advertised_tool_script_definition_for_names(registered_tools(), Some(&children))
                 }),
             snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
             children,
@@ -16101,7 +16453,10 @@ impl OrchestrationToolCatalog {
         let mut catalog = PreparedOrchestrationCatalog {
             definitions: Vec::new(),
             projection: Arc::new(OrchestrationCatalogProjection {
-                definition: tool_script_definition_for_names(registered_tools(), Some(&children)),
+                definition: advertised_tool_script_definition_for_names(
+                    registered_tools(),
+                    Some(&children),
+                ),
                 snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
                 children,
             }),
@@ -16217,6 +16572,16 @@ impl haider_core::ToolCatalogProjection for OrchestrationToolCatalog {
 
 fn tool_script_definition(entries: &[RegisteredTool]) -> ToolDefinition {
     tool_script_definition_for_names(entries, None)
+}
+
+/// Compact model-facing wrappers; runtime snapshots keep the full manifests.
+fn advertised_tool_script_definition_for_names(
+    entries: &[RegisteredTool],
+    child_tools: Option<&[String]>,
+) -> ToolDefinition {
+    let mut definition = tool_script_definition_for_names(entries, child_tools);
+    definition.input_schema = advertised_input_schema(&definition.name, &definition.input_schema);
+    definition
 }
 
 fn tool_script_definition_for_names(
@@ -16401,7 +16766,7 @@ fn scoped_orchestration_tool_packs(
         let definition = scoped_definitions
             .entry(children)
             .or_insert_with_key(|children| {
-                tool_script_definition_for_names(registered_tools(), Some(children))
+                advertised_tool_script_definition_for_names(registered_tools(), Some(children))
             });
         definitions
             .iter()
@@ -16459,6 +16824,18 @@ fn registered_tool_catalog() -> &'static RegisteredToolCatalog {
             .map(|entry| provider_definition(&entry.manifest))
             .collect::<Vec<_>>()
             .into();
+        let discovery_definitions = tools
+            .iter()
+            // Its wrapper catalog is grant-scoped per turn. Discovery must use
+            // that scoped definition, never the global wrapper inventory.
+            .filter(|entry| entry.route != RegisteredToolRoute::ToolScript)
+            .map(|entry| ToolDefinition {
+                name: entry.manifest.name.clone(),
+                description: discovery_description(&entry.manifest),
+                input_schema: entry.manifest.input_schema.clone(),
+            })
+            .collect::<Vec<_>>()
+            .into();
         let provider_definition_pack = Arc::new(ToolDefinitionPack {
             digest: canonical_tool_definitions_digest(&provider_definitions),
             definitions: Arc::clone(&provider_definitions),
@@ -16475,6 +16852,7 @@ fn registered_tool_catalog() -> &'static RegisteredToolCatalog {
         RegisteredToolCatalog {
             tools,
             provider_definitions,
+            discovery_definitions,
             provider_definition_pack,
             routes,
             tool_indices,
@@ -17213,10 +17591,13 @@ fn bounded_search_preview(text: String) -> (String, bool) {
     }
 }
 
-/// Compact native schema. Keep call constraints and parameter semantics:
-/// with no duplicate manual these are the model's only bound disclosures.
-/// Presentation metadata such as titles/examples is omitted.
+/// Model-facing schema only. The registry retains the complete manifest for
+/// dispatch/validation and discovery. String bounds and defaults need not be
+/// repeated on every provider request; structure and parameter semantics do.
 pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
+    if let serde_json::Value::Array(schemas) = schema {
+        return serde_json::Value::Array(schemas.iter().map(stub_schema).collect());
+    }
     let serde_json::Value::Object(map) = schema else {
         return schema.clone();
     };
@@ -17224,24 +17605,14 @@ pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
     for key in [
         "type",
         "enum",
+        "const",
         "required",
         "description",
         "minimum",
         "maximum",
-        "minLength",
-        "maxLength",
         "minItems",
         "maxItems",
         "pattern",
-        "default",
-        "additionalProperties",
-        "anyOf",
-        "oneOf",
-        "allOf",
-        "not",
-        "if",
-        "then",
-        "else",
     ] {
         if let Some(value) = map.get(key) {
             out.insert(key.to_owned(), value.clone());
@@ -17256,6 +17627,19 @@ pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
     }
     if let Some(items) = map.get("items") {
         out.insert("items".to_owned(), stub_schema(items));
+    }
+    for key in ["additionalProperties", "not", "if", "then", "else"] {
+        if let Some(value) = map.get(key) {
+            out.insert(key.to_owned(), stub_schema(value));
+        }
+    }
+    for key in ["anyOf", "oneOf", "allOf"] {
+        if let Some(serde_json::Value::Array(schemas)) = map.get(key) {
+            out.insert(
+                key.to_owned(),
+                serde_json::Value::Array(schemas.iter().map(stub_schema).collect()),
+            );
+        }
     }
     serde_json::Value::Object(out)
 }
@@ -17397,11 +17781,11 @@ pub(crate) fn loom_run_tail(workflow: &haider_protocol::loom::LoomWorkflow) -> S
         .map_or(tail, |elided| elided.text)
 }
 
-fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
+fn usage_description(manifest: &ToolManifest) -> String {
     // One native description per tool, with structural schemas. Preserve the
     // actbias what/when descriptions verbatim. Other tools inherit the former
     // manual's semantics without repeating signatures already in the schema.
-    let description = match manifest.name.as_str() {
+    match manifest.name.as_str() {
         // Act-bias: keep the model-native discovery and mutation affordances
         // self-explanatory. These descriptions are pinned verbatim.
         "fs_glob" | "fs_search" | "fs_write" | "fs_edit" | "write" | "edit" | "fs_path" => {
@@ -17410,12 +17794,144 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
         _ => tool_manual_line(&manifest.name)
             .and_then(|line| line.split_once(" — ").map(|(_, usage)| usage.to_owned()))
             .unwrap_or_else(|| manifest.description.clone()),
+    }
+}
+
+fn discovery_description(manifest: &ToolManifest) -> String {
+    let usage = usage_description(manifest);
+    if manifest.name == "spawn_subagent" {
+        // Keep landed child-lifetime/cancel guidance and selector/workflow
+        // keywords in explicit discovery, outside the provider's native prose.
+        format!("{} {usage}", manifest.description)
+    } else {
+        usage
+    }
+}
+
+fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
+    let description = match manifest.name.as_str() {
+        "spawn_subagent" => HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION.into(),
+        "process_exec" if crate::android_policy::enabled() => {
+            "Run an Android system-shell command as the app UID; Ask by default, 600 s / 1 MiB. Foreground only. Call list_tools for containment details.".into()
+        }
+        "process_exec" => {
+            "Run a shell command; 60 s / 1 MiB observation, then task_id. task_output/task_kill manage it; timeout_ms sets a hard wall. list_tools has teardown details.".into()
+        }
+        "list_tools" => {
+            "List authorized tool names; filter by name/keyword to describe and enable matching tools for this session. Permissions are unchanged.".into()
+        }
+        "task_outcome" => {
+            "End this run with failure (exit 1) and a reason. Call alone with no pending tools; finish normally for success.".into()
+        }
+        "fs_read" => {
+            "Read numbered UTF-8 lines (64 KiB / 2,000 lines); offset/limit page lines, column continues long lines. Secrets stay redacted.".into()
+        }
+        "todo_write" => {
+            "Replace the whole plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.".into()
+        }
+        _ => usage_description(manifest),
     };
     ToolDefinition {
         name: manifest.name.clone(),
         description,
-        input_schema: stub_schema(&manifest.input_schema),
+        input_schema: advertised_input_schema(&manifest.name, &manifest.input_schema),
     }
+}
+
+fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json::Value {
+    let mut input_schema = stub_schema(schema);
+    if let Some(mut orchestration) = schema.get("x-haider-orchestration").cloned() {
+        if let Some(wrappers) = orchestration["wrappers"].as_array_mut() {
+            for wrapper in wrappers {
+                if let Some(name) = wrapper["tool"].as_str().map(str::to_owned) {
+                    wrapper["input_schema"] =
+                        advertised_input_schema(&name, &wrapper["input_schema"]);
+                }
+            }
+        }
+        input_schema["x-haider-orchestration"] = orchestration;
+    }
+    if name == "fs_search" {
+        if let Some(properties) = input_schema["properties"].as_object_mut() {
+            for alias in ["query", "root", "file_glob"] {
+                properties.remove(alias);
+            }
+        }
+        if let Some(schema) = input_schema.as_object_mut() {
+            schema.remove("anyOf");
+        }
+        input_schema["required"] = serde_json::json!(["pattern"]);
+    }
+    // Repeated prose for self-explanatory fields belongs in discovery. Keep
+    // guidance for fields whose names do not specify their call semantics.
+    let redundant_descriptions: &[&str] = match name {
+        "process_exec" => &["cwd", "background", "name", "timeout_ms"],
+        _ => &[],
+    };
+    for field in redundant_descriptions {
+        if let Some(property) = input_schema
+            .get_mut("properties")
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|properties| properties.get_mut(*field))
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            property.remove("description");
+        }
+    }
+    if name == "process_exec"
+        && let Some(description) = input_schema
+            .get_mut("properties")
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|properties| properties.get_mut("command"))
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|command| command.get_mut("description"))
+    {
+        // Shell syntax is needed to form a valid command, especially on
+        // Windows. Android already names its system shell in the tool prose.
+        #[cfg(unix)]
+        let shell_hint = "POSIX shell program";
+        #[cfg(windows)]
+        let shell_hint = "Windows PowerShell program";
+        *description = shell_hint.into();
+    }
+    if name == "fs_search" {
+        input_schema["properties"]["mode"]["description"] = "Regex: max 1024 UTF-8 bytes.".into();
+        input_schema["properties"]["multiline"]["description"] =
+            "^/$ anchor each physical line.".into();
+    }
+    if name == "spawn_subagent" {
+        for (field, description) in [
+            ("background", "Return a durable child handle immediately."),
+            (
+                "wait_ms",
+                "Wait up to this many ms; expiry leaves the child running.",
+            ),
+        ] {
+            if let Some(property) = input_schema
+                .get_mut("properties")
+                .and_then(serde_json::Value::as_object_mut)
+                .and_then(|properties| properties.get_mut(field))
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                property.insert("description".into(), description.into());
+            }
+        }
+    }
+    if name == "todo_write" {
+        if let Some(schema) = input_schema["properties"]["items"].as_object_mut() {
+            schema.remove("description");
+        }
+        if let Some(fields) =
+            input_schema["properties"]["items"]["items"]["properties"].as_object_mut()
+        {
+            for field in fields.values_mut() {
+                if let Some(schema) = field.as_object_mut() {
+                    schema.remove("description");
+                }
+            }
+        }
+    }
+    input_schema
 }
 
 struct ToolDefinitionView {
@@ -18051,6 +18567,9 @@ impl TurnToolFactory for AndroidToolFactory {
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         registered_provider_definitions()
     }
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
+    }
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -18116,6 +18635,10 @@ impl TurnToolFactory for BrokerToolFactory {
         registered_provider_definitions()
     }
 
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
+    }
+
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -18175,6 +18698,10 @@ impl TurnToolFactory for InjectedComputerBrokerToolFactory {
         registered_provider_definitions()
     }
 
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
+    }
+
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -18230,6 +18757,10 @@ impl TurnToolFactory for InjectedMobileBrokerToolFactory {
 
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         registered_provider_definitions()
+    }
+
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
     }
 
     async fn create(
@@ -23687,11 +24218,7 @@ impl ToolDispatcher for BrokerToolDispatcher {
                             "child parent has no run boundary",
                         )
                     })?;
-                active.restore_route(&mut active_parent)?;
-                active_parent.provider = active.provider;
-                active_parent.model = active.model;
-                active_parent.max_tokens = active.max_tokens;
-                active_parent.max_tokens_source = active.source;
+                active.restore_metadata(&mut active_parent)?;
             }
             let child_metadata = match self
                 .delegation

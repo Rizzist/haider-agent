@@ -451,6 +451,60 @@ impl ModelSelectionAuthority {
         {
             return None;
         }
+        self.remote_model_settings_catalog_key(provider, model)
+    }
+
+    /// Retain the serving account for listed models even if a custom
+    /// endpoint supplies only IDs. Unlisted advisory literals have no owner.
+    pub(crate) fn quota_account_catalog_key(&self, provider: &str, model: &str) -> Option<String> {
+        let model = self.canonical_model(provider, model);
+        let summary = self
+            .summaries
+            .iter()
+            .find(|summary| summary.provider == provider)?;
+        let scope = summary.catalog_scope.as_ref()?;
+        if !summary.catalog_is_account_scoped() {
+            return scope.source_key.as_ref().map(|_| scope.key.clone());
+        }
+        // Public model facts may be shared, but a quota run still admits one
+        // serving account incarnation. Its catalog coordinate carries that target.
+        if scope.source_key.is_some()
+            && matches!(
+                haider_provider::provider_catalog_definition(provider),
+                haider_provider::ProviderCatalogDefinition::Public { .. }
+                    | haider_provider::ProviderCatalogDefinition::Offline { .. }
+            )
+        {
+            return summary
+                .catalog_scope
+                .as_ref()
+                .map(|scope| scope.key.clone());
+        }
+        self.model_catalog_key(provider, model)
+            .or_else(|| self.remote_model_settings_catalog_key(provider, model))
+    }
+
+    /// Selection can permit advisory passthrough. Resume still requires
+    /// membership after scoping the listing to the serving route.
+    pub(crate) fn quota_catalog_lists_model(&self, provider: &str, model: &str) -> bool {
+        let model = self.canonical_model(provider, model);
+        self.summaries.iter().any(|summary| {
+            summary.provider == provider && summary.models.iter().any(|row| row == model)
+        })
+    }
+
+    /// A maintained name alone cannot replace a private listing.
+    pub(crate) fn quota_catalog_facts_match(&self, provider: &str, model: &str, key: &str) -> bool {
+        self.summaries
+            .iter()
+            .find(|summary| summary.provider == provider)
+            .is_some_and(|summary| {
+                !summary.catalog_is_account_scoped()
+                    || self.quota_account_catalog_key(provider, model).as_deref() == Some(key)
+            })
+    }
+
+    fn remote_model_settings_catalog_key(&self, provider: &str, model: &str) -> Option<String> {
         let model = self.canonical_model(provider, model);
         let summary = self
             .summaries

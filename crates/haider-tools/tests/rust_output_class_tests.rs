@@ -5,6 +5,7 @@ use haider_tools::{
     OutputAdapter, REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes,
     reduce_command_output, task_completion_digest_for_command,
 };
+use subset_wave::wave_output_route;
 fn padded(body: &str) -> String {
     format!("{}{body}", "   Checking dependency v0.1.0\n".repeat(100))
 }
@@ -101,6 +102,11 @@ fn shell_compiler_output_retains_reported_totals_for_each_crate() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
+    subset_wave::assert_wave(&output);
+    assert_eq!(
+        reduced.adapter,
+        wave_output_route::output_adapter("process_exec", &output)
+    );
     assert!(
         reduced
             .text
@@ -112,7 +118,10 @@ fn shell_compiler_output_retains_reported_totals_for_each_crate() {
             .contains("due to 1 previous error; 1 warning emitted")
     );
     assert!(reduced.text.contains("src/a.rs:2:3") && reduced.text.contains("src/b.rs:5:6"));
-    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
+    assert!(reduced.text.starts_with("rust:"));
+    assert!(reduced.text.contains("rustc reported 3 errors"));
+    assert!(reduced.text.contains("rustc reported 4 warnings"));
+    assert!(reduced.text.contains("same cause: 2 diagnostics"));
     assert!(reduced.text.contains("could not compile `a`"));
     assert!(reduced.text.contains("could not compile `b`"));
     assert!(!reduced.text.contains("all shown"));
@@ -170,34 +179,59 @@ fn cargo_process_failure_keeps_its_cause_without_invented_total() {
 }
 
 #[test]
-fn shell_compiler_output_keeps_all_fitting_warning_locations() {
-    let mut output = padded("");
-    for index in 0..13 {
+fn shell_compiler_output_caps_warning_locations_and_keeps_the_total() {
+    // One warning exercises body-only omission; thirteen also exercise the
+    // ten-location cap. The original thirteen-warning fixture is retained.
+    for warning_count in [1, 13] {
+        let mut output = padded("");
+        for index in 0..warning_count {
+            output.push_str(&format!(
+                "warning: unused value {index}\n  --> src/w{index}.rs:2:3\n   |\n2  | let value = 1;\n   |     ^^^^^\n\n"
+            ));
+        }
+        output.push_str("error[E0308]: mismatch\n  --> src/main.rs:8:9\nhelp: change the type\n");
+        let noun = if warning_count == 1 {
+            "warning"
+        } else {
+            "warnings"
+        };
         output.push_str(&format!(
-            "warning: unused value {index}\n  --> src/w{index}.rs:2:3\n   |\n2  | let value = 1;\n   |     ^^^^^\n\n"
+            "error: could not compile `fixture` due to 1 previous error; {warning_count} {noun} emitted\n"
         ));
+        let reduced = reduce_command_output(
+            "process_exec",
+            "cargo check",
+            &output,
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        subset_wave::assert_wave(&output);
+        assert_eq!(
+            reduced.adapter,
+            wave_output_route::output_adapter("process_exec", &output)
+        );
+        let shown = warning_count.min(10);
+        for index in 0..shown {
+            assert!(reduced.text.contains(&format!("src/w{index}.rs:2:3")));
+        }
+        for index in shown..warning_count {
+            assert!(!reduced.text.contains(&format!("src/w{index}.rs:2:3")));
+        }
+        assert!(reduced.text.contains("src/main.rs:8:9"));
+        assert_eq!(reduced.text.matches("warning: unused").count(), shown);
+        assert!(reduced.text.contains(&format!(
+            "shown 1 of 1 errors, {shown} of {warning_count} warnings"
+        )));
+        assert!(
+            reduced.text.contains("task_output"),
+            "warning repair detail requires paging: {}",
+            reduced.text
+        );
     }
-    output.push_str("error[E0308]: mismatch\n  --> src/main.rs:8:9\nhelp: change the type\n");
-    output.push_str(
-        "error: could not compile `fixture` due to 1 previous error; 13 warnings emitted\n",
-    );
-    let reduced = reduce_command_output(
-        "process_exec",
-        "cargo check",
-        &output,
-        true,
-        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
-    );
-    for index in 0..13 {
-        assert!(reduced.text.contains(&format!("src/w{index}.rs:2:3")));
-    }
-    assert!(reduced.text.contains("src/main.rs:8:9"));
-    assert_eq!(reduced.text.matches("warning: unused").count(), 13);
-    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
 }
 
 #[test]
-fn fitting_shell_clippy_output_keeps_policy_and_all_locations() {
+fn fitting_shell_clippy_output_groups_policy_and_keeps_all_locations() {
     let mut output = padded("");
     for (index, lint) in ["lint_one", "lint_one", "lint_two"].iter().enumerate() {
         output.push_str(&format!(
@@ -211,9 +245,15 @@ fn fitting_shell_clippy_output_keeps_policy_and_all_locations() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    assert_eq!(reduced.text.matches("index.html#lint_one").count(), 2);
+    subset_wave::assert_wave(&output);
+    assert_eq!(
+        reduced.adapter,
+        wave_output_route::output_adapter("process_exec", &output)
+    );
+    assert_eq!(reduced.text.matches("index.html#lint_one").count(), 1);
     assert_eq!(reduced.text.matches("index.html#lint_two").count(), 1);
     assert_eq!(reduced.text.matches("src/main.rs:").count(), 3);
+    assert!(reduced.text.contains("same cause: 2 diagnostics"));
 }
 
 #[test]

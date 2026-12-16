@@ -38,6 +38,19 @@ def record():
 
 
 class FeatureTraceSummaryTests(unittest.TestCase):
+    def test_unmeasured_retention_is_distinct_from_zero(self):
+        trace = record()
+        fields = ("quota_wait_and_partial_reply_bytes", "run_provider_selection_fold_bytes",
+                  "usage_meter_cache_and_flight_bytes", "account_lifecycle_and_catalog_cache_bytes",
+                  "delivery_queue_and_deferred_reply_bytes", "tool_registry_discovery_definition_bytes")
+        for field in fields:
+            with self.subTest(field=field):
+                self.assertIsNone(snapshot(trace)[field])  # Older trace without the field.
+                trace["rss_census"][field] = None
+                self.assertIsNone(snapshot(trace)[field])
+                trace["rss_census"][field] = 0
+                self.assertEqual(snapshot(trace)[field], 0)
+
     def test_allocator_slack_and_overlap_are_explicit(self):
         result = snapshot(record())
         self.assertEqual(result["allocator_default_zone_free_but_allocated_bytes"], 100)

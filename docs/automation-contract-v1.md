@@ -1,5 +1,22 @@
 # Haider automation contract v1
 
+## Usage-limit waits (v0.0.973)
+
+Treat `run_parked` and `run_state.waiting.reason = usage_limit` as live run
+facts. They include the provider, local account alias, quota window, reset
+source, and an optional Unix-millisecond reset time. Continue observing the
+same run until `run_resumed` and ultimately a terminal state arrive. A null
+reset time means bounded periodic re-probing, not failure. `credit_offer` is
+information only; a controller must not infer purchase approval. JSONL adds
+a final `haider.run.v1` summary after the terminal envelope, with
+`limit_waits` listing every park. No new RPC method is required.
+
+The default is automatic waiting for session and weekly windows with no total
+cap. A run can use `--no-limit-wait` or `--limit-wait-max <duration>`. The
+profile `config.json` accepts `limit_wait_enabled: false` and an optional
+positive `limit_wait_max_ms`; these settings apply to all sessions after a
+daemon restart. A per-run bound overrides the profile bound for that run.
+
 Status: orchestrator-facing guide for wire protocol `v = 1`  
 Byte authority: `crates/haider-rpc/tests/fixtures/wire_transcript.json` and
 `client_contract_methods_v1.json`; the caching declaration comes from

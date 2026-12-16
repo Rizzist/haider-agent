@@ -1,8 +1,10 @@
 #![allow(clippy::expect_used)]
+use base64::Engine as _;
 use haider_tools::{OutputAdapter, reduce_command_output, task_completion_digest_for_command};
 use sha2::Digest as _;
-#[path = "support/wave_output_route.rs"]
-mod wave_output_route;
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
+use subset_wave::wave_output_route;
 #[test]
 fn unclassified_compiler_views_retain_wave_diagnostics_around_test_output() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r14");
@@ -73,17 +75,43 @@ fn unclassified_compiler_views_retain_wave_diagnostics_around_test_output() {
                 .join(file),
         )
         .expect("compiler output");
+        let chunks = raw
+            .as_bytes()
+            .chunks(haider_tools::PROCESS_OUTPUT_CHUNK_BYTES)
+            .map(|chunk| haider_tools::ProcessOutputChunk {
+                stream: haider_protocol::item::OutputStream::Stdout,
+                chunk_b64: base64::engine::general_purpose::STANDARD.encode(chunk),
+            })
+            .collect::<Vec<_>>();
+        let raw = haider_tools::redact_process_output(&chunks).expect("redacted compiler output");
         let command = row["command"].as_str().expect("recorded command");
         let view = reduce_command_output("process_exec", command, &raw, true, 65536);
         assert_eq!(
             view.adapter,
             wave_output_route::output_adapter("process_exec", &raw)
         );
-        let first_diagnostic = raw.find("\nerror").expect("compiler diagnostic") + 1;
-        assert!(
-            view.text.starts_with(&raw[first_diagnostic..]),
-            "fitting unclassified compiler output must retain complete diagnostic context: {file}"
-        );
+        subset_wave::assert_wave(&raw);
+        for marker in row["marks"].as_array().expect("compiler markers") {
+            if marker["class"].as_str() == Some("must") {
+                let marker = marker["line"].as_str().expect("marker text");
+                assert!(
+                    view.text.contains(marker),
+                    "{file}: lost compiler context {marker}"
+                );
+            }
+        }
+        if file.starts_with("26-") {
+            assert!(
+                view.text.contains("same cause:"),
+                "{file}: repeated causes must group"
+            );
+        } else {
+            let first_diagnostic = raw.find("\nerror").expect("compiler diagnostic") + 1;
+            assert!(
+                view.text.starts_with(&raw[first_diagnostic..]),
+                "{file}: singleton compiler context changed"
+            );
+        }
     }
 }
 

@@ -372,19 +372,6 @@ impl PartialEq<&str> for OutputText {
     }
 }
 
-impl OutputText {
-    pub fn split_lf(&self) -> impl Iterator<Item = Self> + '_ {
-        self.text.split('\n').map(|line| {
-            let mut row = self.part(line);
-            let end = (line.as_ptr() as usize - self.text.as_ptr() as usize) + line.len();
-            if self.as_bytes().get(end) == Some(&b'\n') {
-                row.set_ending(self.slice(end..end + 1));
-            }
-            row
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

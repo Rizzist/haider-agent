@@ -6,13 +6,11 @@
         "additionalProperties": false,
         "properties": {
           "after_seq": {
-            "default": 0,
             "description": "Exclusive journal cursor; use next_after_seq from the prior page",
             "minimum": 0,
             "type": "integer"
           },
           "limit": {
-            "default": 100,
             "description": "Maximum number of journal envelopes to read",
             "maximum": 1024,
             "minimum": 1,
@@ -20,8 +18,6 @@
           },
           "session_id": {
             "description": "Session ID in the current profile",
-            "maxLength": 256,
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -33,5 +29,5 @@
       "name": "session_transcript"
     }
   ],
-  "digest": "e1905c979ea61d7f4df0b78520290f9feb578f05d56ae64ae53d9c7e80a1feed"
+  "digest": "2152515f62e01dc0ec2dcca69f3e6ca112f23b6b465804e71b15730235413c7d"
 }

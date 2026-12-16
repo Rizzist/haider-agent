@@ -31,12 +31,26 @@ class CancelCoordinateTest {
     }
 
     @Test
+    fun `waiting for reset keeps the exact cancel coordinates and Stop affordance`() {
+        val parked = SessionRow(
+            id = "s-parked",
+            runId = "run-limit",
+            runState = "waiting_for_reset",
+            workerGeneration = 9,
+        )
+        val coordinates = TurnCancel.coordinates(parked)!!
+        assertEquals("run-limit", coordinates.runId)
+        assertEquals(9L, coordinates.workerGeneration)
+        assertTrue(parked.hasActiveRun)
+    }
+
+    @Test
     fun `a retained terminal run id never offers Stop`() {
         for (state in listOf("idle", "cancelled", "errored", "unknown", "future_state", null)) {
             assertNull(state, TurnCancel.coordinates(SessionRow(id = "s", runId = "completed-run",
                 runState = state, workerGeneration = 6)))
         }
-        for (state in listOf("running", "waiting_for_route", "parked_permission", "parked_input", "effect_unknown")) {
+        for (state in listOf("running", "waiting_for_route", "waiting_for_reset", "parked_permission", "parked_input", "effect_unknown")) {
             assertEquals("live-run", TurnCancel.coordinates(SessionRow(id = "s", runId = "live-run",
                 runState = state, workerGeneration = 6))?.runId)
         }

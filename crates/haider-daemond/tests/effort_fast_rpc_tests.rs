@@ -39,12 +39,14 @@ impl ProviderFactory for RoutingFactory {
             .get(&metadata.provider)
             .unwrap_or_else(|| panic!("no injected fake for provider {}", metadata.provider));
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: fake.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

@@ -7,7 +7,7 @@ use super::*;
 use haider_core::ProviderRebindResolver as _;
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum BoundaryMode {
+pub(crate) enum BoundaryMode {
     Native,
     Headless,
     Legacy,
@@ -64,8 +64,8 @@ pub(super) async fn start_ordering_run(
             .expect("typed");
         let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
         let pin = haider_protocol::session::RunOutputPairPinnedV1 {
-            resolved_model: None,
-            model_catalog_key: None,
+            resolved_model: metadata.resolved_model.clone(),
+            model_catalog_key: metadata.model_catalog_key.clone(),
             provider: metadata.provider.clone(),
             model: metadata.model.clone(),
             max_tokens: metadata.max_tokens,
@@ -88,7 +88,7 @@ pub(super) async fn start_ordering_run(
     }
 }
 
-pub(super) async fn ordering_rebind(
+pub(crate) async fn ordering_rebind(
     hub: &SessionHub,
     sid: &SessionId,
     generation: u64,
@@ -418,6 +418,7 @@ async fn core_continues_on_healthy_rebind_when_pre_resolved_fallback_is_declined
     }));
     config.provider_attempt_resolver = Some(Arc::new(StaleAutomaticFallback {
         target: haider_core::ProviderPairSwitchTarget {
+            quota_account: None,
             model_catalog_key: None,
             output_budget: None,
             provider: stale_provider.clone(),
@@ -630,6 +631,7 @@ async fn automatic_target_transaction_fences_rebind_after_route_read() {
             provider: "fake".into(),
             model: "switched-model".into(),
             expected_pair: Some(("fake".into(), "initial-model".into())),
+            quota_wait: None,
             automatic_run: Some(haider_store::AutomaticRunSelection {
                 run_id: run,
                 branch_id: None,

@@ -798,6 +798,14 @@ impl AnthropicProvider {
         })
     }
 
+    /// Exercise subscription classification on a synthetic loopback transport.
+    #[cfg(test)]
+    pub(crate) fn with_test_subscription_auth(mut self) -> Self {
+        assert!(self.api_url.starts_with("http://127.0.0.1:"));
+        self.auth_mode = AnthropicAuthMode::OAuthBearer;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn new_subscription_with_dns_resolver(
         credential: SecretHandle,
@@ -1702,17 +1710,61 @@ impl AnthropicProvider {
                 .get(RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
+            let limit_headers = response.headers().clone();
+            let received_at_ms = crate::unix_time_ms();
             let error = match read_error_body_bounded(response).await {
-                Ok(body) => replay_anthropic_http_error(status, retry_after.as_deref(), &body),
+                Ok(body) => {
+                    let mut error =
+                        replay_anthropic_http_error(status, retry_after.as_deref(), &body);
+                    if matches!(
+                        error.kind,
+                        ProviderErrorKind::RateLimited
+                            | ProviderErrorKind::Overloaded
+                            | ProviderErrorKind::Transport
+                    ) && let Some(delay_ms) =
+                        crate::limit_signal::retry_after_ms(&limit_headers, received_at_ms)
+                    {
+                        error = error.with_retry_after_ms(Some(delay_ms));
+                    }
+                    if matches!(self.auth_mode, AnthropicAuthMode::OAuthBearer)
+                        && error.kind == ProviderErrorKind::RateLimited
+                    {
+                        error = error.with_usage_limit(crate::limit_signal::anthropic(
+                            &limit_headers,
+                            &body,
+                            received_at_ms,
+                        ));
+                    }
+                    error
+                }
                 Err(error) => classify_http_body_read_error(status, retry_after.as_deref(), error),
             };
-            return Err(error.with_http_metadata(status, request_id.as_deref()));
+            let error = if matches!(self.auth_mode, AnthropicAuthMode::OAuthBearer)
+                && error.kind == ProviderErrorKind::RateLimited
+                && error.usage_limit.is_none()
+            {
+                error.with_usage_limit(crate::limit_signal::anthropic(
+                    &limit_headers,
+                    &[],
+                    received_at_ms,
+                ))
+            } else {
+                error
+            };
+            return Err(crate::limit_signal::with_message_fallback(
+                error,
+                &limit_headers,
+                received_at_ms,
+                received_at_ms,
+            )
+            .with_http_metadata(status, request_id.as_deref()));
         }
 
         let (sender, receiver) = mpsc::channel(STREAM_CAPACITY);
         let account = self.account.clone();
         let chunk_idle_timeout = self.transport_config.chunk_idle_timeout;
         let semantic_progress_timeout = self.transport_config.semantic_progress_timeout;
+        let oauth = matches!(self.auth_mode, AnthropicAuthMode::OAuthBearer);
         let context = AnthropicStreamContext {
             sse: crate::SseRequestContext::capture(self.route_gating()),
             pending_binding_route,
@@ -1724,7 +1776,10 @@ impl AnthropicProvider {
                 sender,
                 chunk_idle_timeout,
                 semantic_progress_timeout,
-                native_computer,
+                StreamFeatures {
+                    native_computer,
+                    oauth,
+                },
                 context,
             )
             .await;
@@ -1751,7 +1806,12 @@ fn anthropic_cache_controls_would_emit(
     payload: &serde_json::Value,
     plan: &crate::InlineBreakpointPlan,
 ) -> bool {
-    if plan.mark_system && request.system_prompt.is_some() {
+    if plan.mark_system
+        && request
+            .system_prompt
+            .as_ref()
+            .is_some_and(|text| !text.is_empty())
+    {
         return true;
     }
     if plan.mark_final_tool
@@ -1776,12 +1836,7 @@ fn anthropic_cache_controls_would_emit(
             && request.messages[*boundary - 1]
                 .blocks
                 .last()
-                .is_some_and(|block| {
-                    !matches!(
-                        block,
-                        haider_protocol::provider::Block::ProviderOpaque { .. }
-                    )
-                })
+                .is_some_and(crate::cachemaxxing::anthropic_cache_endpoint_eligible)
             && messages[*boundary - 1]
                 .get("content")
                 .and_then(serde_json::Value::as_array)
@@ -1804,16 +1859,10 @@ fn apply_anthropic_cache_controls(
     let Some(metadata) = request.cache_metadata.as_ref() else {
         return false;
     };
-    let plan = crate::plan_inline_breakpoints(
-        &metadata.provider,
-        &request.model,
-        &request.messages,
-        metadata.cacheable_history_end(),
-        metadata.previous_stable_history_end,
-        metadata.latest_compaction_summary_end,
-        request.system_prompt.is_some(),
+    let plan = crate::cachemaxxing::plan_anthropic_request_breakpoints(
+        request,
+        metadata,
         has_tools || web_tools,
-        metadata.stable_prefix_tokens,
     );
     let Some(object) = payload.as_object_mut() else {
         return false;
@@ -1868,12 +1917,7 @@ fn apply_anthropic_cache_controls(
             if request.messages[boundary - 1]
                 .blocks
                 .last()
-                .is_none_or(|block| {
-                    matches!(
-                        block,
-                        haider_protocol::provider::Block::ProviderOpaque { .. }
-                    )
-                })
+                .is_none_or(|block| !crate::cachemaxxing::anthropic_cache_endpoint_eligible(block))
             {
                 continue;
             }
@@ -1946,33 +1990,16 @@ impl AnthropicProvider {
         let mut full_payload =
             crate::AttachmentMovePayload::new(rendered_payload, attachment_moves);
         let metadata = request.cache_metadata.as_ref()?;
-        let ledger_plan = crate::plan_inline_breakpoints(
-            &metadata.provider,
-            &request.model,
-            &request.messages,
-            metadata.cacheable_history_end(),
-            metadata.previous_stable_history_end,
-            metadata.latest_compaction_summary_end,
-            request.system_prompt.is_some(),
-            !tools.is_empty(),
-            metadata.stable_prefix_tokens,
-        );
-        let wire_plan = crate::plan_inline_breakpoints(
-            &metadata.provider,
-            &request.model,
-            &request.messages,
-            metadata.cacheable_history_end(),
-            metadata.previous_stable_history_end,
-            metadata.latest_compaction_summary_end,
-            request.system_prompt.is_some(),
+        let plan = crate::cachemaxxing::plan_anthropic_request_breakpoints(
+            request,
+            metadata,
             !tools.is_empty() || self.web_tools,
-            metadata.stable_prefix_tokens,
         );
         let cache_ttl = self.request_cache_ttl(request);
         let will_emit = cache_ttl.is_some()
-            && anthropic_cache_controls_would_emit(request, &full_payload, &wire_plan);
+            && anthropic_cache_controls_would_emit(request, &full_payload, &plan);
         let boundaries = if will_emit {
-            ledger_plan.ledger_boundaries()
+            plan.ledger_boundaries()
         } else {
             Vec::new()
         };
@@ -2215,9 +2242,24 @@ fn model_capabilities(model: &str) -> ModelCapabilities {
     }
 }
 
-struct AnthropicStreamContext {
+#[derive(Default)]
+pub(super) struct StreamFeatures {
+    pub(super) native_computer: bool,
+    pub(super) oauth: bool,
+}
+
+pub(super) struct AnthropicStreamContext {
     sse: crate::SseRequestContext,
     pending_binding_route: Option<ThinkingBindingRoute>,
+}
+
+impl From<crate::SseRequestContext> for AnthropicStreamContext {
+    fn from(sse: crate::SseRequestContext) -> Self {
+        Self {
+            sse,
+            pending_binding_route: None,
+        }
+    }
 }
 
 async fn stream_response(
@@ -2226,7 +2268,7 @@ async fn stream_response(
     sender: mpsc::Sender<ProviderStreamItem>,
     chunk_idle_timeout: Duration,
     semantic_progress_timeout: Duration,
-    native_computer: bool,
+    features: StreamFeatures,
     context: AnthropicStreamContext,
 ) {
     stream_sse_source_with_native(
@@ -2235,13 +2277,17 @@ async fn stream_response(
         sender,
         chunk_idle_timeout,
         semantic_progress_timeout,
-        native_computer,
+        features,
         context,
     )
     .await;
 }
 
 pub(crate) trait SseChunkSource {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        None
+    }
+
     async fn next_chunk(
         &mut self,
         route_gating: crate::RouteGating,
@@ -2249,6 +2295,10 @@ pub(crate) trait SseChunkSource {
 }
 
 impl SseChunkSource for reqwest::Response {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        Some(self.headers())
+    }
+
     async fn next_chunk(
         &mut self,
         route_gating: crate::RouteGating,
@@ -2274,7 +2324,7 @@ pub(crate) async fn stream_sse_source<S: SseChunkSource>(
         sender,
         chunk_idle_timeout,
         semantic_progress_timeout,
-        false,
+        StreamFeatures::default(),
         AnthropicStreamContext {
             sse: crate::SseRequestContext::capture(route_gating),
             pending_binding_route: None,
@@ -2283,15 +2333,19 @@ pub(crate) async fn stream_sse_source<S: SseChunkSource>(
     .await;
 }
 
-async fn stream_sse_source_with_native<S: SseChunkSource>(
+pub(super) async fn stream_sse_source_with_native<S: SseChunkSource>(
     mut source: S,
     account: Option<CredentialAlias>,
     sender: mpsc::Sender<ProviderStreamItem>,
     chunk_idle_timeout: Duration,
     semantic_progress_timeout: Duration,
-    native_computer: bool,
+    features: StreamFeatures,
     context: AnthropicStreamContext,
 ) {
+    let StreamFeatures {
+        native_computer,
+        oauth,
+    } = features;
     let AnthropicStreamContext {
         sse,
         mut pending_binding_route,
@@ -2301,6 +2355,18 @@ async fn stream_sse_source_with_native<S: SseChunkSource>(
         turn_trace,
         idle_deadline,
     } = sse;
+    let limit_headers = source.limit_headers().cloned().unwrap_or_default();
+    let received_at_ms = crate::unix_time_ms();
+    let retry_after_ms = crate::limit_signal::retry_after_ms(&limit_headers, received_at_ms);
+    let header_limit = oauth
+        .then(|| {
+            crate::limit_signal::anthropic(
+                &limit_headers,
+                br#"{"error":{"type":"rate_limit_error"}}"#,
+                received_at_ms,
+            )
+        })
+        .flatten();
     let mut decoder = SseDecoder::with_native_computer(account, native_computer);
     let mut progress = crate::ProviderProgressClock::new(
         chunk_idle_timeout,
@@ -2318,7 +2384,15 @@ async fn stream_sse_source_with_native<S: SseChunkSource>(
                 if let Some(idle) = &idle_deadline {
                     idle.observe_items(&items);
                 }
-                send_items(&sender, items, &mut pending_binding_route).await;
+                send_items_with_limit(
+                    &sender,
+                    items,
+                    header_limit.as_ref(),
+                    retry_after_ms,
+                    Some((&limit_headers, received_at_ms)),
+                    &mut pending_binding_route,
+                )
+                .await;
                 return;
             }
             Ok(Some(Err(error))) => {
@@ -2358,18 +2432,65 @@ async fn stream_sse_source_with_native<S: SseChunkSource>(
         if crate::has_semantic_progress(&items) {
             progress.observe_semantic_progress();
         }
-        if !send_items(&sender, items, &mut pending_binding_route).await || decoder.is_terminal() {
+        if !send_items_with_limit(
+            &sender,
+            items,
+            header_limit.as_ref(),
+            retry_after_ms,
+            Some((&limit_headers, received_at_ms)),
+            &mut pending_binding_route,
+        )
+        .await
+            || decoder.is_terminal()
+        {
             return;
         }
     }
 }
 
-async fn send_items(
+#[cfg(test)]
+pub(crate) async fn send_items(
     sender: &mpsc::Sender<ProviderStreamItem>,
     items: Vec<ProviderStreamItem>,
+    oauth: bool,
+) -> bool {
+    let limit = oauth
+        .then(|| {
+            crate::limit_signal::anthropic(
+                &reqwest::header::HeaderMap::new(),
+                br#"{"error":{"type":"rate_limit_error"}}"#,
+                crate::unix_time_ms(),
+            )
+        })
+        .flatten();
+    send_items_with_limit(sender, items, limit.as_ref(), None, None, &mut None).await
+}
+
+async fn send_items_with_limit(
+    sender: &mpsc::Sender<ProviderStreamItem>,
+    items: Vec<ProviderStreamItem>,
+    header_limit: Option<&crate::UsageLimitInfo>,
+    retry_after_ms: Option<u64>,
+    message_context: Option<(&reqwest::header::HeaderMap, u64)>,
     pending_binding_route: &mut Option<ThinkingBindingRoute>,
 ) -> bool {
     for item in items {
+        let item = item.map_err(|mut error| {
+            if let Some((headers, received_at_ms)) = message_context {
+                error = crate::limit_signal::with_message_fallback(
+                    error,
+                    headers,
+                    received_at_ms,
+                    crate::unix_time_ms(),
+                );
+            }
+            if error.kind == ProviderErrorKind::RateLimited {
+                error = error.with_retry_after_ms(retry_after_ms);
+                crate::limit_signal::with_header_fallback(error, header_limit)
+            } else {
+                error
+            }
+        });
         if matches!(&item, Ok(crate::StreamEvent::Finish { .. })) && pending_binding_route.is_some()
         {
             // Reserve capacity first: a dropped receiver cannot publish a
@@ -2595,7 +2716,14 @@ pub fn replay_anthropic_http_error(
     body: &[u8],
 ) -> ProviderError {
     let parsed = serde_json::from_slice::<ErrorEnvelope>(body).ok();
-    let body_kind = parsed.as_ref().map(|envelope| envelope.error.kind.as_str());
+    let body_kind = parsed.as_ref().map(|envelope| {
+        let kind = envelope.error.kind.as_str();
+        if kind.trim().eq_ignore_ascii_case("rate_limit_error") {
+            "rate_limit_error"
+        } else {
+            kind
+        }
+    });
     let context_exceeded = parsed.as_ref().is_some_and(|envelope| {
         is_anthropic_context_error(&envelope.error.kind, &envelope.error.message)
     });
@@ -2626,7 +2754,9 @@ pub fn replay_anthropic_http_error(
         _ => match body_kind {
             Some("authentication_error") => ProviderErrorKind::Authentication,
             Some("permission_error") => ProviderErrorKind::PermissionDenied,
-            Some("rate_limit_error") => ProviderErrorKind::RateLimited,
+            Some(kind) if kind.trim().eq_ignore_ascii_case("rate_limit_error") => {
+                ProviderErrorKind::RateLimited
+            }
             Some("overloaded_error") => ProviderErrorKind::Overloaded,
             Some("api_error" | "timeout_error") => ProviderErrorKind::Transport,
             _ => ProviderErrorKind::InvalidRequest,
@@ -2908,3 +3038,7 @@ mod cache_reuse_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "anthropic_cache_efficiency_tests.rs"]
+mod cache_efficiency_tests;

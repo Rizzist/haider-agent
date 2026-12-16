@@ -1,6 +1,7 @@
 package ai.diffforge.haider.transport.rpc
 
 import ai.diffforge.haider.ui.chat.Role
+import ai.diffforge.haider.ui.chat.LimitWaitInfo
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -8,6 +9,78 @@ import org.junit.Test
 import java.nio.file.Files
 
 class EmbeddedTranscriptTest {
+    @Test fun usageLimitParkProjectsCountdownAndResumptionRemovesTheCard() {
+        val parked = TranscriptCache.displayProjection(obj(
+            "render" to obj("ui" to true), "run_id" to "run-limit",
+            "payload" to obj("type" to "run_parked", "until_ms" to 120_000,
+                "window" to "weekly_opus", "provider" to "anthropic-oauth",
+                "account" to "work-claude", "source" to "header", "credit_offer" to true,
+                "token" to "must-not-cache")))
+        assertFalse(parked.toString().contains("must-not-cache"))
+        val message = RpcUiMapping.messages(listOf(TranscriptCache.Entry(1, parked))).single()
+        val wait = message.limitWait!!
+        assertEquals("weekly_opus", wait.window)
+        assertEquals("work-claude", wait.account)
+        assertEquals("1m 0s", wait.countdown(60_000))
+        assertEquals("0m 59s", wait.countdown(61_000))
+        assertTrue(wait.creditOffer)
+        val resumed = TranscriptCache.displayProjection(obj("render" to obj("ui" to true),
+            "run_id" to "run-limit", "payload" to obj("type" to "run_resumed", "cause" to "reset")))
+        assertTrue(RpcUiMapping.messages(listOf(TranscriptCache.Entry(1, parked),
+            TranscriptCache.Entry(2, resumed))).isEmpty())
+    }
+
+    @Test fun usageCountdownHandlesExtremeClocksWithoutNegativeTime() {
+        val wait = LimitWaitInfo(Long.MAX_VALUE, "weekly", "provider", "account", "unknown", false)
+        assertEquals("106751991167d 7h 12m", wait.countdown(0))
+        assertEquals("106751991167d 7h 12m", wait.countdown(Long.MIN_VALUE))
+        assertEquals("0m 0s", wait.countdown(Long.MAX_VALUE))
+        assertEquals("0m 1s", wait.countdown(Long.MAX_VALUE - 1))
+        assertEquals("0m 0s", wait.copy(untilMs = -1).countdown(0))
+        assertEquals("0m 1s", wait.copy(untilMs = 1_001).countdown(1))
+        assertEquals("0m 2s", wait.copy(untilMs = 1_001).countdown(0))
+    }
+
+    @Test fun unknownUsageResetAndUnknownFutureEventRemainHonest() {
+        val parked = TranscriptCache.displayProjection(obj("render" to obj("ui" to true),
+            "run_id" to "run-unknown", "payload" to obj("type" to "run_parked",
+                "window" to "unknown", "provider" to "openai-oauth", "account" to "primary",
+                "source" to "unknown", "credit_offer" to false)))
+        val wait = RpcUiMapping.messages(listOf(TranscriptCache.Entry(1, parked))).single().limitWait!!
+        assertEquals("reset time unknown", wait.countdown(123_000))
+        assertEquals("unknown", wait.source)
+        assertFalse(wait.resetIsEstimated)
+        for (source in listOf("retry_after", "usage_meter", "message_parse", "unknown", "future_source")) {
+            assertTrue(wait.copy(untilMs = 123_000, source = source).resetIsEstimated)
+        }
+        for (source in listOf("header", "body_typed")) {
+            assertFalse(wait.copy(untilMs = 123_000, source = source).resetIsEstimated)
+        }
+        val future = TranscriptCache.displayProjection(obj("render" to obj("ui" to true),
+            "payload" to obj("type" to "future_wait_event", "account" to "must-not-cache")))
+        assertEquals("unrendered", future.optionalString("type"))
+        assertFalse(future.toString().contains("must-not-cache"))
+    }
+
+    @Test fun cancellingOrFailingAParkedRunRemovesItsWaitCard() {
+        val parked = TranscriptCache.displayProjection(obj("render" to obj("ui" to true),
+            "run_id" to "run-stop", "payload" to obj("type" to "run_parked",
+                "window" to "weekly", "provider" to "anthropic-oauth", "account" to "work",
+                "source" to "header", "until_ms" to 120_000)))
+        for (terminal in listOf("cancelled", "done", "errored")) {
+            val state = TranscriptCache.displayProjection(obj("render" to obj("ui" to true),
+                "run_id" to "run-stop", "payload" to obj("type" to "run_state", "state" to terminal)))
+            assertTrue(RpcUiMapping.messages(listOf(TranscriptCache.Entry(1, parked),
+                TranscriptCache.Entry(2, state))).isEmpty())
+        }
+        val failed = TranscriptCache.displayProjection(obj("render" to obj("ui" to true),
+            "run_id" to "run-stop", "payload" to obj("type" to "run_failed", "code" to "permission_denied")))
+        val messages = RpcUiMapping.messages(listOf(TranscriptCache.Entry(1, parked),
+            TranscriptCache.Entry(2, failed)))
+        assertEquals(1, messages.size)
+        assertNull(messages.single().limitWait)
+    }
+
     @Test fun actualFirstTurnProjectsCompleteTextWithoutDuplicateNodes() = runBlocking<Unit> {
         // API35 h.sock capture, with ephemeral identities and hidden payloads removed.
         val events = javaClass.getResourceAsStream("/integration-first-turn-v1.json")!!.use {

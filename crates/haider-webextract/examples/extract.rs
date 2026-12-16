@@ -1,3 +1,4 @@
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use std::{env, fs, process};
 
 fn main() {

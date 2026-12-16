@@ -47,6 +47,11 @@ pub use tool_exposure::{
 
 #[path = "task_outcome.rs"]
 mod task_outcome;
+#[path = "actor_limit_wait.rs"]
+mod usage_limit_wait;
+#[cfg(test)]
+use usage_limit_wait::usage_limit_reprobe_delay_ms;
+
 use task_outcome::{CompletedTool, ToolSettlement};
 
 #[path = "actor_tool_repair.rs"]
@@ -126,8 +131,8 @@ use haider_provider::{
     Message, PROVIDER_DEADLINE_SAFETY_MARGIN, PromptCacheMetadata, Provider, ProviderError,
     ProviderErrorKind, ProviderRequestOrdinal, ProviderStream, ProviderStreamItem,
     ProviderTimeoutReason, ROUTE_STATE_POLL_INTERVAL, ResolvedAttachment, ToolDefinition,
-    ToolResultImageProjection, TurnRequest, TurnTraceContext, apply_tool_result_image_budget,
-    before_provider_request_deadline, canonical_tool_definitions,
+    ToolResultImageProjection, TurnRequest, TurnTraceContext, UsageLimitInfo, UsageLimitSource,
+    apply_tool_result_image_budget, before_provider_request_deadline, canonical_tool_definitions,
     canonical_tool_definitions_digest, deadline_exhausted_error,
     degrade_tool_result_images_to_placeholders, effective_request_budget,
     has_stale_computer_screenshots, validate_provider_view_prefix,
@@ -2722,9 +2727,9 @@ const MAX_API_RETRIES: usize = 10;
 const RETRY_BASE_MS: u64 = 1_000;
 /// Backoff cap: a single wait never exceeds ~30s of computed delay.
 const RETRY_CEILING_MS: u64 = 30_000;
-/// Provider instructions are respected beyond the computed-jitter ceiling,
-/// but a daemon must not park one request indefinitely on an untrusted value.
-/// Values above one minute terminalize as retryable exhaustion.
+/// Provider instructions are respected beyond the computed-jitter ceiling.
+/// A rate-limit Retry-After above one minute identifies a window wait and
+/// parks the run; other retryable classes retain bounded exhaustion.
 const MAX_PROVIDER_RETRY_AFTER_MS: u64 = 60_000;
 /// Minimum percentage of the pre-compaction provider input footprint that a
 /// compaction must free. Below this bound, another compaction in the same turn
@@ -2830,6 +2835,18 @@ pub struct HarnessConfig {
     /// daemon derives it from headless/client budgets; interactive sessions
     /// leave it absent and retain provider-local timeout defaults.
     pub provider_deadline: Option<tokio::time::Instant>,
+    /// Usage-window parking is on by default; explicit run policy may opt out.
+    pub limit_wait_enabled: bool,
+    pub limit_wait_max_ms: Option<u64>,
+    /// Cached meter only. A failed request must never trigger a new usage
+    /// endpoint call merely to choose its reset.
+    pub usage_limit_meter: Option<Arc<dyn UsageLimitMeter>>,
+    /// The selected credential is already limited for this model. The
+    /// descriptor was read locally, without an upstream request.
+    pub preflight_usage_limit: Option<UsageLimitInfo>,
+    /// A previously limited selected alias may wait before its first
+    /// provider request, preserving the same run and prompt context.
+    pub preflight_limit_until_ms: Option<u64>,
     /// Provider-declared active-model context window. `None` stays unknown;
     /// inferred adapter tables are not authoritative for compaction policy.
     pub context_window: Option<u64>,
@@ -2867,6 +2884,9 @@ pub struct HarnessConfig {
     /// Daemon-owned immutable pack; standalone embedders keep using `tools`.
     shared_tools: Option<Arc<[ToolDefinition]>>,
     tool_exposure: Option<tool_exposure::ToolExposure>,
+    /// Rich call documentation, used only by list_tools and intersected with
+    /// the current authorized provider catalog. Never sent as wire schemas.
+    tool_discovery_details: Option<Arc<[ToolDefinition]>>,
     /// Projects nested catalogs from the active authorized surface and publishes
     /// the same surface to the dispatcher's admission snapshot.
     pub tool_catalog_projection: Option<Arc<dyn ToolCatalogProjection>>,
@@ -2912,6 +2932,9 @@ pub struct HarnessConfig {
     /// `usage_account`. This is cache-routing state, not a secret or a
     /// replacement for the operator-facing alias.
     pub account_incarnation: Option<u64>,
+    /// Quota identity captured by the account resolver for this provider route.
+    /// This is independent of the account's creation identity used by caches.
+    pub quota_account: Option<UsageMeterAccount>,
     /// Non-secret provider/model/auth/cache-domain coordinates attached to
     /// usage telemetry after the provider response is decoded.
     pub usage_scope: UsageScope,
@@ -3081,6 +3104,11 @@ impl HarnessConfig {
             model: "fake-model".into(),
             max_tokens: 4096,
             provider_deadline: None,
+            limit_wait_enabled: true,
+            limit_wait_max_ms: None,
+            usage_limit_meter: None,
+            preflight_usage_limit: None,
+            preflight_limit_until_ms: None,
             context_window: None,
             reserved_output_tokens: 4096,
             cached_input_is_subset: true,
@@ -3093,6 +3121,7 @@ impl HarnessConfig {
             tools: Vec::new(),
             shared_tools: None,
             tool_exposure: None,
+            tool_discovery_details: None,
             tool_catalog_projection: None,
             tool_pack_digest: None,
             enforce_advertised_tool_ceiling: false,
@@ -3110,6 +3139,7 @@ impl HarnessConfig {
             tool_result_images_supported: false,
             usage_account: None,
             account_incarnation: None,
+            quota_account: None,
             usage_scope: UsageScope::default(),
             cache_stable_history_end: None,
             cache_current_user_start: None,
@@ -3756,6 +3786,7 @@ pub struct ResolvedProviderAttempt {
     pub provider: Arc<dyn Provider>,
     pub account: CredentialAlias,
     pub account_incarnation: Option<u64>,
+    pub quota_account: Option<UsageMeterAccount>,
     pub rotation: RotationEvent,
 }
 
@@ -3799,6 +3830,7 @@ pub struct ProviderPairSwitchTarget {
     pub provider: Arc<dyn Provider>,
     pub account: CredentialAlias,
     pub account_incarnation: Option<u64>,
+    pub quota_account: Option<UsageMeterAccount>,
     pub provider_name: String,
     pub model: String,
     pub context_window: Option<u64>,
@@ -3870,12 +3902,14 @@ pub enum ProviderAttemptDecision {
     Retry {
         provider: Arc<dyn Provider>,
         account: CredentialAlias,
+        quota_account: Option<UsageMeterAccount>,
     },
     /// Retry this same logical request using a provider rebuilt without the
     /// rejected hosted capability; core swaps in its local-equivalent pack.
     Fallback {
         provider: Arc<dyn Provider>,
         account: CredentialAlias,
+        quota_account: Option<UsageMeterAccount>,
     },
     /// Commit the supplied durable event, then retry with the alternate.
     Rotate(ResolvedProviderAttempt),
@@ -3886,6 +3920,101 @@ pub enum ProviderAttemptDecision {
     Wait,
     /// Surface the original provider failure.
     Stop,
+}
+
+/// Public, non-secret account coordinates captured with the actual resolution.
+/// `revision == None` identifies an unreceipted legacy account; a missing whole
+/// context means the intake was pending or its metadata could not be read.
+#[derive(Debug, Clone)]
+pub struct UsageMeterAccount {
+    pub descriptor: haider_protocol::credential::CredentialDescriptor,
+    pub revision: Option<u64>,
+}
+
+impl UsageMeterAccount {
+    pub fn matches_descriptor(
+        &self,
+        descriptor: &haider_protocol::credential::CredentialDescriptor,
+    ) -> bool {
+        Self::same_descriptor(&self.descriptor, descriptor)
+    }
+
+    pub fn matches(&self, other: &Self) -> bool {
+        self.revision == other.revision && self.matches_descriptor(&other.descriptor)
+    }
+
+    pub fn same_context(left: Option<&Self>, right: Option<&Self>) -> bool {
+        match (left, right) {
+            (Some(left), Some(right)) => left.matches(right),
+            _ => false,
+        }
+    }
+
+    /// Absence cannot confirm an account, but repeated absence is not a new
+    /// route either. Rebinding on every failed authority read would bypass a
+    /// provider's usage wait indefinitely.
+    pub fn context_changed(left: Option<&Self>, right: Option<&Self>) -> bool {
+        (left.is_some() || right.is_some()) && !Self::same_context(left, right)
+    }
+
+    pub fn same_descriptor(
+        left: &haider_protocol::credential::CredentialDescriptor,
+        right: &haider_protocol::credential::CredentialDescriptor,
+    ) -> bool {
+        use haider_protocol::credential::AuthMethod;
+        left.provider == right.provider
+            && left.alias == right.alias
+            && left.auth_method == right.auth_method
+            && left.base_url == right.base_url
+            && left.created_at_ms == right.created_at_ms
+            && left.identity == right.identity
+            // API captured_at is an intake epoch; OAuth captured_at is claim freshness.
+            && (left.auth_method != AuthMethod::ApiKey
+                || left.account_identity.as_ref().map(|identity| identity.captured_at)
+                    == right.account_identity.as_ref().map(|identity| identity.captured_at))
+            && left.account_identity.as_ref().map(|identity| (&identity.account_id, &identity.email, &identity.issuer))
+                == right.account_identity.as_ref().map(|identity| (&identity.account_id, &identity.email, &identity.issuer))
+    }
+}
+
+/// Read-only usage-meter fallback for provider-declared quota windows.
+#[async_trait]
+pub trait UsageLimitMeter: Send + Sync + std::fmt::Debug {
+    /// Fresh local evidence that the account can pay past its allowance.
+    /// This never performs a meter, credit or top-up request.
+    async fn overage_funded(&self, _provider: &str, _account: &CredentialAlias) -> bool {
+        false
+    }
+
+    async fn cached_limit(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        window: &str,
+        model: &str,
+    ) -> Option<UsageLimitInfo>;
+
+    /// Production meters fence this decision with the request's own intake.
+    /// The default retains the seam for independently injected test meters.
+    async fn overage_funded_for_request(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        _resolved: Option<&UsageMeterAccount>,
+    ) -> bool {
+        self.overage_funded(provider, account).await
+    }
+
+    async fn cached_limit_for_request(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        window: &str,
+        model: &str,
+        _resolved: Option<&UsageMeterAccount>,
+    ) -> Option<UsageLimitInfo> {
+        self.cached_limit(provider, account, window, model).await
+    }
 }
 
 /// Provider-neutral live-credential seam. Core owns the event boundary and
@@ -3911,16 +4040,19 @@ pub trait ProviderAttemptResolver: Send + Sync + std::fmt::Debug {
     }
 }
 
-/// A route already durably committed by `session.provider.rebind`.
-/// The model is unchanged; all other provider-derived request state travels
-/// with the adapter so preparation and transport observe one snapshot.
+/// A replacement route whose resolved account has been durably published under
+/// its captured selection epoch before core installs the adapter.
 pub struct ProviderRebindTarget {
     pub provider: Arc<dyn Provider>,
     pub provider_name: String,
+    pub model: Option<String>,
+    pub preflight_usage_limit: Option<UsageLimitInfo>,
     pub account: Option<CredentialAlias>,
     pub account_incarnation: Option<u64>,
+    pub quota_account: Option<UsageMeterAccount>,
     pub context_window: Option<u64>,
-    /// Effective output budget committed with the durable pair rebind.
+    /// Output ceiling carried by this route. Quota requests derive the
+    /// effective budget from current account facts when building each request.
     pub max_tokens: u64,
     pub cached_input_is_subset: bool,
     pub provider_request_state: ProviderDerivedRequestState,
@@ -3934,11 +4066,83 @@ pub struct ProviderRebindTarget {
 
 #[async_trait]
 pub trait ProviderRebindResolver: Send + Sync + std::fmt::Debug {
+    /// Quota routes retain a ceiling rather than a model-specific reserve.
+    fn dispatch_budget_owned(&self) -> bool {
+        false
+    }
+
+    /// Derive the output budget when building this outbound request. A saved
+    /// route or a cached adapter is not evidence of the account's current limits.
+    async fn dispatch_budget(
+        &self,
+        _provider: &str,
+        _model: &str,
+        _account: Option<&CredentialAlias>,
+        ceiling: u64,
+        _input_tokens: u64,
+    ) -> Result<u64, HaiderError> {
+        Ok(ceiling)
+    }
+
+    /// Let the resolver request an input estimate after checking current facts.
+    /// Existing injected resolvers retain their numeric-budget contract.
+    async fn dispatch_budget_for_request(
+        &self,
+        provider: &str,
+        model: &str,
+        account: Option<&CredentialAlias>,
+        ceiling: u64,
+        input_tokens: &(dyn Fn() -> u64 + Send + Sync),
+    ) -> Result<u64, HaiderError> {
+        self.dispatch_budget(provider, model, account, ceiling, input_tokens())
+            .await
+    }
+
     async fn refresh(
         &self,
         current_model: &str,
         reasoning_settings: &str,
     ) -> Result<Option<ProviderRebindTarget>, HaiderError>;
+
+    /// A parked run must recheck its live provider trust boundary before it
+    /// emits `run_resumed` or opens another request. A retryable
+    /// `CredentialLimited` during an alternate-account wake keeps the existing
+    /// park and its timer when that alternate is no longer available.
+    async fn revalidate_resume(&self) -> Result<(), HaiderError> {
+        Ok(())
+    }
+
+    /// Persist the failed account's window independently of the turn's
+    /// one-hop rotation budget. A subsequent park must see every failed alias.
+    async fn record_usage_park(
+        &self,
+        _account: &CredentialAlias,
+        _limit: &UsageLimitInfo,
+        _quota_account: Option<&UsageMeterAccount>,
+    ) -> Result<(), HaiderError> {
+        Ok(())
+    }
+
+    /// Inspect local rotation eligibility without resolving credentials or
+    /// issuing requests. Resolution still uses the normal rotation path.
+    async fn parked_account_resume_cause(
+        &self,
+        _current_account: Option<&CredentialAlias>,
+        _quota_account: Option<&UsageMeterAccount>,
+    ) -> Result<Option<haider_protocol::state::RunResumeCauseV1>, HaiderError> {
+        Ok(None)
+    }
+
+    /// Observe explicit session/account selection while the run is parked.
+    /// A model still inside the same limited window remains parked.
+    async fn parked_selection_changed(
+        &self,
+        _current_model: &str,
+        _current_account: Option<&CredentialAlias>,
+        _limited_window: &str,
+    ) -> Result<bool, HaiderError> {
+        Ok(false)
+    }
 }
 
 /// Injectable backoff wait for the provider-retry seam (W-C M4). Production
@@ -4881,6 +5085,8 @@ impl ProviderRetryWake {
 
 /// Single-session, single-writer run loop.
 pub struct HarnessActor {
+    #[cfg(test)]
+    dispatch_input_estimates: Arc<std::sync::atomic::AtomicUsize>,
     /// Coordinates of the physical provider request that produced these facts.
     /// Stamped before append, so live and replay preserve the identical payload.
     narrative_request: Option<ProviderRequestAttemptV1>,
@@ -4928,6 +5134,9 @@ pub struct HarnessActor {
     /// the only values a provider error template may echo in its
     /// `{model}` / `{tool_call_id}` slots.
     provider_slot_evidence: haider_provider::ProviderSlotEvidence,
+    /// Consecutive unknown-reset probes in the current turn. This is a
+    /// cadence counter, never a limit on the number of probes.
+    usage_limit_reprobe_attempt: u32,
 }
 
 /// See [`HarnessActor::plan`].
@@ -4990,6 +5199,8 @@ impl HarnessActor {
         (
             Self {
                 narrative_request: None,
+                #[cfg(test)]
+                dispatch_input_estimates: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
                 provider_finish_reason: None,
                 config,
                 provider,
@@ -5014,6 +5225,7 @@ impl HarnessActor {
                 next_menu: 0,
                 tree_head_initialized: false,
                 provider_slot_evidence: haider_provider::ProviderSlotEvidence::default(),
+                usage_limit_reprobe_attempt: 0,
                 tree_head: None,
                 deferred_commands: VecDeque::new(),
                 pending_nudges: Vec::new(),
@@ -5302,6 +5514,7 @@ impl HarnessActor {
         self.pending_subturns.clear();
         self.narrative_request = None;
         self.provider_finish_reason = None;
+        self.usage_limit_reprobe_attempt = 0;
         self.provider_deadline_state.begin_provider_request();
         // Tool definitions are a provider cache ABI. Freeze their order and
         // recursively canonicalize schemas once at the conversation-store
@@ -5862,6 +6075,8 @@ impl HarnessActor {
         // and state its maximum. Retry ONCE per turn at that maximum; a
         // second rejection surfaces normally, so this can never loop.
         let mut output_limit_retry_used = false;
+        let mut provider_output_limit: Option<(String, String, Option<CredentialAlias>, u64)> =
+            None;
         // Once an ineffective compaction promotes this turn, later request
         // rounds may use the larger hard budget but must never compact again.
         let mut compaction_guard_consumed = false;
@@ -6038,6 +6253,35 @@ impl HarnessActor {
             }
         }
         'requests: loop {
+            let preflight = self.config.preflight_usage_limit.take().or_else(|| {
+                self.config
+                    .preflight_limit_until_ms
+                    .take()
+                    .map(|until_ms| UsageLimitInfo {
+                        window: "unknown".to_owned(),
+                        resets_at_ms: Some(until_ms),
+                        source: UsageLimitSource::Unknown,
+                        credit_offer: false,
+                    })
+            });
+            if let Some(limit) = preflight.filter(|limit| {
+                limit
+                    .resets_at_ms
+                    .is_none_or(|until_ms| until_ms > unix_time_ms())
+            }) && let Err(error) = self
+                .wait_for_usage_reset(&run_id, &cancel, usage_account.as_ref(), &limit)
+                .await
+            {
+                return self
+                    .drive_error_outcome_with_items(
+                        &run_id,
+                        &mut message,
+                        &mut reasoning,
+                        &mut tools,
+                        error,
+                    )
+                    .await;
+            }
             continuation_progress.begin_response();
             if provider_attempt == 0
                 && let Some(budget) = self.config.provider_request_budget
@@ -6184,14 +6428,41 @@ impl HarnessActor {
                             }
                             rotation_budget_consumed = true;
                         }
+                        let family = match self
+                            .resolved_opaque_family(
+                                &cancel,
+                                &target.provider,
+                                &target.provider_name,
+                            )
+                            .await
+                        {
+                            Ok(family) => family,
+                            Err(error) => {
+                                return self
+                                    .drive_error_outcome_with_items(
+                                        &run_id,
+                                        &mut message,
+                                        &mut reasoning,
+                                        &mut tools,
+                                        error,
+                                    )
+                                    .await;
+                            }
+                        };
                         remap_after_provider_opaque_strip(
                             &mut messages,
-                            &target.provider_name,
+                            family,
                             &mut stable_history_end,
                             &mut current_turn_start,
                             &mut latest_compaction_summary_end,
                         );
+                        let repark_before_transport = target.preflight_usage_limit.is_some();
+                        self.config.preflight_usage_limit = target.preflight_usage_limit;
                         self.config.context_window = target.context_window;
+                        if let Some(model) = target.model {
+                            self.config.model = model.clone();
+                            self.config.usage_scope.model = model;
+                        }
                         self.config.max_tokens = target.max_tokens;
                         self.config.reserved_output_tokens = target.max_tokens;
                         self.config.cached_input_is_subset = target.cached_input_is_subset;
@@ -6199,6 +6470,7 @@ impl HarnessActor {
                             .install_provider_derived_request_state(&target.provider_request_state);
                         self.config.usage_account = target.account.clone();
                         self.config.account_incarnation = target.account_incarnation;
+                        self.config.quota_account = target.quota_account.clone();
                         self.config.usage_scope.provider = target.provider_name;
                         self.config.usage_scope.account_scope = target.account.clone();
                         self.config.usage_scope.auth_scope = target.auth_scope;
@@ -6219,6 +6491,9 @@ impl HarnessActor {
                         pending_previous_cache_request = None;
                         previous_cache_request_sent_at = None;
                         cache_rewarm_pending = Some(CacheRewarmReasonV1::ConfigurationChange);
+                        if repark_before_transport {
+                            continue 'requests;
+                        }
                     }
                     Ok(None) => {}
                     Err(error) => {
@@ -6235,6 +6510,12 @@ impl HarnessActor {
                             )
                             .await;
                     }
+                }
+                if resolver.dispatch_budget_owned() {
+                    // Planning must leave room for a request whose current
+                    // output ceiling may be much smaller than admission. The
+                    // dispatch bound below includes its assembled input.
+                    self.config.reserved_output_tokens = 1;
                 }
             }
             if provider_attempt == 0 {
@@ -6277,7 +6558,8 @@ impl HarnessActor {
             let newest_volatile_history_start = messages.len();
             messages.extend(std::mem::take(&mut self.pending_nudges));
             let wake_remap = wake::normalize_tail(&mut messages);
-            let newest_volatile_history_start = wake_remap.boundary(newest_volatile_history_start);
+            let mut newest_volatile_history_start =
+                wake_remap.boundary(newest_volatile_history_start);
             stable_history_end = wake_remap.boundary(stable_history_end);
             current_turn_start = wake_remap.boundary(current_turn_start);
             latest_compaction_summary_end =
@@ -6285,10 +6567,12 @@ impl HarnessActor {
             logical_request_cacheable_history_end =
                 wake_remap.boundary(logical_request_cacheable_history_end);
             let switch_ordinal_before_context = provider_pair_switch_ordinal;
+            let message_count_before_context = messages.len();
             let request_projection_compacted = match haider_platform::phase_trace::measure_active(
                 haider_platform::phase_trace::Phase::ProviderViewCompile,
                 self.enforce_context_policy(
                     &run_id,
+                    &cancel,
                     &mut messages,
                     &mut current_turn_start,
                     &mut latest_compaction_summary_end,
@@ -6323,6 +6607,13 @@ impl HarnessActor {
                         .await;
                 }
             };
+            if !request_projection_compacted {
+                remap_cache_boundaries_after_trim(
+                    message_count_before_context.saturating_sub(messages.len()),
+                    &mut newest_volatile_history_start,
+                    &mut logical_request_cacheable_history_end,
+                );
+            }
             if request_projection_compacted {
                 cache_rewarm_pending = Some(CacheRewarmReasonV1::PlannedCompaction);
             }
@@ -6392,7 +6683,7 @@ impl HarnessActor {
             if let Some(trace) = self.config.turn_trace.as_ref() {
                 trace.register_request(&request_correlation);
             }
-            let previous_stable_history_end = previous_provider_view
+            let mut previous_stable_history_end = previous_provider_view
                 .as_ref()
                 .and_then(|view| usize::try_from(view.stable_history_end).ok())
                 .or_else(|| {
@@ -6504,9 +6795,12 @@ impl HarnessActor {
                             .await;
                     }
                 };
-            let request_view_snapshot = combine_provider_view_epochs(
-                volatile_context_epoch.as_deref(),
-                request_image_projection_epoch.as_deref(),
+            let request_view_snapshot = with_structural_trim_view_epoch(
+                combine_provider_view_epochs(
+                    volatile_context_epoch.as_deref(),
+                    request_image_projection_epoch.as_deref(),
+                ),
+                &self.config.context_economy,
             );
             // Cache metadata must exist before provider preparation, so this
             // is the last provider-neutral request-send boundary available to
@@ -6534,10 +6828,94 @@ impl HarnessActor {
                 usage_account.as_ref(),
                 request_view_snapshot.as_deref(),
             );
+            // The snapshot is request-local: mark where it was spliced, and
+            // anchor on the part of the previous request this one resends.
+            // A new turn (or a refreshed snapshot) no longer carries the old
+            // snapshot, so the old entries past it can never be read again.
+            cache_metadata.request_local_start = volatile_user_tail
+                .is_some()
+                .then_some(snapshot_insert_at)
+                .filter(|start| *start < request_stable_history_end);
+            if let Some(view) = previous_provider_view.as_ref() {
+                let current_view_epoch = cache_metadata
+                    .request_view_epoch
+                    .as_deref()
+                    .unwrap_or(&cache_metadata.cache_epoch);
+                let reusable =
+                    haider_provider::reusable_previous_history_end(view, current_view_epoch);
+                if reusable != view.stable_history_end
+                    && let Ok(reusable) = usize::try_from(reusable)
+                {
+                    previous_stable_history_end = Some(wake_remap.boundary(reusable));
+                    cache_metadata.previous_stable_history_end = previous_stable_history_end;
+                }
+            }
             // Built-in adapters render directly from the daemon's Arc-backed
             // definitions. Standalone/injected providers retain the owned Vec
             // compatibility path below.
             let shared_request_tools = self.config.shared_tools.as_ref().map(Arc::clone);
+            let dispatch_budget =
+                if let Some(resolver) = self.config.provider_rebind_resolver.clone() {
+                    let provider = self.config.usage_scope.provider.clone();
+                    let model = self.config.model.clone();
+                    let account = usage_account.clone();
+                    let ceiling = self.config.max_tokens;
+                    let system_prompt = self.config.system_prompt.clone();
+                    let tools = shared_request_tools
+                        .clone()
+                        .unwrap_or_else(|| Arc::from(self.config.tools.clone()));
+                    let messages = &request_messages;
+                    let attachments = &request_attachments;
+                    #[cfg(test)]
+                    let input_estimates = Arc::clone(&self.dispatch_input_estimates);
+                    self.await_parked_resolution(&cancel, async move {
+                        let dispatch_input_tokens = || {
+                            #[cfg(test)]
+                            input_estimates.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            estimate_provider_request_input_tokens(
+                                messages,
+                                &system_prompt,
+                                &tools,
+                                attachments,
+                            )
+                        };
+                        resolver
+                            .dispatch_budget_for_request(
+                                &provider,
+                                &model,
+                                account.as_ref(),
+                                ceiling,
+                                &dispatch_input_tokens,
+                            )
+                            .await
+                    })
+                    .await
+                } else {
+                    Ok(self.config.max_tokens)
+                };
+            let dispatch_budget = match dispatch_budget {
+                Ok(budget) => budget.min(
+                    provider_output_limit
+                        .as_ref()
+                        .filter(|(provider, model, account, _)| {
+                            provider == &self.config.usage_scope.provider
+                                && model == &self.config.model
+                                && account == &usage_account
+                        })
+                        .map_or(u64::MAX, |(_, _, _, maximum)| *maximum),
+                ),
+                Err(error) => {
+                    return self
+                        .drive_error_outcome_with_items(
+                            &run_id,
+                            &mut message,
+                            &mut reasoning,
+                            &mut tools,
+                            error,
+                        )
+                        .await;
+                }
+            };
             let request_tools = if shared_request_tools.is_some() {
                 Vec::new()
             } else {
@@ -6546,7 +6924,7 @@ impl HarnessActor {
             let mut provider_request = TurnRequest {
                 messages: request_messages,
                 model: self.config.model.clone(),
-                max_tokens: self.config.max_tokens,
+                max_tokens: dispatch_budget,
                 system_prompt: self.config.system_prompt.take(),
                 tools: request_tools,
                 attachments: request_attachments,
@@ -6690,6 +7068,10 @@ impl HarnessActor {
                 usage_account.as_ref(),
                 request_view_snapshot.as_deref(),
             );
+            cache_metadata.request_local_start = volatile_user_tail
+                .is_some()
+                .then_some(snapshot_insert_at)
+                .filter(|start| *start < request_stable_history_end);
             provider_request.cache_metadata = Some(cache_metadata.clone());
             if let Some(provider_view) = prepared
                 .as_ref()
@@ -7193,17 +7575,23 @@ impl HarnessActor {
                         if !output_limit_retry_used
                             && haider_provider::provider_stated_output_limit(
                                 &error,
-                                self.config.max_tokens,
+                                provider_request.max_tokens,
                             )
                             .is_some() =>
                     {
                         output_limit_retry_used = true;
                         if let Some(stated) = haider_provider::provider_stated_output_limit(
                             &error,
-                            self.config.max_tokens,
+                            provider_request.max_tokens,
                         ) {
+                            provider_output_limit = Some((
+                                self.config.usage_scope.provider.clone(),
+                                self.config.model.clone(),
+                                usage_account.clone(),
+                                stated,
+                            ));
                             tracing::info!(
-                                requested = self.config.max_tokens,
+                                requested = provider_request.max_tokens,
                                 provider_maximum = stated,
                                 "provider rejected max_tokens as too large; retrying once at its stated maximum"
                             );
@@ -7690,7 +8078,7 @@ impl HarnessActor {
                             && !provider_content_seen
                             && haider_provider::provider_stated_output_limit(
                                 &error,
-                                self.config.max_tokens,
+                                provider_request.max_tokens,
                             )
                             .is_some() =>
                     {
@@ -7717,10 +8105,16 @@ impl HarnessActor {
                         output_limit_retry_used = true;
                         if let Some(stated) = haider_provider::provider_stated_output_limit(
                             &error,
-                            self.config.max_tokens,
+                            provider_request.max_tokens,
                         ) {
+                            provider_output_limit = Some((
+                                self.config.usage_scope.provider.clone(),
+                                self.config.model.clone(),
+                                usage_account.clone(),
+                                stated,
+                            ));
                             tracing::info!(
-                                requested = self.config.max_tokens,
+                                requested = provider_request.max_tokens,
                                 provider_maximum = stated,
                                 "provider rejected max_tokens as too large; retrying once at its stated maximum"
                             );
@@ -7971,6 +8365,97 @@ impl HarnessActor {
                                     error,
                                 )
                                 .await;
+                        }
+                        let error = self
+                            .enrich_usage_limit_fallback(&cancel, error, usage_account.as_ref())
+                            .await;
+                        let error = match error {
+                            Ok(error) => error,
+                            Err(error) => {
+                                return self
+                                    .drive_error_outcome_with_items(
+                                        &run_id,
+                                        &mut message,
+                                        &mut reasoning,
+                                        &mut tools,
+                                        error,
+                                    )
+                                    .await;
+                            }
+                        };
+                        if error.usage_limit.is_some() {
+                            let preparation = async {
+                                if message.is_some() {
+                                    let mut presentation = stream_interruption_presentation(&error);
+                                    apply_provider_detail_lockdown(self.config.provider_lockdown, &mut presentation);
+                                    self.complete_incomplete_message(&run_id, &mut message, presentation).await?;
+                                }
+                                self.complete_text(&run_id, &mut reasoning, true).await?;
+                                if !deferred.is_empty() {
+                                    self.commit_state(&run_id, RunState::Waiting { reason: WaitReason::LocalChild }).await.map_err(DriveError::Store)?;
+                                    self.settle_deferred_tools(&run_id, &mut tools, &mut deferred, &cancel).await?;
+                                }
+                                self.close_usage_interrupted_tools(&run_id, &mut tools).await?;
+                                self.close_usage_interrupted_server_calls(&run_id, &mut server_calls).await?;
+                                if !web_sources.is_empty() {
+                                    self.commit_ui_extension_marker(&run_id, WEB_SOURCES_EXTENSION_KIND, serde_json::json!({"sources": std::mem::take(&mut web_sources)})).await.map_err(DriveError::Store)?;
+                                }
+                                if !refusal_reason.is_empty() {
+                                    self.commit_hidden_extension_marker(&run_id, "usage_interrupted_refusal_v1", serde_json::json!({"text": refusal_reason})).await.map_err(DriveError::Store)?;
+                                }
+                                Ok::<(), DriveError>(())
+                            }.await;
+                            if let Err(error) = preparation {
+                                return self
+                                    .drive_error_outcome_with_items(
+                                        &run_id,
+                                        &mut message,
+                                        &mut reasoning,
+                                        &mut tools,
+                                        error,
+                                    )
+                                    .await;
+                            }
+                            if let Err(error) = self
+                                .prepare_pre_first_event_retry(
+                                    ProviderRetryContext {
+                                        run_id: &run_id,
+                                        cancel: &cancel,
+                                        idle: &operation_idle,
+                                    },
+                                    &mut provider_attempt,
+                                    &mut provider,
+                                    &mut usage_account,
+                                    &mut messages,
+                                    &mut stable_history_end,
+                                    &mut current_turn_start,
+                                    &mut latest_compaction_summary_end,
+                                    &mut rotation_budget_consumed,
+                                    &mut capability_fallback_consumed,
+                                    &mut provider_pair_switch_ordinal,
+                                    &mut thinking_pending,
+                                    error,
+                                )
+                                .await
+                            {
+                                return self
+                                    .drive_error_outcome_with_items(
+                                        &run_id,
+                                        &mut message,
+                                        &mut reasoning,
+                                        &mut tools,
+                                        error,
+                                    )
+                                    .await;
+                            }
+                            provider_attempt = 0;
+                            thinking_pending = true;
+                            replay.reset_for_next_request();
+                            refusal_reason.clear();
+                            assistant_blocks.clear();
+                            tool_results.clear();
+                            buffered_script_calls.clear();
+                            continue 'requests;
                         }
                         if message.as_ref().is_some_and(|partial| !partial.is_empty()) {
                             let mut presentation = stream_interruption_presentation(&error);
@@ -9987,8 +10472,14 @@ impl HarnessActor {
         thinking_pending: &mut bool,
         mut error: ProviderError,
     ) -> Result<(), DriveError> {
+        error = self
+            .enrich_usage_limit_fallback(context.cancel, error, account.as_ref())
+            .await?;
+        let usage_continuation = error.usage_limit.is_some();
         context.idle.record_error(&error);
-        if let Some(idle_error) = context.idle.expired() {
+        if error.usage_limit.is_none()
+            && let Some(idle_error) = context.idle.expired()
+        {
             return Err(DriveError::Provider(idle_error));
         }
         // A deadline that was already produced by an active request keeps its
@@ -10017,6 +10508,7 @@ impl HarnessActor {
                 ProviderAttemptDecision::Fallback {
                     provider: fallback,
                     account: fallback_account,
+                    quota_account,
                 } => {
                     if !hosted_fallback || fallback_account != current_account {
                         return Err(DriveError::Provider(provider_protocol_error(
@@ -10039,6 +10531,7 @@ impl HarnessActor {
                     .map_err(DriveError::Store)?;
                     *provider = fallback;
                     *account = Some(fallback_account);
+                    self.config.quota_account = quota_account;
                     self.config.activate_provider_tool_fallback();
                     *capability_fallback_consumed = true;
                     return Ok(());
@@ -10046,6 +10539,7 @@ impl HarnessActor {
                 ProviderAttemptDecision::Retry {
                     provider: refreshed,
                     account: refreshed_account,
+                    quota_account,
                 } => {
                     if refreshed_account != current_account {
                         return Err(DriveError::Provider(provider_protocol_error(
@@ -10062,8 +10556,21 @@ impl HarnessActor {
                     // 401 terminates. The legitimate refresh-then-succeed path
                     // (a refresh at a low attempt count) is unaffected.
                     if *provider_attempt < MAX_API_RETRIES {
+                        if usage_continuation {
+                            self.record_automatic_continuation(
+                                context.run_id,
+                                context.cancel,
+                                provider,
+                                messages,
+                                stable_history_end,
+                                current_turn_start,
+                                latest_compaction_summary_end,
+                            )
+                            .await?;
+                        }
                         *provider = refreshed;
                         *account = Some(refreshed_account);
+                        self.config.quota_account = quota_account;
                         return Ok(());
                     }
                 }
@@ -10074,6 +10581,18 @@ impl HarnessActor {
                         return Err(DriveError::Provider(provider_protocol_error(
                             "attempt resolver returned inconsistent rotation coordinates",
                         )));
+                    }
+                    if usage_continuation {
+                        self.record_automatic_continuation(
+                            context.run_id,
+                            context.cancel,
+                            provider,
+                            messages,
+                            stable_history_end,
+                            current_turn_start,
+                            latest_compaction_summary_end,
+                        )
+                        .await?;
                     }
                     if let Some(committer) = self.config.provider_route_committer.as_ref() {
                         committer
@@ -10095,12 +10614,15 @@ impl HarnessActor {
                     *provider = resolved.provider;
                     *account = Some(resolved.account);
                     self.config.account_incarnation = resolved.account_incarnation;
+                    self.config.quota_account = resolved.quota_account.clone();
                     *rotation_budget_consumed = true;
                     return Ok(());
                 }
                 ProviderAttemptDecision::Switch(target) => {
                     self.commit_provider_pair_switch(
                         context.run_id,
+                        context.cancel,
+                        usage_continuation,
                         target,
                         provider,
                         account,
@@ -10117,6 +10639,33 @@ impl HarnessActor {
                 }
                 ProviderAttemptDecision::Wait => {
                     *rotation_budget_consumed = true;
+                    if error.usage_limit.is_some() {
+                        let fallback = tokio::select! {
+                            biased;
+                            () = context.cancel.cancelled() => return Err(DriveError::Cancelled),
+                            error = context.idle.wait() => return Err(DriveError::Provider(error)),
+                            resolution = resolver.resolve_fallback(&current_account, &error) => resolution,
+                        }
+                        .map_err(DriveError::Account)?;
+                        if let ProviderAttemptDecision::Switch(target) = fallback {
+                            return self
+                                .commit_provider_pair_switch(
+                                    context.run_id,
+                                    context.cancel,
+                                    usage_continuation,
+                                    target,
+                                    provider,
+                                    account,
+                                    messages,
+                                    stable_history_end,
+                                    current_turn_start,
+                                    latest_compaction_summary_end,
+                                    provider_pair_switch_ordinal,
+                                )
+                                .await
+                                .inspect(|()| *provider_attempt = 0);
+                        }
+                    }
                 }
                 ProviderAttemptDecision::Stop => {
                     *rotation_budget_consumed = true;
@@ -10132,6 +10681,8 @@ impl HarnessActor {
                             return self
                                 .commit_provider_pair_switch(
                                     context.run_id,
+                                    context.cancel,
+                                    usage_continuation,
                                     target,
                                     provider,
                                     account,
@@ -10145,9 +10696,45 @@ impl HarnessActor {
                                 .inspect(|()| *provider_attempt = 0);
                         }
                     }
-                    return Err(DriveError::Provider(error));
+                    if error.usage_limit.is_none() {
+                        return Err(DriveError::Provider(error));
+                    }
                 }
             }
+        }
+        if let Some(limit) = error.usage_limit.as_ref() {
+            if !self.config.limit_wait_enabled {
+                return Err(DriveError::Provider(error));
+            }
+            if let Some(max_ms) = self.config.limit_wait_max_ms
+                && limit
+                    .resets_at_ms
+                    .is_none_or(|until_ms| until_ms.saturating_sub(unix_time_ms()) > max_ms)
+            {
+                error.retryable = false;
+                error.presentation.subcode =
+                    haider_protocol::error::ErrorSubcode::new("limit-wait-exceeded");
+                return Err(DriveError::Provider(error));
+            }
+            self.record_automatic_continuation(
+                context.run_id,
+                context.cancel,
+                provider,
+                messages,
+                stable_history_end,
+                current_turn_start,
+                latest_compaction_summary_end,
+            )
+            .await?;
+            self.wait_for_usage_reset(context.run_id, context.cancel, account.as_ref(), limit)
+                .await?;
+            context.idle.reset_after_usage_wait();
+            // A fresh provider window starts a fresh transient retry ladder.
+            // Repeated limit responses return here without a total re-arm cap.
+            *provider_attempt = 0;
+            *rotation_budget_consumed = false;
+            *thinking_pending = true;
+            return Ok(());
         }
         if provider_error_allows_retry(
             &mut error,
@@ -10183,6 +10770,8 @@ impl HarnessActor {
                 ProviderAttemptDecision::Switch(target) => self
                     .commit_provider_pair_switch(
                         context.run_id,
+                        context.cancel,
+                        usage_continuation,
                         target,
                         provider,
                         account,
@@ -10209,6 +10798,8 @@ impl HarnessActor {
     async fn commit_provider_pair_switch(
         &mut self,
         run_id: &RunId,
+        cancel: &CancelToken,
+        usage_continuation: bool,
         target: ProviderPairSwitchTarget,
         provider: &mut Arc<dyn Provider>,
         account: &mut Option<CredentialAlias>,
@@ -10246,6 +10837,21 @@ impl HarnessActor {
                 "automatic provider/model switch did not change the active pair",
             )));
         }
+        let family = self
+            .resolved_opaque_family(cancel, &target.provider, &target.provider_name)
+            .await?;
+        if usage_continuation {
+            self.record_automatic_continuation(
+                run_id,
+                cancel,
+                provider,
+                messages,
+                stable_history_end,
+                current_turn_start,
+                latest_compaction_summary_end,
+            )
+            .await?;
+        }
         // The actor is one accepted turn. Its request provenance was frozen
         // before the provider call, so even an automatic mid-turn pair switch
         // cannot relabel this turn's eventual footprint as a request begun
@@ -10264,7 +10870,7 @@ impl HarnessActor {
 
         remap_after_provider_opaque_strip(
             messages,
-            &target.provider_name,
+            family,
             stable_history_end,
             current_turn_start,
             latest_compaction_summary_end,
@@ -10293,6 +10899,7 @@ impl HarnessActor {
             u32::from(!self.config.tool_definitions().is_empty()) * 2;
         self.config.usage_account = Some(target.account.clone());
         self.config.account_incarnation = target.account_incarnation;
+        self.config.quota_account = target.quota_account.clone();
         self.config.usage_scope.provider = target.provider_name.clone();
         self.config.usage_scope.model = target.model.clone();
         self.config.usage_scope.account_scope = Some(target.account.clone());
@@ -10529,6 +11136,7 @@ impl HarnessActor {
     async fn enforce_context_policy(
         &mut self,
         run_id: &RunId,
+        cancel: &CancelToken,
         messages: &mut Vec<Message>,
         current_turn_start: &mut usize,
         latest_compaction_summary_end: &mut Option<usize>,
@@ -10577,7 +11185,31 @@ impl HarnessActor {
             if let Some((tier, retained_pairs)) = structural_tier {
                 let estimated_tokens_before =
                     estimated_request_savings_tokens(&self.config, messages, volatile_user_tail);
-                let trimmed = trim_stale_tool_pairs(messages, *current_turn_start, retained_pairs);
+                let trim_allowance =
+                    if self.config.compaction_guard_v1 && *compaction_guard_consumed {
+                        window.checked_sub(self.config.reserved_output_tokens)
+                    } else {
+                        // The ordinary policy compacts at the soft line itself.
+                        context_soft_threshold_tokens(window, self.config.reserved_output_tokens)
+                            .map(|threshold| threshold.saturating_sub(1))
+                    };
+                let trimmed = trim_stale_tool_pairs_to_fit(
+                    messages,
+                    *current_turn_start,
+                    retained_pairs,
+                    structural_trim_batch(retained_pairs),
+                    |projection| {
+                        trim_allowance.is_none_or(|allowance| {
+                            estimated_request_shaped_context_footprint(
+                                &self.config,
+                                projection,
+                                volatile_user_tail,
+                            )
+                            .used_tokens
+                                <= allowance
+                        })
+                    },
+                );
                 if trimmed.removed_pairs > 0 {
                     *current_turn_start = current_turn_start
                         .saturating_sub(trimmed.removed_messages_before_protected_start);
@@ -10712,6 +11344,8 @@ impl HarnessActor {
             };
             self.commit_provider_pair_switch(
                 run_id,
+                cancel,
+                false,
                 promotion,
                 provider,
                 account,
@@ -16563,10 +17197,16 @@ fn provider_error_waits_for_route(
 }
 
 fn provider_error_allows_rotation(error: &ProviderError) -> bool {
+    if error.kind == ProviderErrorKind::QuotaExhausted && error.usage_limit.is_some() {
+        return true;
+    }
     match error.kind {
-        ProviderErrorKind::RateLimited => error
-            .retry_after_ms
-            .is_some_and(|delay| delay <= MAX_PROVIDER_RETRY_AFTER_MS),
+        ProviderErrorKind::RateLimited => {
+            error.usage_limit.is_some()
+                || error
+                    .retry_after_ms
+                    .is_some_and(|delay| delay <= MAX_PROVIDER_RETRY_AFTER_MS)
+        }
         ProviderErrorKind::Authentication => true,
         ProviderErrorKind::PermissionDenied
         | ProviderErrorKind::Overloaded
@@ -16596,53 +17236,26 @@ fn provider_error_allows_pair_fallback(error: &ProviderError) -> bool {
     )
 }
 
-fn accepted_opaque_provider(provider_name: &str) -> &'static str {
-    match provider_name {
-        haider_provider::ANTHROPIC_PROVIDER_NAME
-        | haider_provider::ANTHROPIC_OAUTH_PROVIDER_NAME => {
-            haider_provider::ANTHROPIC_PROVIDER_NAME
-        }
-        haider_provider::OPENAI_PROVIDER_NAME | haider_provider::OPENAI_OAUTH_PROVIDER_NAME => {
-            haider_provider::OPENAI_PROVIDER_NAME
-        }
-        haider_provider::GEMINI_PROVIDER_NAME => haider_provider::GEMINI_PROVIDER_NAME,
-        _ => haider_provider::OPENAI_COMPATIBLE_PROVIDER_NAME,
-    }
-}
-
 /// Drops opaque continuation blocks minted by a different wire family and
 /// remaps every live compiler boundary across messages that become empty.
 fn remap_after_provider_opaque_strip(
     messages: &mut Vec<Message>,
-    provider_name: &str,
+    accepted: &str,
     stable_history_end: &mut usize,
     current_turn_start: &mut usize,
     latest_compaction_summary_end: &mut Option<usize>,
 ) {
-    let accepted = accepted_opaque_provider(provider_name);
-    let mut boundary_map = Vec::with_capacity(messages.len().saturating_add(1));
-    boundary_map.push(0usize);
-    let mut retained = 0usize;
-    for message in messages.iter_mut() {
-        message.blocks.retain(|block| {
-            !matches!(
-                block,
-                Block::ProviderOpaque { provider, .. } if provider != accepted
-            )
-        });
-        retained = retained.saturating_add(usize::from(!message.blocks.is_empty()));
-        boundary_map.push(retained);
-    }
-    messages.retain(|message| !message.blocks.is_empty());
-    let remap = |boundary: usize| {
-        boundary_map
-            .get(boundary.min(boundary_map.len().saturating_sub(1)))
-            .copied()
-            .unwrap_or(messages.len())
+    let mut projection = crate::prompt_history::CompiledPromptProjection {
+        messages: std::mem::take(messages),
+        stable_history_end: *stable_history_end,
+        current_user_start: *current_turn_start,
+        latest_compaction_summary_end: *latest_compaction_summary_end,
     };
-    *stable_history_end = remap(*stable_history_end);
-    *current_turn_start = remap(*current_turn_start);
-    *latest_compaction_summary_end = latest_compaction_summary_end.map(remap);
+    projection.retain_opaque_family(accepted);
+    *messages = projection.messages;
+    *stable_history_end = projection.stable_history_end;
+    *current_turn_start = projection.current_user_start;
+    *latest_compaction_summary_end = projection.latest_compaction_summary_end;
 }
 
 fn digest_json(value: &impl serde::Serialize) -> String {
@@ -16881,6 +17494,7 @@ fn prompt_cache_metadata(
         current_user_start,
         previous_stable_history_end,
         latest_compaction_summary_end,
+        request_local_start: None,
         prefix_digests,
         cache_epoch,
         request_view_epoch,
@@ -17088,13 +17702,68 @@ struct MessageBlockCoordinate {
     block: usize,
 }
 
+struct StaleToolPair {
+    call_id: String,
+    call: MessageBlockCoordinate,
+    result: MessageBlockCoordinate,
+    has_images: bool,
+}
+
 /// Drops complete, unambiguous stale tool-call/result pairs while retaining
 /// every other block byte-for-byte. Current-turn pairs and image-bearing
 /// results are protected regardless of the requested pair count.
+#[cfg(test)]
 fn trim_stale_tool_pairs(
     messages: &mut Vec<Message>,
     protected_start: usize,
     retained_pairs: usize,
+) -> StructuralTrimOutcome {
+    trim_stale_tool_pairs_in_batches(messages, protected_start, retained_pairs, 1)
+}
+
+/// Stale pairs that must accumulate beyond the retained count before a
+/// structural trim runs. A trim removes the OLDEST pairs, so it rewrites the
+/// provider prefix from near its start: trimming one pair per turn would
+/// re-write (and re-bill) almost the whole cached history every turn. With a
+/// batch and sufficient headroom, one trim leaves exactly `retained_pairs`
+/// and the prefix stays byte-stable until another batch has aged. Capacity
+/// pressure can admit a smaller trim before this preferred batch is ready.
+fn structural_trim_batch(retained_pairs: usize) -> usize {
+    (retained_pairs / 2).max(1)
+}
+
+/// A trim removes only messages before the accepted current user. Keep the
+/// immutable request end before any newly queued nudge, including on retries.
+fn remap_cache_boundaries_after_trim(
+    removed_messages: usize,
+    newest_volatile_history_start: &mut usize,
+    logical_request_cacheable_history_end: &mut usize,
+) {
+    *newest_volatile_history_start = newest_volatile_history_start.saturating_sub(removed_messages);
+    *logical_request_cacheable_history_end =
+        logical_request_cacheable_history_end.saturating_sub(removed_messages);
+}
+
+/// Test control for the cache-friendly batch path without capacity pressure.
+#[cfg(test)]
+fn trim_stale_tool_pairs_in_batches(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    retained_pairs: usize,
+    batch: usize,
+) -> StructuralTrimOutcome {
+    trim_stale_tool_pairs_to_fit(messages, protected_start, retained_pairs, batch, |_| true)
+}
+
+/// Prefer a full batch. When fewer excess pairs exist and compaction is
+/// imminent, select the smallest oldest-pair prefix that avoids it. Trial
+/// projections are local; only the selected trim changes durable history.
+fn trim_stale_tool_pairs_to_fit(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    retained_pairs: usize,
+    batch: usize,
+    fits: impl Fn(&[Message]) -> bool,
 ) -> StructuralTrimOutcome {
     let mut calls = HashMap::<&str, Vec<MessageBlockCoordinate>>::new();
     let mut results = HashMap::<&str, Vec<(MessageBlockCoordinate, bool)>>::new();
@@ -17132,38 +17801,50 @@ fn trim_stale_tool_pairs(
             else {
                 return None;
             };
-            (call.message < result.message).then_some((
-                call_id.to_owned(),
-                *call,
-                *result,
-                *has_images,
-            ))
+            (call.message < result.message).then_some(StaleToolPair {
+                call_id: call_id.to_owned(),
+                call: *call,
+                result: *result,
+                has_images: *has_images,
+            })
         })
         .collect::<Vec<_>>();
-    pairs.sort_unstable_by_key(|(_, call, _, _)| (call.message, call.block));
+    pairs.sort_unstable_by_key(|pair| (pair.call.message, pair.call.block));
     // Current-turn and image-bearing pairs are independently protected. They
     // do not consume the stale-pair retention quota.
-    let eligible_pairs = pairs
-        .iter()
-        .filter(|(_, call, result, has_images)| {
-            !has_images && call.message < protected_start && result.message < protected_start
-        })
-        .count();
-    let remove_count = eligible_pairs.saturating_sub(retained_pairs);
+    pairs.retain(|pair| {
+        !pair.has_images
+            && pair.call.message < protected_start
+            && pair.result.message < protected_start
+    });
+    let excess = pairs.len().saturating_sub(retained_pairs);
+    let remove_count = if excess >= batch.max(1) {
+        excess
+    } else if excess > 0 && !fits(messages) {
+        (1..=excess)
+            .find(|count| {
+                let mut projection = messages.clone();
+                remove_stale_tool_pairs(&mut projection, protected_start, &pairs[..*count]);
+                fits(&projection)
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    remove_stale_tool_pairs(messages, protected_start, &pairs[..remove_count])
+}
+
+fn remove_stale_tool_pairs(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    pairs: &[StaleToolPair],
+) -> StructuralTrimOutcome {
     let mut remove = HashSet::<MessageBlockCoordinate>::new();
-    let mut removed_pairs = 0_usize;
     let mut removed_tool_call_ids = Vec::new();
-    for (call_id, call, result, has_images) in pairs {
-        if has_images || call.message >= protected_start || result.message >= protected_start {
-            continue;
-        }
-        if removed_pairs >= remove_count {
-            break;
-        }
-        remove.insert(call);
-        remove.insert(result);
-        removed_tool_call_ids.push(call_id);
-        removed_pairs = removed_pairs.saturating_add(1);
+    for pair in pairs {
+        remove.insert(pair.call);
+        remove.insert(pair.result);
+        removed_tool_call_ids.push(pair.call_id.clone());
     }
     if remove.is_empty() {
         return StructuralTrimOutcome {
@@ -17198,7 +17879,7 @@ fn trim_stale_tool_pairs(
     removed_tool_call_ids.dedup();
     StructuralTrimOutcome {
         removed_messages_before_protected_start,
-        removed_pairs,
+        removed_pairs: pairs.len(),
         removed_tool_call_ids,
     }
 }
@@ -18185,6 +18866,36 @@ fn combine_provider_view_epochs(volatile: Option<&str>, images: Option<&str>) ->
     }
 }
 
+/// The last structural selection survives restart. Output savings preserve
+/// that conversation event, so ordinary tool output cannot rotate this epoch.
+/// Summary compaction already declares its own epoch in cache metadata.
+fn with_structural_trim_view_epoch(
+    epoch: Option<String>,
+    economy: &ContextEconomy,
+) -> Option<String> {
+    let Some(event) = economy.last_event.as_ref() else {
+        return epoch;
+    };
+    let Some((tier, removed)) = event.conversation() else {
+        return epoch;
+    };
+    if removed.is_empty()
+        || !matches!(
+            tier,
+            ContextCompactionTier::StructuralTrim24 | ContextCompactionTier::StructuralTrim12
+        )
+    {
+        return epoch;
+    }
+    Some(digest_json(&(
+        epoch,
+        "structural_trim",
+        event.session_operation_count,
+        tier,
+        removed,
+    )))
+}
+
 /// E2 normalization point: every tool result passes through the actor before
 /// it is journaled, so legacy dispatchers cannot accidentally omit the typed
 /// presentation on a non-success result.
@@ -18282,8 +18993,8 @@ fn prompt_verbatim_render() -> RenderTargets {
     }
 }
 
-/// Durable + prompt-verbatim, hidden from UI because encrypted continuation
-/// state is provider machinery rather than user-visible reasoning.
+/// Durable + prompt-verbatim provider machinery, hidden from the UI.
+/// Covers native replay state and automatic continuation directives.
 fn hidden_prompt_verbatim_render() -> RenderTargets {
     RenderTargets {
         ui: false,

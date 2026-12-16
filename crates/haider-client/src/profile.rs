@@ -296,6 +296,44 @@ impl std::error::Error for ProfileError {
 struct ProfileConfig {
     #[serde(default)]
     default_model: Option<String>,
+    #[serde(default)]
+    limit_wait_enabled: Option<bool>,
+    #[serde(default)]
+    limit_wait_max_ms: Option<u64>,
+}
+
+/// Profile-wide usage-window policy, shared by interactive sessions and
+/// headless runs. A missing config keeps indefinite automatic waiting.
+pub fn resolve_limit_wait_settings_for(
+    store_dir: &Path,
+) -> Result<(bool, Option<u64>), ProfileError> {
+    let config_path = store_dir.join(PROFILE_CONFIG_FILE);
+    let text = match std::fs::read_to_string(&config_path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((true, None)),
+        Err(source) => {
+            return Err(ProfileError::Io {
+                operation: "read profile config",
+                path: config_path,
+                source,
+            });
+        }
+    };
+    let config: ProfileConfig =
+        serde_json::from_str(&text).map_err(|error| ProfileError::InvalidConfig {
+            path: config_path.clone(),
+            message: error.to_string(),
+        })?;
+    if config.limit_wait_max_ms == Some(0) {
+        return Err(ProfileError::InvalidConfig {
+            path: config_path,
+            message: "limit_wait_max_ms must be greater than zero".to_owned(),
+        });
+    }
+    Ok((
+        config.limit_wait_enabled.unwrap_or(true),
+        config.limit_wait_max_ms,
+    ))
 }
 
 /// Resolves the shared profile from an explicit environment snapshot.

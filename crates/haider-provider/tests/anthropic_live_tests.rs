@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures exercise raw account persistence and synthetic provider setup."
+)]
 #![allow(clippy::expect_used)]
 
 //! Explicitly gated network smoke and fixture-promotion harness.
@@ -179,6 +184,7 @@ fn cache_assertion_request(
             },
             cache_epoch: "live-cache-assertion-v1".into(),
             request_view_epoch: None,
+            request_local_start: None,
             header_epoch: String::new(),
             compaction_epoch: "live-root-compaction".into(),
             provider: "anthropic".into(),

@@ -131,19 +131,29 @@ fn astra_r12_test_output_retains_wave_compiler_text_proof(exhaustive: bool) {
         let command = row["command"].as_str().expect("command");
         let bytes = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("raw");
         let raw = std::str::from_utf8(&bytes).expect("UTF-8");
-        let summary = haider_tools::summarize_test_output(raw);
-        let views = [
-            (
-                "foreground",
-                haider_tools::reduce_command_output(
+        let summary = subset_wave::assert_wave(raw);
+        let foreground = haider_tools::reduce_command_output(
+            row["tool"].as_str().expect("tool"),
+            command,
+            raw,
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        assert_eq!(
+            foreground.adapter,
+            if row["tool"].as_str() == Some("test_run") {
+                haider_tools::OutputAdapter::Test
+            } else {
+                subset_wave::wave_output_route::output_adapter(
                     row["tool"].as_str().expect("tool"),
-                    command,
                     raw,
-                    true,
-                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
                 )
-                .text,
-            ),
+            },
+            "{}: wave output route",
+            row["raw"]
+        );
+        let views = [
+            ("foreground", foreground.text),
             (
                 "digest",
                 haider_tools::task_completion_digest_for_command(command, &bytes, true)
@@ -170,14 +180,24 @@ fn astra_r12_test_output_retains_wave_compiler_text_proof(exhaustive: bool) {
             let Some(required) = row["required"][name].as_array() else {
                 continue;
             };
-            assert!(
-                !view.lines().any(|line| line.starts_with("rust:")),
-                "{} {name}: {view}",
-                row["raw"]
-            );
-            // With no wave attribution, a fitting capture is verbatim. The
-            // native marker ledger below distinguishes real compiler output
-            // from examples printed by test binaries when a view is capped.
+            if name == "test-run"
+                || (name == "foreground" && row["tool"].as_str() == Some("test_run"))
+            {
+                assert!(
+                    !view.lines().any(|line| line.starts_with("rust:")),
+                    "{} {name}: {view}",
+                    row["raw"]
+                );
+            } else {
+                subset_wave::assert_shell_grouping(
+                    raw,
+                    &view,
+                    &summary,
+                    row["raw"].as_str().expect("path"),
+                );
+            }
+            // A fitting typed test capture or wave test route stays verbatim.
+            // The marker ledger also checks capped compiler-only views.
             if (name == "test-run"
                 || haider_tools::reduce_tool_output(row["tool"].as_str().expect("tool"), raw, true)
                     .adapter
@@ -220,12 +240,12 @@ fn astra_r12_test_output_retains_wave_compiler_text_proof(exhaustive: bool) {
 }
 
 #[test]
-fn every_test_command_view_has_no_parsed_compiler_summary() {
+fn every_shell_view_keeps_wave_attribution_and_bounded_grouping() {
     command_view_proof(false);
 }
 #[test]
 #[ignore = "heavy: every committed capture through every presentation"]
-fn every_test_command_view_has_no_parsed_compiler_summary_heavy() {
+fn every_shell_view_keeps_wave_attribution_and_bounded_grouping_heavy() {
     command_view_proof(true);
 }
 fn command_view_proof(exhaustive: bool) {

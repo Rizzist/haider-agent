@@ -46,6 +46,15 @@ def snapshot(record: dict) -> dict:
         "attachments_total_count": census["attachments_total_count"],
         "attachments_total_owner_struct_bytes_estimate":
             census["attachments_total_owner_struct_bytes_estimate"],
+        # Older traces also leave these allocations unmeasured.
+        "quota_wait_and_partial_reply_bytes": census.get("quota_wait_and_partial_reply_bytes"),
+        "run_provider_selection_fold_bytes": census.get("run_provider_selection_fold_bytes"),
+        "usage_meter_cache_and_flight_bytes": census.get("usage_meter_cache_and_flight_bytes"),
+        "account_lifecycle_and_catalog_cache_bytes":
+            census.get("account_lifecycle_and_catalog_cache_bytes"),
+        "delivery_queue_and_deferred_reply_bytes": census.get("delivery_queue_and_deferred_reply_bytes"),
+        "tool_registry_discovery_definition_bytes":
+            census.get("tool_registry_discovery_definition_bytes"),
         "reply_arenas_live_bytes_non_additive": prompt["reply_text_live_bytes_non_additive"],
         "sqlite_memory_used_bytes": census["sqlite_memory_used_bytes"],
         "tokio_worker_threads_configured": census["tokio_worker_threads_configured"],

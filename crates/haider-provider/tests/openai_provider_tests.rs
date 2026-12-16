@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures exercise raw account persistence and synthetic provider setup."
+)]
 #![allow(clippy::expect_used)]
 
 mod support;
@@ -1073,6 +1078,7 @@ fn openai_shape_request(with_cache_metadata: bool) -> TurnRequest {
             },
             cache_epoch: "cache-shape-pin".into(),
             request_view_epoch: None,
+            request_local_start: None,
             header_epoch: "provider-view-header-shape-pin".into(),
             compaction_epoch: "compaction-shape-pin".into(),
             provider: OPENAI_OAUTH_PROVIDER_NAME.into(),

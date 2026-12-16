@@ -22,6 +22,26 @@ pub struct RunOutputPairPinnedV1 {
     pub route_snapshot: Option<RunOutputRouteSnapshotV1>,
 }
 
+/// Run-owned quota adoption, carried additively on a resolved-route fact.
+/// Ordinary selections configure the next turn; only a quota boundary may
+/// adopt their pair while retaining this run's output budget provenance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunOutputQuotaSelectionV1 {
+    pub source_rebind_seq: u64,
+    /// Compatibility field for older readers. New records store the admitted
+    /// run ceiling; dispatch derives its effective budget from current facts.
+    pub max_tokens: u64,
+    pub source: crate::output_budget::SessionOutputBudgetSourceV1,
+    /// Canonical model and catalog producer adopted with this quota choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_catalog_key: Option<String>,
+    /// Original run-owned ceiling, retained across model-specific clamps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ceiling: Option<u64>,
+}
+
 /// Fail closed when an older journal cannot prove a run's original route.
 /// The stable error code remains decodable by older schema-33 daemons.
 pub fn run_route_history_unavailable(detail: &str) -> crate::error::HaiderError {
@@ -519,6 +539,19 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// The quota wait present when a model-choice command was admitted.
+/// Journal sequence identifies this particular park across daemon restarts.
+/// An absent binding is next-turn intent, including older untagged facts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotaWaitChoiceV1 {
+    pub run_id: crate::ids::RunId,
+    pub parked_seq: u64,
+    /// Explicit provider-switch generation visible at command admission.
+    /// A newer switch wins even when this choice commits after that switch.
+    #[serde(default)]
+    pub source_rebind_seq: u64,
+}
+
 /// Additive replay fact emitted atomically with a committed live-session
 /// model selection and its command receipt.
 ///
@@ -619,6 +652,9 @@ pub struct SessionProviderRebound {
 pub struct ActiveRunOutputBudgetV1 {
     pub run_id: crate::ids::RunId,
     pub model: String,
+    /// Catalog admitted for this explicit route change. Missing in older facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_catalog_key: Option<String>,
     pub budget: crate::output_budget::SessionOutputBudgetV1,
 }
 

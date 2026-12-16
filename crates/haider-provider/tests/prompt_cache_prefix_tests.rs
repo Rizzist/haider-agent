@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures exercise raw account persistence and synthetic provider setup."
+)]
 #![allow(clippy::expect_used)]
 
 use haider_accounts::{CredentialAlias, MemoryVault, Vault};
@@ -115,6 +120,7 @@ fn cache_metadata(
         },
         cache_epoch: "cache-epoch-a".into(),
         request_view_epoch: None,
+        request_local_start: None,
         header_epoch: String::new(),
         compaction_epoch: "compaction-epoch-a".into(),
         provider: provider.into(),

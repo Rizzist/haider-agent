@@ -48,6 +48,7 @@ fun SessionGlyph(
         SessionVisualState.Running -> colors.stateRunning
         SessionVisualState.NeedsInput -> colors.stateNeedsInput
         SessionVisualState.WaitingForNetwork -> colors.amber
+        SessionVisualState.WaitingForReset -> colors.amber
         SessionVisualState.Errored -> colors.stateErrored
         else -> null
     }

@@ -1,5 +1,8 @@
 #![allow(clippy::expect_used)]
 
+#[path = "support/compact_view.rs"]
+mod compact_view;
+
 use base64::Engine as _;
 use haider_protocol::item::OutputStream;
 use haider_tools::{
@@ -47,9 +50,12 @@ fn redacted(input: &str) -> String {
 }
 
 fn contains_line(output: &str, needle: &str) -> bool {
-    output
-        .lines()
-        .any(|line| line.trim_end() == needle.trim_end())
+    output.lines().any(|line| {
+        line.trim_end() == needle.trim_end()
+            || line.strip_prefix(' ').is_some_and(|literal| literal.trim_end() == needle.trim_end())
+    }) || (output.starts_with("rust:") && compact_view::decode(output).iter().any(|field| {
+        matches!(field, compact_view::Field::Literal(value) if value.lines().any(|line| line.trim_end() == needle.trim_end()))
+    }))
 }
 
 #[test]

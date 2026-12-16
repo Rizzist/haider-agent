@@ -29,6 +29,7 @@ zeroize.workspace = true
 [dev-dependencies]
 haider-tools = { path = "../haider-tools", features = ["test-support"] }
 haider-accounts = { path = "../haider-accounts" }
+rusqlite.workspace = true
 tempfile.workspace = true
 
 [lints]

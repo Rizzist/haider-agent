@@ -22,9 +22,9 @@ use crate::anthropic::{
     ANTHROPIC_COMPUTER_BETA_20250124, ANTHROPIC_COMPUTER_BETA_20251124, ANTHROPIC_FAST_BETA_VALUE,
     ANTHROPIC_OAUTH_BASE_URL, ANTHROPIC_OAUTH_BETA_HEADER, ANTHROPIC_OAUTH_BETA_VALUE,
     ANTHROPIC_OAUTH_SYSTEM_IDENTITY, AnthropicComputerToolVersion, AnthropicProvider,
-    AnthropicRetryPolicy, AnthropicTransportConfig, SseChunkSource,
+    AnthropicRetryPolicy, AnthropicTransportConfig, SseChunkSource, StreamFeatures,
     anthropic_computer_tool_version, read_error_body_bounded, replay_anthropic_native_computer_sse,
-    replay_anthropic_sse, stream_sse_source,
+    replay_anthropic_sse, send_items, stream_sse_source, stream_sse_source_with_native,
 };
 use crate::origin::FixedDnsResolver;
 use crate::{
@@ -35,6 +35,58 @@ use crate::{
 
 struct HangingFixture {
     first_chunk: Option<Vec<u8>>,
+}
+
+#[tokio::test]
+async fn oauth_in_stream_rate_limit_parks_but_api_key_stream_keeps_transient_classification() {
+    let event = br#"event: error
+data: {"type":"error","error":{"type":"rate_limit_error","message":"resets at 2023-11-14T22:18:20Z"}}
+
+"#;
+    let decoded = replay_anthropic_sse(event);
+    assert_eq!(decoded.len(), 1);
+    for (oauth, expected_limit) in [(true, true), (false, false)] {
+        let (sender, mut receiver) = mpsc::channel(1);
+        assert!(send_items(&sender, decoded.clone(), oauth).await);
+        let error = receiver
+            .recv()
+            .await
+            .expect("stream item")
+            .expect_err("error");
+        assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+        assert_eq!(
+            error.presentation.provider_error_type.as_deref(),
+            Some("rate_limit_error")
+        );
+        assert_eq!(error.usage_limit.is_some(), expected_limit);
+    }
+    let mixed_case = br#"event: error
+data: {"type":"error","error":{"type":" RATE_LIMIT_ERROR ","message":"try again in 2 hours"}}
+
+"#;
+    let (sender, mut receiver) = mpsc::channel(1);
+    assert!(send_items(&sender, replay_anthropic_sse(mixed_case), true).await);
+    let error = receiver
+        .recv()
+        .await
+        .expect("mixed-case stream item")
+        .expect_err("usage limit");
+    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+    assert!(error.usage_limit.is_some());
+    assert_eq!(
+        error.presentation.provider_error_type.as_deref(),
+        Some("rate_limit_error")
+    );
+    let http = crate::replay_anthropic_http_error(
+        429,
+        None,
+        br#"{"error":{"type":" RATE_LIMIT_ERROR ","message":"try again in 2 hours"}}"#,
+    );
+    assert_eq!(http.kind, ProviderErrorKind::RateLimited);
+    assert_eq!(
+        http.presentation.provider_error_type.as_deref(),
+        Some("rate_limit_error")
+    );
 }
 
 struct StubFixedResolver {
@@ -467,6 +519,7 @@ fn cache_metadata(provider: &str, stable_history_end: usize) -> PromptCacheMetad
         },
         cache_epoch: "epoch-a".into(),
         request_view_epoch: None,
+        request_local_start: None,
         header_epoch: String::new(),
         compaction_epoch: "compaction-a".into(),
         provider: provider.into(),
@@ -3174,6 +3227,119 @@ async fn binding_rejection_falls_back_once_and_latches_the_route() {
 /// the beta itself. It must never read as "the route rejects the opt-in".
 const DOCUMENTED_PREFIX_MISMATCH: &str = "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\". That setting requires the `thinking-binding-controls-2026-08-01` value in the `anthropic-beta` header. The `system` prompt differs from when the block was created.";
 
+#[tokio::test]
+async fn binding_fallback_then_streamed_usage_limit_preserves_both_route_behaviors() {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind combined fake");
+    let url = format!("http://{}", listener.local_addr().expect("address"));
+    let server = tokio::spawn(async move {
+        let mut policies = Vec::new();
+        for ordinal in 0..6 {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            let (_, payload) = read_http_request(&mut socket).await;
+            policies.push(payload.pointer("/thinking/block_binding").is_some());
+            let (status, headers, body) = match ordinal {
+                0 | 2 => (
+                    400,
+                    "",
+                    "{\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Unknown field block_binding\"}}",
+                ),
+                3 => (200, "", VALID_BINDING_SSE),
+                1 | 4 => (
+                    200,
+                    "retry-after: 120\r\nanthropic-ratelimit-unified-status: rejected\r\nanthropic-ratelimit-unified-representative-claim: seven_day_opus\r\n",
+                    "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"weekly usage limit reached\"}}\n\n",
+                ),
+                _ => (
+                    200,
+                    "retry-after: 2\r\n",
+                    "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"too many requests\"}}\n\n",
+                ),
+            };
+            let response = format!(
+                "HTTP/1.1 {status} Test\r\ncontent-type: text/event-stream\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket
+                .write_all(response.as_bytes())
+                .await
+                .expect("respond");
+        }
+        policies
+    });
+    let provider = prefix_fake_adapter("binding-and-limit", &url).with_test_subscription_auth();
+    let request = projected_turn("claude-opus-5-5", &two_screenshot_history());
+    let error = drain_turn(&provider, request.clone())
+        .await
+        .expect_err("fallback hits a usage window");
+    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+    assert_eq!(
+        error
+            .usage_limit
+            .expect("pending fallback retains quota headers")
+            .window,
+        "weekly_opus"
+    );
+    assert!(
+        provider
+            .request_payload(&request)
+            .expect("unconfirmed route")
+            .get("thinking")
+            .is_some()
+    );
+    drain_turn(&provider, request.clone())
+        .await
+        .expect("binding fallback completes");
+    assert!(
+        provider
+            .request_payload(&request)
+            .expect("latched payload")
+            .get("thinking")
+            .is_none()
+    );
+    let error = drain_turn(&provider, request.clone())
+        .await
+        .expect_err("usage window");
+    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+    assert_eq!(error.retry_after_ms, Some(120_000));
+    let limit = error.usage_limit.expect("OAuth stream parks on window");
+    assert_eq!(limit.window, "weekly_opus");
+    assert_eq!(limit.source, crate::UsageLimitSource::RetryAfter);
+    assert!(limit.resets_at_ms.is_some());
+    let error = drain_turn(&provider, request.clone())
+        .await
+        .expect_err("short retry");
+    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+    assert_eq!(error.retry_after_ms, Some(2_000));
+    assert!(
+        error.usage_limit.is_none(),
+        "short Retry-After stays transient"
+    );
+    assert!(
+        provider
+            .request_payload(&request)
+            .expect("still latched")
+            .get("thinking")
+            .is_none()
+    );
+    let other_account = prefix_fake_adapter("binding-other-account", &url)
+        .with_test_subscription_auth()
+        .with_account(CredentialAlias::new("other-account"));
+    assert!(
+        other_account
+            .request_payload(&request)
+            .expect("other scope")
+            .get("thinking")
+            .is_some()
+    );
+    assert_eq!(
+        server.await.expect("combined fake"),
+        vec![true, false, true, false, false, false]
+    );
+}
+
 fn error_envelope(message: &str) -> Vec<u8> {
     serde_json::json!({
         "type": "error",
@@ -4489,4 +4655,183 @@ async fn drop_policy_is_model_scoped_and_rides_prepared_oauth_wire() {
         .collect::<Vec<_>>();
     assert_eq!(betas.first(), Some(&"oauth-2025-04-20"));
     assert_eq!(betas.last(), Some(&THINKING_BINDING_BETA));
+}
+
+struct UsageHeaderStream {
+    headers: reqwest::header::HeaderMap,
+    body: Option<Vec<u8>>,
+}
+
+impl SseChunkSource for UsageHeaderStream {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        Some(&self.headers)
+    }
+    async fn next_chunk(
+        &mut self,
+        _: crate::RouteGating,
+    ) -> Result<Option<impl AsRef<[u8]> + Send + 'static>, ProviderError> {
+        Ok(self.body.take())
+    }
+}
+
+#[tokio::test]
+async fn subscription_sse_error_retains_unified_headers_and_api_key_control_stays_transient() {
+    for oauth in [true, false] {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "anthropic-ratelimit-unified-status",
+            "rejected".parse().expect("status"),
+        );
+        headers.insert(
+            "anthropic-ratelimit-unified-representative-claim",
+            "seven_day_opus".parse().expect("claim"),
+        );
+        headers.insert("retry-after", "5".parse().expect("reset"));
+        let source = UsageHeaderStream {
+            headers,
+            body: Some(
+                br#"event: error
+data: {"type":"error","error":{"type":"rate_limit_error","message":"subscription window exhausted"}}
+
+"#
+                .to_vec(),
+            ),
+        };
+        let (sender, mut receiver) = mpsc::channel(4);
+        stream_sse_source_with_native(
+            source,
+            None,
+            sender,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            StreamFeatures {
+                native_computer: false,
+                oauth,
+            },
+            crate::SseRequestContext::capture(crate::RouteGating::Disabled).into(),
+        )
+        .await;
+        let error = receiver
+            .recv()
+            .await
+            .expect("stream item")
+            .expect_err("limit");
+        assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+        if oauth {
+            let limit = error.usage_limit.expect("typed headers");
+            assert_eq!(limit.window, "weekly_opus");
+            assert_eq!(limit.source, crate::UsageLimitSource::RetryAfter);
+            assert!(limit.resets_at_ms.is_some());
+        } else {
+            assert!(error.usage_limit.is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn subscription_sse_available_quota_and_short_retry_after_stay_transient() {
+    for entries in [
+        vec![("retry-after", "10")],
+        vec![("retry-after", "60")],
+        vec![("anthropic-ratelimit-unified-status", "allowed")],
+        vec![
+            ("anthropic-ratelimit-unified-status", "allowed_warning"),
+            (
+                "anthropic-ratelimit-unified-representative-claim",
+                "seven_day",
+            ),
+            ("anthropic-ratelimit-unified-reset", "1900000000"),
+            ("retry-after", "10"),
+        ],
+    ] {
+        let mut headers = reqwest::header::HeaderMap::new();
+        let expected_retry = entries
+            .iter()
+            .find(|(key, _)| *key == "retry-after")
+            .map(|(_, value)| value.parse::<u64>().expect("fixture epoch seconds") * 1_000);
+        for (name, value) in entries {
+            headers.insert(name, value.parse().expect("valid fixture header"));
+        }
+        let source = UsageHeaderStream {
+            headers,
+            body: Some(
+                br#"event: error
+data: {"type":"error","error":{"type":"rate_limit_error","message":"request rate exceeded"}}
+
+"#
+                .to_vec(),
+            ),
+        };
+        let (sender, mut receiver) = mpsc::channel(4);
+        stream_sse_source_with_native(
+            source,
+            None,
+            sender,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            StreamFeatures {
+                native_computer: false,
+                oauth: true,
+            },
+            crate::SseRequestContext::capture(crate::RouteGating::Disabled).into(),
+        )
+        .await;
+        let error = receiver
+            .recv()
+            .await
+            .expect("provider error stream item")
+            .expect_err("rate failure");
+        assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+        assert!(
+            error.usage_limit.is_none(),
+            "available or short-delay quota must not park"
+        );
+        assert_eq!(error.retry_after_ms, expected_retry);
+    }
+}
+
+#[tokio::test]
+async fn subscription_stream_prose_reset_uses_response_date_and_api_key_stays_transient() {
+    for oauth in [true, false] {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::DATE,
+            "Tue, 14 Nov 2023 22:13:20 GMT"
+                .parse()
+                .expect("valid fixture header"),
+        );
+        let source=UsageHeaderStream { headers, body:Some(br#"event: error
+data: {"type":"error","error":{"type":"rate_limit_error","message":"resets at 2023-11-14T22:18:20Z"}}
+
+"#.to_vec()) };
+        let (sender, mut receiver) = mpsc::channel(4);
+        stream_sse_source_with_native(
+            source,
+            None,
+            sender,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            StreamFeatures {
+                native_computer: false,
+                oauth,
+            },
+            crate::SseRequestContext::capture(crate::RouteGating::Disabled).into(),
+        )
+        .await;
+        let error = receiver
+            .recv()
+            .await
+            .expect("provider error stream item")
+            .expect_err("rate failure");
+        assert_eq!(error.usage_limit.is_some(), oauth);
+        let now = crate::unix_time_ms();
+        let remaining = error
+            .usage_limit_message_reset_ms(now)
+            .expect("prose reset")
+            .saturating_sub(now);
+        assert!(
+            (295_000..=300_000).contains(&remaining),
+            "remaining={remaining}"
+        );
+    }
 }

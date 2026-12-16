@@ -153,6 +153,7 @@ async fn recovered_selector_free_route_can_switch_again_in_every_run_mode() {
             inner: inner.clone(),
             resolver: Arc::new(StaleAutomaticFallback {
                 target: haider_core::ProviderPairSwitchTarget {
+                    quota_account: None,
                     model_catalog_key: None,
                     output_budget: None,
                     provider: healthy.clone(),
@@ -287,6 +288,7 @@ async fn core_continues_when_rebind_commits_between_route_read_and_store_install
     }));
     config.provider_attempt_resolver = Some(Arc::new(StaleAutomaticFallback {
         target: haider_core::ProviderPairSwitchTarget {
+            quota_account: None,
             model_catalog_key: None,
             output_budget: None,
             provider: stale_provider.clone(),

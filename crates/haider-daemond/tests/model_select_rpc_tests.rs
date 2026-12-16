@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Synthetic RPC fixture setup writes raw account catalogs before starting the daemon."
+)]
 //! F1 wire laws for `session.select_model` over a real UnixStream: sessions
 //! are provider-agnostic, so selecting a model row — same provider or a
 //! different one — is one receipted command whose committed pair the next
@@ -44,12 +49,14 @@ impl ProviderFactory for RoutingFactory {
             .get(&metadata.provider)
             .unwrap_or_else(|| panic!("no injected fake for provider {}", metadata.provider));
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: fake.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

@@ -255,6 +255,9 @@ fn run(
         return Status::VaultKeyInvalid;
     }
     let mut config = DaemonConfig::new(&paths.profile_id, &paths.store_dir, &paths.runtime_dir);
+    if config.load_profile_limit_wait_settings().is_err() {
+        return Status::BadPolicy;
+    }
     config.default_model = policy.default_model;
     config.store_synchronous = Some(policy.store_synchronous);
     config.android_workspace_dir = Some(paths.workspace_dir.clone());

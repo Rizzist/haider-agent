@@ -20,6 +20,7 @@
 //!
 //! This crate owns no TUI, daemon lifecycle, or persistence.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 pub mod agent_metrics;
 pub mod checkpoint;
 pub mod client;

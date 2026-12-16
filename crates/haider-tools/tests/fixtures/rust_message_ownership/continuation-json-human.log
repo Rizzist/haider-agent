@@ -1,0 +1,16 @@
+error: outer first
+       {"$message_type":"diagnostic","children":[{"children":[],"code":null,"level":"note","message":"context","rendered":null,"spans":[]}],"code":{"code":"E0308","explanation":null},"level":"error","message":"quoted JSON text","rendered":null,"spans":[{"byte_end":1,"byte_start":0,"column_end":2,"column_start":1,"expansion":null,"file_name":"src/site123.rs","is_primary":true,"label":"expected u8","line_end":123,"line_start":123,"suggested_replacement":null,"suggestion_applicability":null,"text":[{"highlight_end":2,"highlight_start":1,"text":"x"}]}]}
+ --> main.rs:1:1
+  |
+1 | compile_error!(include_str!("one.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: outer second
+       {"$message_type":"diagnostic","children":[{"children":[],"code":null,"level":"note","message":"context","rendered":null,"spans":[]}],"code":{"code":"E0308","explanation":null},"level":"error","message":"quoted JSON text","rendered":null,"spans":[{"byte_end":1,"byte_start":0,"column_end":2,"column_start":1,"expansion":null,"file_name":"src/site123.rs","is_primary":true,"label":"expected u8","line_end":123,"line_start":123,"suggested_replacement":null,"suggestion_applicability":null,"text":[{"highlight_end":2,"highlight_start":1,"text":"x"}]}]}
+ --> main.rs:2:1
+  |
+2 | compile_error!(include_str!("two.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: aborting due to 2 previous errors
+

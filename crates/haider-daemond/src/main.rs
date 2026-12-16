@@ -4,6 +4,7 @@
 //! convention), otherwise `DaemonError::exit_code` (sysexits; 75 = a daemon
 //! for this profile is already running).
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use haider_daemon::{
     BUILD_UUID, BUILD_VERSION, DaemonConfig, DaemonDependencies, ProviderFactory,
     ProviderFactoryConfig, ResolvedTurnProvider, ShutdownOutcome, process_started_unix_ms,
@@ -391,6 +392,7 @@ impl ProviderFactory for FakeFactory {
             }
         };
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: fake,
             // Echo the SESSION's own provider: the worker rejects a
             // factory that returns a different provider than the session
@@ -401,6 +403,7 @@ impl ProviderFactory for FakeFactory {
             context_window: self.context_windows.get(&metadata.model).copied(),
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -462,6 +465,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<ParsedArgs, String> 
             let mut config = DaemonConfig::new(profile, store_dir, runtime_dir);
             config.default_model = default_model;
             config
+                .load_profile_limit_wait_settings()
+                .map_err(|error| format!("cannot resolve limit-wait settings: {error}"))?;
+            config
         }
         (None, None, None) => {
             let env = haider_client::ProfileEnv::capture();
@@ -473,6 +479,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<ParsedArgs, String> 
                 resolved.runtime_dir,
             );
             config.default_model = resolved.default_model;
+            config
+                .load_profile_limit_wait_settings()
+                .map_err(|error| format!("cannot resolve limit-wait settings: {error}"))?;
             config
         }
         _ => {

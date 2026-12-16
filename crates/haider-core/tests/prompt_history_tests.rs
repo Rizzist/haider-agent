@@ -3047,7 +3047,10 @@ async fn old_peer_prompt_checkpoint_rebuilds_envelope_and_typed_agent_origin() {
     };
     let positive = RecordingStore::with_checkpoint(
         &store,
-        checkpoint("prompt-history-v3-agent-input", &current_messages),
+        checkpoint(
+            "prompt-history-v5-usage-continuation-rounds",
+            &current_messages,
+        ),
     );
     let resumed = PromptHistoryCompiler::compile_cached_provider_projection_with_artifacts(
         &PromptHistoryCompiler::cache(),
@@ -3065,6 +3068,27 @@ async fn old_peer_prompt_checkpoint_rebuilds_envelope_and_typed_agent_origin() {
         !positive.read_cursors().contains(&0),
         "positive control must use the checkpoint"
     );
+    let previous = RecordingStore::with_checkpoint(
+        &store,
+        checkpoint("prompt-history-v4-usage-continuation", &current_messages),
+    );
+    let previous_rebuilt =
+        PromptHistoryCompiler::compile_cached_provider_projection_with_artifacts(
+            &PromptHistoryCompiler::cache(),
+            &previous,
+            &artifacts,
+            &session,
+            None,
+            None,
+            &current,
+        )
+        .await
+        .expect("v4 grouping semantics replay from journal");
+    assert!(
+        previous.read_cursors().contains(&0),
+        "v4 checkpoint must rebuild under provider-round grouping semantics"
+    );
+    assert_eq!(previous_rebuilt, full);
     let old_messages = vec![
         Message::user_text("checkpoint summary"),
         Message::user_text(
@@ -3189,7 +3213,7 @@ async fn checkpoint_membership_detects_a_suffix_duplicate_node() {
         boundary_event_id: events[3].event_id.clone(),
         payload: serde_json::to_vec(&serde_json::json!({
             "shape_version": 1,
-            "reducer_version": "prompt-history-v3-agent-input",
+            "reducer_version": "prompt-history-v5-usage-continuation-rounds",
             "through_seq": 4,
             "boundary_event_id": events[3].event_id,
             "boundary_run_id": prior,
@@ -3360,7 +3384,7 @@ async fn checkpoint_replays_a_late_envelope_for_a_covered_run() {
         boundary_event_id: events[5].event_id.clone(),
         payload: serde_json::to_vec(&serde_json::json!({
             "shape_version": 1,
-            "reducer_version": "prompt-history-v3-agent-input",
+            "reducer_version": "prompt-history-v5-usage-continuation-rounds",
             "through_seq": 6,
             "boundary_event_id": events[5].event_id,
             "boundary_run_id": prior,
@@ -3618,7 +3642,7 @@ async fn checkpoint_from_another_branch_is_rejected() {
         boundary_event_id: events[5].event_id.clone(),
         payload: serde_json::to_vec(&serde_json::json!({
             "shape_version": 1,
-            "reducer_version": "prompt-history-v3-agent-input",
+            "reducer_version": "prompt-history-v5-usage-continuation-rounds",
             "through_seq": 6,
             "boundary_event_id": events[5].event_id,
             "boundary_run_id": compacting,
@@ -3813,7 +3837,7 @@ async fn compaction_on_another_branch_does_not_invalidate_the_checkpoint() {
         boundary_event_id: events[5].event_id.clone(),
         payload: serde_json::to_vec(&serde_json::json!({
             "shape_version": 1,
-            "reducer_version": "prompt-history-v3-agent-input",
+            "reducer_version": "prompt-history-v5-usage-continuation-rounds",
             "through_seq": 6,
             "boundary_event_id": events[5].event_id,
             "boundary_run_id": prior,
@@ -7442,6 +7466,185 @@ async fn file_review_digests_never_reach_the_provider_prompt() {
     for digest in ["blake3:1111", "blake3:2222"] {
         assert!(!prompt.contains(digest), "{prompt}");
     }
+}
+
+#[tokio::test]
+async fn repeated_automatic_continuation_rebuilds_warm_history_and_preserves_next_turn() {
+    let store = MemoryStore::new();
+    let artifacts = TestArtifacts(HashMap::new());
+    let cache = PromptHistoryCompiler::cache();
+    let session = SessionId::new("automatic-history");
+    let run = RunId::new("interrupted-run");
+    let mut initial = vec![
+        envelope(
+            &session,
+            &run,
+            "initial-user",
+            EventPayload::UserMessage {
+                text: "finish the task".into(),
+                attachments: Vec::new(),
+                mode: DeliveryMode::Queue,
+            },
+            PromptRender::Verbatim,
+        ),
+        node(
+            &session,
+            &run,
+            "initial",
+            None,
+            NodeKind::UserTurn {
+                text: "finish the task".into(),
+                attachments: Vec::new(),
+            },
+        ),
+    ];
+    StoreHandle::append(&store, &mut initial)
+        .await
+        .expect("initial");
+    PromptHistoryCompiler::compile_cached_provider_projection_with_artifacts(
+        &cache, &store, &artifacts, &session, None, None, &run,
+    )
+    .await
+    .expect("prime cache");
+    let interruption = haider_protocol::error::ErrorPresentation::new(
+        "usage-interrupted",
+        "Interrupted",
+        "Synthetic usage window",
+        haider_protocol::error::ErrorScope::Turn,
+        [],
+    );
+    let mut parent = "initial".to_owned();
+    for ordinal in 1..=2 {
+        let item = ItemId::new(format!("partial-{ordinal}"));
+        let next = format!("continuation-{ordinal}");
+        let mut suffix = vec![
+            envelope(
+                &session,
+                &run,
+                &format!("partial-event-{ordinal}"),
+                EventPayload::Item(ItemEvent::Completed {
+                    item_id: item.clone(),
+                    item: TurnItem::IncompleteAgentMessage {
+                        text: format!("prefix {ordinal}").into(),
+                        interruption: interruption.clone(),
+                    },
+                }),
+                PromptRender::Verbatim,
+            ),
+            envelope(
+                &session,
+                &run,
+                &next,
+                EventPayload::Item(ItemEvent::Completed {
+                    item_id: ItemId::new(&next),
+                    item: TurnItem::Extension {
+                        kind: haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND
+                            .into(),
+                        data: serde_json::json!({"incomplete_items":[item]}),
+                    },
+                }),
+                PromptRender::Verbatim,
+            ),
+            node(
+                &session,
+                &run,
+                &next,
+                Some(&parent),
+                NodeKind::AssistantCommit {
+                    text: String::new().into(),
+                    verdict: VerifyVerdict::NotApplicable,
+                },
+            ),
+        ];
+        StoreHandle::append(&store, &mut suffix)
+            .await
+            .expect("continuation");
+        let warm = PromptHistoryCompiler::compile_cached_provider_projection_with_artifacts(
+            &cache, &store, &artifacts, &session, None, None, &run,
+        )
+        .await
+        .expect("warm");
+        let cold = PromptHistoryCompiler::compile_provider_projection_with_artifacts(
+            &store, &artifacts, &session, None, None, &run,
+        )
+        .await
+        .expect("cold");
+        assert_eq!(warm, cold, "interruption {ordinal}");
+        let rendered = serde_json::to_string(&warm.messages).expect("messages");
+        for retained in 1..=ordinal {
+            assert!(rendered.contains(&format!("prefix {retained}")));
+        }
+        assert_eq!(
+            rendered
+                .matches("Continue exactly where it stopped")
+                .count(),
+            ordinal
+        );
+        parent = next;
+    }
+    let next_run = RunId::new("next-run");
+    let mut terminal = vec![
+        envelope(
+            &session,
+            &run,
+            "uncontinued-torn",
+            EventPayload::Item(ItemEvent::Completed {
+                item_id: ItemId::new("uncontinued"),
+                item: TurnItem::IncompleteAgentMessage {
+                    text: "uncontinued must stay omitted".into(),
+                    interruption,
+                },
+            }),
+            PromptRender::Verbatim,
+        ),
+        envelope(
+            &session,
+            &run,
+            "terminal",
+            EventPayload::RunState(RunState::Done),
+            PromptRender::Omit,
+        ),
+        envelope(
+            &session,
+            &next_run,
+            "next-user",
+            EventPayload::UserMessage {
+                text: "follow-up".into(),
+                attachments: Vec::new(),
+                mode: DeliveryMode::Queue,
+            },
+            PromptRender::Verbatim,
+        ),
+        node(
+            &session,
+            &next_run,
+            "next-node",
+            Some(&parent),
+            NodeKind::UserTurn {
+                text: "follow-up".into(),
+                attachments: Vec::new(),
+            },
+        ),
+    ];
+    StoreHandle::append(&store, &mut terminal)
+        .await
+        .expect("next turn");
+    let warm = PromptHistoryCompiler::compile_cached_provider_projection_with_artifacts(
+        &cache, &store, &artifacts, &session, None, None, &next_run,
+    )
+    .await
+    .expect("next warm");
+    let cold = PromptHistoryCompiler::compile_provider_projection_with_artifacts(
+        &store, &artifacts, &session, None, None, &next_run,
+    )
+    .await
+    .expect("next cold");
+    assert_eq!(warm, cold);
+    assert_eq!(warm.stable_history_end, warm.current_user_start);
+    assert_eq!(warm.current_user_start, 5);
+    let rendered = serde_json::to_string(&warm.messages).expect("next messages");
+    assert!(rendered.contains("prefix 1") && rendered.contains("prefix 2"));
+    assert!(!rendered.contains("uncontinued must stay omitted"));
 }
 
 #[test]

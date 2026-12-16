@@ -135,5 +135,47 @@ async fn android_recovered_import_healing_never_reads_or_rotates_source_credenti
     assert!(access.probe().is_err());
     assert_eq!(native.reads(), 0);
     assert_eq!(oauth_import_read_count(), 0);
+    // A recovered gcloud marker must be refused before even its account
+    // query. The common entry is used by explicit import and automatic refresh.
+    struct NoHostGcloud(std::sync::atomic::AtomicUsize);
+    impl crate::gcloud::GcloudAccessTokenSource for NoHostGcloud {
+        fn active_account_id(&self) -> Result<Option<String>, HaiderError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "unexpected host account query",
+                false,
+            ))
+        }
+        fn print_access_token(&self) -> Result<zeroize::Zeroizing<Vec<u8>>, HaiderError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "unexpected host token query",
+                false,
+            ))
+        }
+    }
+    let gcloud = Arc::new(NoHostGcloud(std::sync::atomic::AtomicUsize::new(0)));
+    let error = refresh_gcloud_account(
+        &store,
+        &mut accounts,
+        vault.clone(),
+        &snapshot,
+        None,
+        &mut test_provider_registry(),
+        gcloud.clone(),
+    )
+    .await
+    .expect_err("Android refuses the host source at entry");
+    assert_eq!(error.code, ErrorCode::PermissionDenied);
+    assert_eq!(gcloud.0.load(Ordering::SeqCst), 0, "no host source query");
+    assert_eq!(
+        vault
+            .resolve(&alias)
+            .expect("retained vault")
+            .expose_secret(),
+        encoded.as_slice()
+    );
     store.close().await.expect("close");
 }

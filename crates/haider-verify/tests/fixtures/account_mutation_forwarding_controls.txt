@@ -1,0 +1,4 @@
+macro_rules! r27_doc { ($a:meta) => { #[$a] fn r27_control_doc() {} }; } r27_doc!(doc = "ordinary forwarded documentation");
+macro_rules! r27_cfg { ($a:meta) => { #[$a] fn r27_control_cfg() {} }; } r27_cfg!(cfg(any(unix, windows)));
+macro_rules! r27_unrelated { ($a:meta) => { #[$a] fn r27_control_unrelated() {} }; } r27_unrelated!(allow(clippy::needless_return));
+macro_rules! r27_derive { ($a:meta) => { #[$a] struct R27ControlDerive; }; } r27_derive!(derive(Clone));

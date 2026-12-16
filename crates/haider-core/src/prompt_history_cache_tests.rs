@@ -336,6 +336,7 @@ struct RevisionStore {
     mutation_generation: AtomicU64,
     full_reads: AtomicUsize,
     suffix_reads: AtomicUsize,
+    replacements_on_full_read: StdMutex<Vec<(u64, RawEnvelope)>>,
 }
 
 impl RevisionStore {
@@ -415,6 +416,15 @@ impl StoreHandle for RevisionStore {
         limit: usize,
     ) -> Result<Vec<RawEnvelope>, HaiderError> {
         self.full_reads.fetch_add(1, AtomicOrdering::Relaxed);
+        let replacements = std::mem::take(
+            &mut *self
+                .replacements_on_full_read
+                .lock()
+                .expect("read-boundary replacements"),
+        );
+        for (seq, replacement) in replacements {
+            self.replace_at(seq, replacement, true);
+        }
         Ok(self
             .envelopes
             .lock()
@@ -1480,6 +1490,267 @@ async fn idle_compaction_keeps_cross_run_prefix_and_replays_only_the_new_suffix(
     }));
 }
 
+#[tokio::test]
+async fn cached_tree_head_checkpoint_rebuild_preserves_ancestry_and_warm_reads() {
+    for missing_parent in [false, true] {
+        let store = RevisionStore::default();
+        let session = SessionId::new(format!("checkpoint-tree-head-{missing_parent}"));
+        let root_id = NodeId::new("checkpoint-root");
+        let child_id = NodeId::new("checkpoint-child");
+        let root_run = RunId::new("checkpoint-root-run");
+        let child_run = RunId::new("checkpoint-child-run");
+        if !missing_parent {
+            let mut root = pressure_envelope(&session, 1);
+            root.run_id = Some(root_run.clone());
+            *root.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+                node: root_id.clone(),
+                parent: None,
+                kind: NodeKind::UserTurn {
+                    text: "checkpointed history".into(),
+                    attachments: Vec::new(),
+                },
+            }))
+            .expect("root node");
+            store
+                .append(&mut [
+                    visible_user(
+                        &session,
+                        &root_run,
+                        "checkpoint-root-user",
+                        "checkpointed history",
+                    ),
+                    root,
+                ])
+                .await
+                .expect("durable parent");
+        }
+        let mut child = pressure_envelope(&session, 2);
+        child.run_id = Some(child_run.clone());
+        *child.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+            node: child_id.clone(),
+            parent: Some(root_id.clone()),
+            kind: NodeKind::UserTurn {
+                text: "new turn after restore".into(),
+                attachments: Vec::new(),
+            },
+        }))
+        .expect("child node");
+        let mut suffix = [
+            visible_user(
+                &session,
+                &child_run,
+                "checkpoint-child-user",
+                "new turn after restore",
+            ),
+            child,
+        ];
+        store.append(&mut suffix).await.expect("durable child");
+        let cache = PromptHistoryCache::default();
+        let mut resident = CachedPromptSession {
+            checkpoint_base: Some(PromptCheckpointBase {
+                timeline: PromptTimelineKey {
+                    branch_id: None,
+                    agent_id: None,
+                },
+                prefix_node_ids: vec![root_id],
+                prefix_run_ids: vec![root_run],
+            }),
+            ..CachedPromptSession::default()
+        };
+        if !missing_parent {
+            cache
+                .compile_provider_projection_with_artifacts(
+                    &store,
+                    &NoArtifacts,
+                    &session,
+                    None,
+                    None,
+                    &child_run,
+                )
+                .await
+                .expect("compile the retained provider prefix");
+            let compiled = cache
+                .sessions
+                .lock()
+                .await
+                .remove(&session)
+                .expect("resident prefix");
+            resident.projections = compiled.projections;
+            resident.append_prefixes = compiled.append_prefixes;
+            resident.saved_boundaries = compiled.saved_boundaries;
+        }
+        for envelope in &suffix {
+            resident.push_envelope(envelope.clone());
+        }
+        resident.head_seq = suffix[1].seq;
+        resident.mutation_generation = Some(0);
+        cache.install(session.clone(), resident).await;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            cache.latest_tree_head(&store, &session, None, None),
+        )
+        .await
+        .expect("checkpoint tree-head lookup completes");
+        if missing_parent {
+            assert_eq!(
+                result
+                    .expect_err("a genuinely absent parent remains corrupt")
+                    .code,
+                ErrorCode::StoreCorrupt
+            );
+            continue;
+        }
+        assert_eq!(
+            result.expect("checkpoint omission is not durable corruption"),
+            Some(Some(child_id.clone()))
+        );
+        cache.compact_session_history(&session).await;
+        store.reset_read_counts();
+        let warm = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            cache.latest_tree_head(&store, &session, None, None),
+        )
+        .await
+        .expect("warm tree-head lookup completes")
+        .expect("rebuilt resident ancestry");
+        assert_eq!(warm, Some(Some(child_id)));
+        assert_eq!(store.full_read_count(), 0, "do not replay each actor");
+    }
+}
+
+#[tokio::test]
+async fn cached_tree_head_rebuild_discards_a_projection_replaced_during_replay() {
+    let store = RevisionStore::default();
+    let session = SessionId::new("checkpoint-rebuild-replacement");
+    let run = RunId::new("checkpoint-rebuild-run");
+    let node_id = NodeId::new("checkpoint-rebuild-node");
+    let mut node = pressure_envelope(&session, 2);
+    node.run_id = Some(run.clone());
+    *node.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+        node: node_id.clone(),
+        parent: None,
+        kind: NodeKind::UserTurn {
+            text: "original".into(),
+            attachments: Vec::new(),
+        },
+    }))
+    .expect("user node");
+    let mut terminal = pressure_envelope(&session, 3);
+    terminal.run_id = Some(run.clone());
+    *terminal.payload =
+        serde_json::to_value(EventPayload::RunState(RunState::Done)).expect("terminal run");
+    let mut accepted = [
+        visible_user(&session, &run, "checkpoint-original-user", "original"),
+        node,
+        terminal,
+    ];
+    store.append(&mut accepted).await.expect("durable history");
+    let cache = PromptHistoryCache::default();
+    let original = cache
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("compile original prefix");
+    assert_eq!(original.messages, vec![Message::user_text("original")]);
+    let compiled = cache
+        .sessions
+        .lock()
+        .await
+        .remove(&session)
+        .expect("resident prefix");
+    let resident = CachedPromptSession {
+        head_seq: compiled.head_seq,
+        revision: compiled.revision,
+        mutation_generation: compiled.mutation_generation,
+        projections: compiled.projections,
+        append_prefixes: compiled.append_prefixes,
+        saved_boundaries: compiled.saved_boundaries,
+        checkpoint_base: Some(PromptCheckpointBase {
+            timeline: PromptTimelineKey {
+                branch_id: None,
+                agent_id: None,
+            },
+            prefix_node_ids: vec![node_id.clone()],
+            prefix_run_ids: vec![run.clone()],
+        }),
+        ..CachedPromptSession::default()
+    };
+    cache.install(session.clone(), resident).await;
+    let mut replacement_node = accepted[1].clone();
+    *replacement_node.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+        node: node_id.clone(),
+        parent: None,
+        kind: NodeKind::UserTurn {
+            text: "replacement".into(),
+            attachments: Vec::new(),
+        },
+    }))
+    .expect("replacement node");
+    // Keep the durable head, event IDs and sequences unchanged. The rewrite
+    // happens after suffix validation, inside the first full replay read.
+    *store
+        .replacements_on_full_read
+        .lock()
+        .expect("install replacement") = vec![
+        (
+            accepted[0].seq,
+            visible_user(&session, &run, "ignored-id", "replacement"),
+        ),
+        (accepted[1].seq, replacement_node),
+    ];
+    let head = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        cache.latest_tree_head(&store, &session, None, None),
+    )
+    .await
+    .expect("revision-checked rebuild completes")
+    .expect("rebuild current ancestry");
+    assert_eq!(head, Some(Some(node_id)));
+    let actual = cache
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("compile the rewritten journal");
+    let expected = PromptHistoryCompiler::compile(&store, &session, None, None, &run)
+        .await
+        .expect("fresh journal oracle");
+    assert_eq!(expected, vec![Message::user_text("replacement")]);
+    assert_eq!(
+        actual.messages, expected,
+        "do not resurrect the old compiled prefix"
+    );
+}
+
+#[tokio::test]
+async fn cached_tree_head_unusable_resident_returns_for_journal_fallback() {
+    let store = RevisionStore::default();
+    let session = SessionId::new("unusable-tree-head");
+    let cache = PromptHistoryCache::default();
+    cache
+        .install(session.clone(), CachedPromptSession::default())
+        .await;
+    let head = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        cache.latest_tree_head(&store, &session, None, None),
+    )
+    .await
+    .expect("unusable resident lookup completes")
+    .expect("journal fallback remains available");
+    assert_eq!(head, None);
+}
+
 /// MUTATION CHECK: bypassing the resident prompt projection here restores one
 /// complete journal replay per actor, even though provider prompt compilation
 /// itself advances only the filtered suffix.
@@ -1713,6 +1984,136 @@ async fn retracted_prompt_is_excluded_from_cold_warm_compacted_and_evicted_histo
     }
 }
 
+fn continuation_round_fixture(with_text: bool, deferred: bool, opaque: bool) -> Vec<RawEnvelope> {
+    let session = SessionId::new("continuation-round-session");
+    let run = RunId::new("continuation-round-run");
+    let mut rows = vec![visible_user(&session, &run, "round-user", "question")];
+    let mut push = |payload: serde_json::Value, prompt| {
+        let mut row = pressure_envelope(&session, 0);
+        row.run_id = Some(run.clone());
+        row.render.prompt = prompt;
+        row.payload = payload.into();
+        rows.push(row);
+    };
+    let text = serde_json::json!({"item":"agent_message","text":"before tools"});
+    if with_text {
+        push(
+            serde_json::json!({"type":"item","event":"started","item_id":"text","item":text}),
+            PromptRender::Verbatim,
+        );
+        push(
+            serde_json::json!({"type":"item","event":"completed","item_id":"text","item":text}),
+            PromptRender::Verbatim,
+        );
+    }
+    for call in ["one", "two"] {
+        push(
+            serde_json::json!({"type":"item","event":"started","item_id":call,"item":{"item":"tool_call","call_id":call,"name":"list_tools","args":{},"status":"in_progress"}}),
+            PromptRender::Verbatim,
+        );
+    }
+    if deferred {
+        push(
+            serde_json::json!({"type":"item","event":"completed","item_id":"terminal","item":{"item":"extension","kind":"provider_round_terminal_v1","data":{"reason":"tool_use"}}}),
+            PromptRender::Omit,
+        );
+    }
+    for call in ["one", "two"] {
+        push(
+            serde_json::json!({"type":"tool_result","call_id":call,"result":{"preview":call,"truncated":false,"effects":[]}}),
+            PromptRender::Verbatim,
+        );
+        push(
+            serde_json::json!({"type":"item","event":"completed","item_id":call,"item":{"item":"tool_call","call_id":call,"name":"list_tools","args":{},"status":"completed"}}),
+            PromptRender::Verbatim,
+        );
+    }
+    if opaque {
+        push(
+            serde_json::json!({"type":"item","event":"completed","item_id":"opaque","item":{"item":"extension","kind":"provider_opaque","data":{"provider":"openai","data":{"id":"native-state"}}}}),
+            PromptRender::Verbatim,
+        );
+    }
+    if !deferred {
+        push(
+            serde_json::json!({"type":"item","event":"completed","item_id":"terminal","item":{"item":"extension","kind":"provider_round_terminal_v1","data":{"reason":"tool_use"}}}),
+            PromptRender::Omit,
+        );
+    }
+    push(
+        serde_json::json!({"type":"item","event":"started","item_id":"partial","item":{"item":"agent_message","text":""}}),
+        PromptRender::Verbatim,
+    );
+    push(
+        serde_json::json!({"type":"item","event":"completed","item_id":"partial","item":{"item":"incomplete_agent_message","text":"interrupted","interruption":{"subcode":"usage-limit","title":"Usage window","detail":"interrupted","scope":"turn","allowed_actions":[]}}}),
+        PromptRender::Verbatim,
+    );
+    push(
+        serde_json::json!({"type":"item","event":"completed","item_id":"continuation","item":{"item":"extension","kind":AUTOMATIC_CONTINUATION_KIND,"data":{"incomplete_items":["partial"]}}}),
+        PromptRender::Verbatim,
+    );
+    for (index, row) in rows.iter_mut().enumerate() {
+        row.seq = index as u64 + 1;
+        row.payload
+            .decode_event()
+            .expect("typed continuation fixture");
+    }
+    rows
+}
+
+#[test]
+fn quota_replay_preserves_text_multiple_tools_and_deferred_round_boundaries() {
+    for (text, deferred) in [(false, false), (true, false), (false, true), (true, true)] {
+        let rows = continuation_round_fixture(text, deferred, false);
+        let run = RunId::new("continuation-round-run");
+        let rendered = render_journal(&rows, &rows, None, None, Some(&run), true)
+            .expect("continuation projection");
+        let mut blocks = Vec::new();
+        if text {
+            blocks.push(Block::Text {
+                text: "before tools".into(),
+            });
+        }
+        for call in ["one", "two"] {
+            blocks.push(Block::ToolCall {
+                call_id: call.into(),
+                name: "list_tools".into(),
+                args: serde_json::json!({}),
+            });
+        }
+        assert_eq!(
+            rendered.messages[1],
+            Message::assistant(blocks),
+            "text={text} deferred={deferred}"
+        );
+        assert_eq!(
+            rendered
+                .messages
+                .iter()
+                .map(|message| message.role)
+                .collect::<Vec<_>>(),
+            vec![
+                MessageRole::User,
+                MessageRole::Assistant,
+                MessageRole::Tool,
+                MessageRole::Tool,
+                MessageRole::Assistant,
+                MessageRole::User
+            ]
+        );
+        assert_eq!(
+            rendered.messages[4],
+            Message::assistant(vec![Block::Text {
+                text: "interrupted".into()
+            }])
+        );
+        assert_eq!(
+            rendered.messages[5],
+            Message::user_text(AUTOMATIC_CONTINUATION_NOTE)
+        );
+    }
+}
+
 /// Counts rows returned past a reader's seal. Rows a writer committed after
 /// a captured head must be neither fetched nor decoded.
 struct SealWatchStore {
@@ -1755,6 +2156,257 @@ impl StoreHandle for SealWatchStore {
     ) -> Result<Vec<haider_protocol::branch::BranchDescriptor>, HaiderError> {
         self.inner.branch_lineage(session_id, branch_id).await
     }
+}
+
+#[test]
+fn quota_replay_groups_native_state_and_remaps_later_user_boundary() {
+    let mut rows = continuation_round_fixture(true, false, true);
+    let previous = RunId::new("continuation-round-run");
+    let next = RunId::new("next-round-run");
+    let mut terminal = pressure_envelope(&rows[0].session_id, 0);
+    terminal.run_id = Some(previous);
+    terminal.payload = serde_json::json!({"type":"run_state","state":"done"}).into();
+    terminal.seq = rows.len() as u64 + 1;
+    rows.push(terminal);
+    let mut user = visible_user(&rows[0].session_id, &next, "next-user", "next question");
+    user.seq = rows.len() as u64 + 1;
+    rows.push(user);
+    let rendered = render_journal(&rows, &rows, None, None, Some(&next), true).expect("later turn");
+    assert_eq!(rendered.messages[1].blocks.len(), 4);
+    assert!(matches!(
+        rendered.messages[1].blocks.last(),
+        Some(Block::ProviderOpaque { .. })
+    ));
+    assert_eq!(rendered.current_user_start, Some(6));
+    assert_eq!(rendered.messages[6], Message::user_text("next question"));
+}
+
+#[test]
+fn ordinary_replay_keeps_existing_message_boundaries() {
+    let mut rows = continuation_round_fixture(true, false, false);
+    rows.retain(|row| {
+        row.payload
+            .get("item_id")
+            .and_then(serde_json::Value::as_str)
+            != Some("continuation")
+    });
+    let run = RunId::new("continuation-round-run");
+    let mut facts = JournalFacts::build(&rows, None, None).expect("ordinary facts");
+    facts.terminal.insert(run, RunState::Done);
+    let rendered =
+        render_journal_with_facts(&rows, &facts, None, None, None, false).expect("ordinary replay");
+    assert_eq!(
+        rendered.messages[1],
+        Message::assistant(vec![Block::Text {
+            text: "before tools".into()
+        }])
+    );
+    assert_eq!(
+        rendered
+            .messages
+            .iter()
+            .filter(|message| message.role == MessageRole::Assistant)
+            .count(),
+        3
+    );
+}
+
+#[tokio::test]
+async fn quota_replay_grouping_matches_warm_cold_and_later_turn_projections() {
+    let store = RevisionStore::default();
+    let mut rows = continuation_round_fixture(true, true, false);
+    let session = rows[0].session_id.clone();
+    let run = rows[0].run_id.clone().expect("fixture run");
+    let marker = rows.pop().expect("continuation marker");
+    store
+        .append(&mut rows)
+        .await
+        .expect("pre-continuation journal");
+    let cache = PromptHistoryCache::default();
+    cache
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("warm initial prefix");
+    store
+        .append(&mut [marker])
+        .await
+        .expect("automatic continuation");
+    let warm = cache
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("warm continued prefix");
+    let cold = PromptHistoryCache::default()
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("cold continued prefix");
+    assert_eq!(warm, cold);
+    assert_eq!(warm.messages[1].blocks.len(), 3);
+    let next = RunId::new("cache-next-run");
+    let mut terminal = pressure_envelope(&session, 0);
+    terminal.run_id = Some(run);
+    terminal.payload = serde_json::json!({"type":"run_state","state":"done"}).into();
+    let user = visible_user(&session, &next, "cache-next-user", "next question");
+    store
+        .append(&mut [terminal, user])
+        .await
+        .expect("next turn");
+    let later = cache
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &next,
+        )
+        .await
+        .expect("warm later turn");
+    let restarted = PromptHistoryCache::default()
+        .compile_provider_projection_with_artifacts(
+            &store,
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &next,
+        )
+        .await
+        .expect("cold later turn");
+    assert_eq!(later, restarted);
+    assert_eq!(
+        &later.messages[..warm.messages.len()],
+        warm.messages.as_slice()
+    );
+}
+
+#[test]
+fn quota_replay_uses_request_identity_for_terminal_and_native_state_ordering() {
+    let mut rows = continuation_round_fixture(true, true, true);
+    for row in &mut rows {
+        let item_id = row
+            .payload
+            .get("item_id")
+            .and_then(serde_json::Value::as_str);
+        let ordinal = if matches!(item_id, Some("partial" | "continuation")) {
+            2
+        } else {
+            1
+        };
+        row.payload.insert_metadata(
+            "provider_request",
+            serde_json::json!({
+                "session_id":row.session_id,"run_id":row.run_id,"turn_ordinal":1,
+                "request_ordinal":ordinal,"request_kind":"primary"
+            }),
+        );
+    }
+    let run = RunId::new("continuation-round-run");
+    let rendered = render_journal(&rows, &rows, None, None, Some(&run), true)
+        .expect("request-identified projection");
+    assert_eq!(rendered.messages[1].blocks.len(), 4);
+    assert!(matches!(
+        rendered.messages[1].blocks.last(),
+        Some(Block::ProviderOpaque { .. })
+    ));
+    assert_eq!(rendered.messages.len(), 6);
+}
+
+#[test]
+fn quota_replay_keeps_deferred_call_before_text_completed_while_it_waited() {
+    let mut rows = continuation_round_fixture(true, true, false);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.payload
+                .get("item_id")
+                .and_then(serde_json::Value::as_str)
+                == Some("terminal")
+        })
+        .expect("terminal");
+    let mut finalized = rows[index].clone();
+    finalized.payload = serde_json::json!({"type":"item","event":"completed","item_id":"arguments","item":{"item":"extension","kind":haider_protocol::item::TOOL_ARGUMENTS_FINALIZED_EXTENSION_KIND,"data":{"tool_item_id":"one","call_id":"one","name":"list_tools","arguments":{}}}}).into();
+    rows.insert(index, finalized);
+    let mut text = rows[1].clone();
+    text.payload = serde_json::json!({"type":"item","event":"completed","item_id":"later-text","item":{"item":"agent_message","text":"after deferred call"}}).into();
+    rows.insert(index + 1, text);
+    for (index, row) in rows.iter_mut().enumerate() {
+        row.seq = index as u64 + 1;
+    }
+    let run = RunId::new("continuation-round-run");
+    let rendered =
+        render_journal(&rows, &rows, None, None, Some(&run), true).expect("deferred ordering");
+    let blocks = &rendered.messages[1].blocks;
+    assert!(matches!(&blocks[1], Block::ToolCall { call_id, .. } if call_id == "one"));
+    assert!(
+        matches!(&blocks[2], Block::Text { text } if text.to_owned_string() == "after deferred call")
+    );
+}
+
+#[test]
+fn quota_replay_keeps_buffered_script_before_text_and_late_finalization() {
+    let mut rows = continuation_round_fixture(true, true, false);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.payload
+                .get("item_id")
+                .and_then(serde_json::Value::as_str)
+                == Some("terminal")
+        })
+        .expect("terminal");
+    let mut ended = rows[index].clone();
+    ended.payload = serde_json::json!({"type":"item","event":"completed","item_id":"end-receipt","item":{"item":"extension","kind":crate::actor::ROUTE_REPLAY_EVENT_EXTENSION_KIND,"data":{"response_epoch":0,"stream_event":{"event":"tool_call_end","call_id":"one"}}}}).into();
+    rows.insert(index, ended);
+    let mut text = rows[1].clone();
+    text.payload = serde_json::json!({"type":"item","event":"completed","item_id":"script-later-text","item":{"item":"agent_message","text":"after buffered script"}}).into();
+    rows.insert(index + 1, text);
+    let mut finalized = rows[index + 2].clone();
+    finalized.payload = serde_json::json!({"type":"item","event":"completed","item_id":"late-arguments","item":{"item":"extension","kind":haider_protocol::item::TOOL_ARGUMENTS_FINALIZED_EXTENSION_KIND,"data":{"tool_item_id":"one","call_id":"one","name":"tool_script","arguments":"{}"}}}).into();
+    rows.insert(index + 3, finalized);
+    for row in &mut rows {
+        if row
+            .payload
+            .get("item_id")
+            .and_then(serde_json::Value::as_str)
+            == Some("one")
+        {
+            (*row.payload)["item"]["name"] = serde_json::json!("tool_script");
+        }
+    }
+    for (index, row) in rows.iter_mut().enumerate() {
+        row.seq = index as u64 + 1;
+    }
+    let run = RunId::new("continuation-round-run");
+    let rendered = render_journal(&rows, &rows, None, None, Some(&run), true)
+        .expect("buffered script ordering");
+    let blocks = &rendered.messages[1].blocks;
+    assert!(
+        matches!(&blocks[1], Block::ToolCall { call_id, name, .. } if call_id == "one" && name == "tool_script")
+    );
+    assert!(
+        matches!(&blocks[2], Block::Text { text } if text.to_owned_string() == "after buffered script")
+    );
 }
 
 #[test]
