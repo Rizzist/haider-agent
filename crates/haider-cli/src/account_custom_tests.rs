@@ -257,7 +257,15 @@ async fn add_never_replaces_an_existing_account_or_builtin_or_no_auth_profile() 
         (false, CredentialStatus::Ok),
         (true, CredentialStatus::Expired),
         (false, CredentialStatus::Revoked),
-        (true, CredentialStatus::Limited { until_ms: 99 }),
+        (
+            true,
+            CredentialStatus::Limited {
+                until_ms: 99,
+                window: None,
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+        ),
         (
             false,
             CredentialStatus::NeedsAttention {

@@ -188,12 +188,14 @@ impl ProviderFactory for FakeFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, haider_protocol::error::HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.fake.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -215,12 +217,14 @@ impl ProviderFactory for WindowsExecFakeFactory {
             Err(poisoned) => Arc::clone(&poisoned.into_inner()),
         };
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -294,6 +298,7 @@ impl ProviderFactory for DurableEntryFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::new(DurableEntryProvider {
                 fake: self.fake.clone(),
                 database_path: self.database_path.clone(),
@@ -304,6 +309,7 @@ impl ProviderFactory for DurableEntryFactory {
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -4347,12 +4353,14 @@ impl ProviderFactory for BlockingProviderFactory {
             .expect("test release semaphore")
             .forget();
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.fake.clone(),
             provider_name: "fake".into(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -6186,12 +6194,14 @@ impl ProviderFactory for PanicOnceFactory {
             panic!("injected provider factory panic");
         }
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.fake.clone(),
             provider_name: "fake".into(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

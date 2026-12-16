@@ -1127,6 +1127,20 @@ struct ResolvedSessionForkCut {
     draft: Option<SessionForkDraft>,
 }
 
+/// Canonical user selection coordinates recovered for a provider continuation.
+/// This reads existing receipt JSON; it does not introduce a persisted format.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdmittedModelChoice {
+    pub session_id: SessionId,
+    pub worker_generation: u64,
+    pub model: String,
+    pub provider: Option<String>,
+    pub confirm_new_epoch: bool,
+    pub expected_catalog_key: Option<String>,
+    pub max_tokens: Option<u64>,
+}
+
 /// Secret-free coordinates for one atomic live-session model selection.
 ///
 /// `provider` and `model` are the RESOLVED pair — the daemon resolves and
@@ -1135,6 +1149,9 @@ struct ResolvedSessionForkCut {
 /// current model selection (and its provider attribute), never its identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSelectModelCommand {
+    /// Captured before any model refresh, lock or validation await. Never infer
+    /// this from the eventual commit position; None is next-turn intent.
+    pub quota_wait: Option<haider_protocol::session::QuotaWaitChoiceV1>,
     pub command_id: String,
     pub request_digest: String,
     pub request_json: String,
@@ -1810,6 +1827,13 @@ pub struct AccountAddReceiptResponse {
     pub descriptor: CredentialDescriptor,
 }
 
+/// Read-only meter fence. `None` from the lookup means an intake is pending;
+/// a present fence without a revision is an unreceipted legacy account.
+#[derive(Debug, Clone)]
+pub struct AccountMeterIncarnation {
+    pub revision: Option<u64>,
+}
+
 /// Outcome of [`Store::account_add_claim_receipt`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum AccountAddClaim {
@@ -1949,6 +1973,15 @@ pub struct AccountRemoveReceiptRow {
     pub alias: String,
     pub provider: String,
     pub was_active: bool,
+}
+
+/// Exact-scope lifecycle intent retained until persistence and publication agree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountLifecycleChangeState {
+    pub scope: String,
+    pub started_revision: u64,
+    pub account_state: Option<String>,
+    pub provider_state: Option<String>,
 }
 
 /// One provider's durable last-known model catalog.
@@ -4692,6 +4725,168 @@ impl Store {
             next_cursor,
             deltas,
         })
+    }
+
+    /// Exact producer scopes whose catalog or lifecycle change is pending.
+    /// This is independent of catalog deletion and management revisions: a failed
+    /// follow-up transaction must leave the earlier pending record committed.
+    pub fn pending_account_catalog_updates(&self) -> StoreResult<Vec<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare("SELECT scope FROM account_catalog_updates ORDER BY scope")
+            .map_err(map_sqlite_error)?;
+        statement
+            .query_map([], |row| row.get(0))
+            .map_err(map_sqlite_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_sqlite_error)
+    }
+
+    /// Only unfinished catalog replacements need startup discovery. A lifecycle
+    /// reconciliation publishes current membership before retiring its own kind.
+    pub fn pending_account_catalog_refreshes(&self) -> StoreResult<Vec<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT scope FROM account_catalog_updates WHERE kind = 'catalog' ORDER BY scope",
+            )
+            .map_err(map_sqlite_error)?;
+        statement
+            .query_map([], |row| row.get(0))
+            .map_err(map_sqlite_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_sqlite_error)
+    }
+
+    pub fn set_account_catalog_update_pending(
+        &self,
+        scope: &str,
+        pending: bool,
+    ) -> StoreResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        transaction
+            .execute(
+                if pending {
+                    "INSERT OR IGNORE INTO account_catalog_updates(scope) VALUES (?1)"
+                } else {
+                    "DELETE FROM account_catalog_updates WHERE scope = ?1 AND kind = 'catalog'"
+                },
+                [scope],
+            )
+            .map_err(map_sqlite_error)?;
+        transaction.commit().map_err(map_sqlite_error)
+    }
+
+    /// Fence an exact account lifecycle change before any descriptor or vault work.
+    /// Catalog completion cannot clear this record, even for the same scope.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
+    pub fn begin_account_lifecycle_change(&self, scope: &str) -> StoreResult<()> {
+        self.begin_account_lifecycle_change_with_state(scope, None, None)
+    }
+
+    /// Record intended nonsecret state before persistence. Account and provider
+    /// obligations remain independent even when they share a catalog scope.
+    pub fn begin_account_lifecycle_change_with_state(
+        &self,
+        scope: &str,
+        account_state: Option<&str>,
+        provider_state: Option<&str>,
+    ) -> StoreResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        transaction
+            .execute(
+                "INSERT INTO account_catalog_updates(scope, kind, started_revision)
+                 SELECT ?1, 'lifecycle', management_revision FROM profile_meta WHERE singleton = 1
+                 ON CONFLICT(scope, kind) DO UPDATE SET started_revision = excluded.started_revision",
+                [scope],
+            )
+            .map_err(map_sqlite_error)?;
+        if let Some(state) = account_state {
+            transaction.execute(
+                "UPDATE account_catalog_updates SET account_state = ?2 WHERE scope = ?1 AND kind = 'lifecycle'",
+                params![scope, state],
+            ).map_err(map_sqlite_error)?;
+        }
+        if let Some(state) = provider_state {
+            transaction.execute(
+                "UPDATE account_catalog_updates SET provider_state = ?2 WHERE scope = ?1 AND kind = 'lifecycle'",
+                params![scope, state],
+            ).map_err(map_sqlite_error)?;
+        }
+        if account_state.is_none() && provider_state.is_none() {
+            transaction.execute(
+                "UPDATE account_catalog_updates SET account_state = NULL, provider_state = NULL WHERE scope = ?1 AND kind = 'lifecycle'",
+                [scope],
+            ).map_err(map_sqlite_error)?;
+        }
+        transaction.commit().map_err(map_sqlite_error)
+    }
+
+    /// Lifecycle records and the revision preceding the change. Startup uses the
+    /// same records; catalog replacement never consumes them.
+    pub fn pending_account_lifecycle_changes(&self) -> StoreResult<Vec<(String, u64)>> {
+        Ok(self
+            .pending_account_lifecycle_change_states()?
+            .into_iter()
+            .map(|change| (change.scope, change.started_revision))
+            .collect())
+    }
+
+    pub fn pending_account_lifecycle_change_states(
+        &self,
+    ) -> StoreResult<Vec<AccountLifecycleChangeState>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT scope, started_revision, account_state, provider_state FROM account_catalog_updates WHERE kind = 'lifecycle' ORDER BY scope"
+        ).map_err(map_sqlite_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                ))
+            })
+            .map_err(map_sqlite_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_sqlite_error)?;
+        rows.into_iter()
+            .map(|(scope, revision, account_state, provider_state)| {
+                u64::try_from(revision)
+                    .map(|started_revision| AccountLifecycleChangeState {
+                        scope,
+                        started_revision,
+                        account_state,
+                        provider_state,
+                    })
+                    .map_err(|_| corrupt("database contains a negative lifecycle revision"))
+            })
+            .collect()
+    }
+
+    /// Called only after lifecycle work and management publication succeed.
+    pub fn complete_account_lifecycle_change(&self, scope: &str) -> StoreResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        transaction
+            .execute(
+                "DELETE FROM account_catalog_updates WHERE scope = ?1 AND kind = 'lifecycle'",
+                [scope],
+            )
+            .map_err(map_sqlite_error)?;
+        transaction.commit().map_err(map_sqlite_error)
     }
 
     /// Reads a provider's last-known model catalog.
@@ -10927,6 +11122,71 @@ impl Store {
         command_id: &str,
         expected_method: &str,
     ) -> StoreResult<Option<u64>> {
+        let Some(request_json) = self.command_receipt_request(command_id, expected_method)? else {
+            return Ok(None);
+        };
+        let request: serde_json::Value = serde_json::from_str(&request_json).map_err(|error| {
+            corrupt(format!(
+                "{expected_method} receipt request JSON is invalid: {error}"
+            ))
+        })?;
+        request
+            .get("worker_generation")
+            .and_then(serde_json::Value::as_u64)
+            .map(Some)
+            .ok_or_else(|| {
+                corrupt(format!(
+                    "{expected_method} receipt request has no worker generation"
+                ))
+            })
+    }
+
+    /// Recover the canonical selection of an already admitted provider command.
+    /// Only matching user continuations may reuse it; automatic switches and
+    /// changed provider/session/confirmation coordinates keep strict identity.
+    pub fn provider_command_selection(
+        &self,
+        command_id: &str,
+        session_id: &SessionId,
+        provider: &str,
+        confirm_new_epoch: bool,
+    ) -> StoreResult<Option<AdmittedModelChoice>> {
+        let Some(json) = self.command_receipt_request(command_id, "session.select_model")? else {
+            return Ok(None);
+        };
+        let request: serde_json::Value = serde_json::from_str(&json).map_err(|error| {
+            corrupt(format!("model choice receipt request is invalid: {error}"))
+        })?;
+        if request.get("automatic").is_some() {
+            return Err(store_error(
+                ErrorCode::InvalidArgument,
+                "provider command id was already used by an automatic switch",
+                false,
+            ));
+        }
+        let choice: AdmittedModelChoice = serde_json::from_value(request).map_err(|error| {
+            corrupt(format!(
+                "model choice receipt coordinates are invalid: {error}"
+            ))
+        })?;
+        if choice.session_id != *session_id
+            || choice.provider.as_deref() != Some(provider)
+            || choice.confirm_new_epoch != confirm_new_epoch
+        {
+            return Err(store_error(
+                ErrorCode::InvalidArgument,
+                "provider command id was already used with different selection coordinates",
+                false,
+            ));
+        }
+        Ok(Some(choice))
+    }
+
+    fn command_receipt_request(
+        &self,
+        command_id: &str,
+        expected_method: &str,
+    ) -> StoreResult<Option<String>> {
         let connection = self.connection()?;
         let row = connection
             .query_row(
@@ -10946,20 +11206,7 @@ impl Store {
                 false,
             ));
         }
-        let request: serde_json::Value = serde_json::from_str(&request_json).map_err(|error| {
-            corrupt(format!(
-                "{expected_method} receipt request JSON is invalid: {error}"
-            ))
-        })?;
-        request
-            .get("worker_generation")
-            .and_then(serde_json::Value::as_u64)
-            .map(Some)
-            .ok_or_else(|| {
-                corrupt(format!(
-                    "{expected_method} receipt request has no worker generation"
-                ))
-            })
+        Ok(Some(request_json))
     }
 
     /// Looks up a committed `session.select_model` response before session,
@@ -10980,6 +11227,69 @@ impl Store {
             request_json,
             "session-select-model",
         )
+    }
+
+    /// Retains the first command admission through retries and a restart while
+    /// validation is still in flight. Existing same-schema readers ignore the
+    /// recovery JSON, and committed response receipts keep their old shape.
+    pub fn admit_session_model_choice(
+        &self,
+        command_id: &str,
+        request_digest: &str,
+        request_json: &str,
+        session_id: &SessionId,
+        worker_generation: u64,
+        quota_wait: Option<haider_protocol::session::QuotaWaitChoiceV1>,
+    ) -> StoreResult<Option<haider_protocol::session::QuotaWaitChoiceV1>> {
+        validate_command_identity(command_id, request_digest, request_json)?;
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let _: Option<SelectedModel> = lookup_command_response(
+            &transaction,
+            command_id,
+            "session.select_model",
+            request_digest,
+            request_json,
+            "session-select-model",
+        )?;
+        let pending: Option<Option<String>> = transaction
+            .query_row(
+                "SELECT recovery_json FROM command_receipts WHERE command_id = ?1",
+                [command_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(map_sqlite_error)?;
+        if let Some(pending) = pending {
+            // A pre-tag pending command cannot prove a quota-wait binding.
+            let owner = pending
+                .map(|value| serde_json::from_str(&value))
+                .transpose()
+                .map_err(|error| corrupt(format!("invalid model-choice admission: {error}")))?
+                .flatten();
+            transaction.commit().map_err(map_sqlite_error)?;
+            return Ok(owner);
+        }
+        if worker_generation != self.worker_generation {
+            return Err(stale_generation(worker_generation, self.worker_generation));
+        }
+        require_typed_session(&transaction, session_id)?;
+        claim_pending_receipt(
+            &transaction,
+            command_id,
+            "session.select_model",
+            request_digest,
+            request_json,
+            now_ms()?,
+        )?;
+        transaction.execute(
+            "UPDATE command_receipts SET recovery_json = ?2, session_id = ?3 WHERE command_id = ?1",
+            params![command_id, serde_json::to_string(&quota_wait).map_err(|error| corrupt(format!("cannot encode model-choice admission: {error}")))?, session_id.as_str()],
+        ).map_err(map_sqlite_error)?;
+        transaction.commit().map_err(map_sqlite_error)?;
+        Ok(quota_wait)
     }
 
     /// Atomically applies one RESOLVED model selection: updates the session's
@@ -11223,6 +11533,22 @@ impl Store {
                 false,
             )
         })?;
+        // Additive raw field: previous same-schema daemons ignore it. Persist
+        // null as well, so unbound admission is explicit in the durable fact.
+        let admitted_owner: Option<String> = transaction
+            .query_row(
+                "SELECT recovery_json FROM command_receipts WHERE command_id = ?1",
+                [&command.command_id],
+                |row| row.get(0),
+            )
+            .map_err(map_sqlite_error)?;
+        let quota_wait = if let Some(owner) = admitted_owner {
+            serde_json::from_str::<Option<haider_protocol::session::QuotaWaitChoiceV1>>(&owner)
+                .map_err(|error| corrupt(format!("invalid model-choice admission: {error}")))?
+        } else {
+            command.quota_wait.clone()
+        };
+        selected_payload["quota_wait"] = serde_json::json!(quota_wait);
         if let Some(automatic) = &command.automatic_run {
             selected_payload["automatic_rebind_seq"] = automatic.rebind_seq.into();
             selected_payload["automatic_resolved_alias"] = automatic.resolved_alias.clone().into();
@@ -14308,6 +14634,57 @@ impl Store {
         Ok(revision)
     }
 
+    /// A meter may use an intake only once its external commit and receipt agree.
+    /// Pending API login, OAuth add and either import door all reserve the alias
+    /// before writing the vault/descriptor. Read that reservation and the latest
+    /// completed intake in one SQLite snapshot, including legacy revisionless rows.
+    pub fn account_meter_incarnation(
+        &self,
+        alias: &haider_protocol::ids::CredentialAlias,
+    ) -> StoreResult<Option<AccountMeterIncarnation>> {
+        let (pending, revision): (bool, Option<i64>) = self
+            .connection()?
+            .query_row(
+                "SELECT EXISTS (
+                    SELECT 1 FROM command_receipts
+                    WHERE method IN (?1, ?2) AND state = 'pending'
+                    AND COALESCE(json_extract(request_json, '$.recovery_target'),
+                                 json_extract(request_json, '$.physical_alias'),
+                                 json_extract(request_json, '$.alias')) = ?3
+                 ), (
+                    SELECT MAX(final_revision) FROM command_receipts
+                    WHERE method IN (?1, ?2) AND state = 'committed'
+                    AND json_extract(response_json, '$.descriptor.alias') = ?3
+                 )",
+                rusqlite::params![ACCOUNT_ADD_METHOD, LOGIN_METHOD, alias.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(map_sqlite_error)?;
+        if pending {
+            return Ok(None);
+        }
+        Ok(Some(AccountMeterIncarnation {
+            revision: revision
+                .map(sql_u64)
+                .transpose()
+                .map_err(map_sqlite_error)?,
+        }))
+    }
+
+    /// Latest committed account-intake revision. This does not fence pending
+    /// external writes; quota consumers must use `account_meter_incarnation`.
+    pub fn account_incarnation_revision(
+        &self,
+        alias: &haider_protocol::ids::CredentialAlias,
+    ) -> StoreResult<Option<u64>> {
+        let revision: Option<i64> = self.connection()?.query_row(
+            "SELECT MAX(final_revision) FROM command_receipts WHERE method IN (?1, ?2) AND state = 'committed' AND json_extract(response_json, '$.descriptor.alias') = ?3",
+            rusqlite::params![ACCOUNT_ADD_METHOD, LOGIN_METHOD, alias.as_str()],
+            |row| row.get(0),
+        ).map_err(map_sqlite_error)?;
+        revision.map(sql_u64).transpose().map_err(map_sqlite_error)
+    }
+
     /// Load recovery rows, first repairing historical saved-alias coordinates.
     /// The repair changes neither command identity nor management revision.
     pub fn account_add_receipts(&self) -> StoreResult<Vec<AccountAddReceiptRow>> {
@@ -17074,7 +17451,10 @@ where
         None
     };
     let stored_json = original_request.as_deref().unwrap_or(&stored_json);
-    if method != expected_method || stored_digest != request_digest || stored_json != request_json {
+    let same_request = (stored_digest == request_digest && stored_json == request_json)
+        || (expected_method == "session.select_model"
+            && same_model_choice_across_workers(stored_json, request_json));
+    if method != expected_method || !same_request {
         return Err(store_error(
             ErrorCode::InvalidArgument,
             "command id was already used with a different method or semantic request body",
@@ -17101,6 +17481,27 @@ where
         other => Err(corrupt(format!(
             "{description} receipt has unknown state {other}"
         ))),
+    }
+}
+
+/// A worker generation fences new work, but is not a user's model choice.
+/// Keep the original receipt bytes for older readers and compare only this
+/// command's semantic coordinates when an admitted choice crosses a restart.
+/// Automatic run switches retain their generation-dependent identity.
+fn same_model_choice_across_workers(stored: &str, incoming: &str) -> bool {
+    let parse = |json: &str| {
+        let serde_json::Value::Object(mut request) = serde_json::from_str(json).ok()? else {
+            return None;
+        };
+        if request.contains_key("automatic") {
+            return None;
+        }
+        request.remove("worker_generation")?.as_u64()?;
+        Some(request)
+    };
+    match (parse(stored), parse(incoming)) {
+        (Some(stored), Some(incoming)) => stored == incoming,
+        _ => false,
     }
 }
 

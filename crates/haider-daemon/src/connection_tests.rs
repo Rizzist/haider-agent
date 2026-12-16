@@ -991,6 +991,7 @@ fn assert_unadvertised_fleet_identity_is_byte_identical() {
                     parent_session_id: root_session_id.clone(),
                     parent_agent_id: None,
                     state: haider_rpc::FleetAgentStateWire::Live,
+                    limit_wait: None,
                     // 973-activity-icons: populated metrics carry the
                     // activity state the legacy sink must drop too.
                     metrics: Some(identity_gate_metrics()),
@@ -2505,12 +2506,14 @@ impl crate::worker::ProviderFactory for PairedFakeFactory {
         metadata: &haider_protocol::session::SessionMetadataV1,
     ) -> Result<crate::worker::ResolvedTurnProvider, haider_protocol::error::HaiderError> {
         Ok(crate::worker::ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.provider.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

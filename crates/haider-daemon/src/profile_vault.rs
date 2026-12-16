@@ -20,6 +20,7 @@
 //! contain no `:`, and the profile hash is fixed-length hex, so the encoding
 //! is unambiguous in both directions.
 
+use crate::accounts::lifecycle::CredentialWrites as _;
 use std::sync::Arc;
 
 use haider_accounts::{AccountsResult, SecretHandle, Vault, VaultRefreshLock};
@@ -61,7 +62,7 @@ impl ProfileVault {
 
 impl Vault for ProfileVault {
     fn put(&self, alias: &CredentialAlias, secret: &[u8]) -> AccountsResult<()> {
-        self.inner.put(&self.scoped(alias), secret)
+        self.inner.lifecycle_put(&self.scoped(alias), secret)
     }
 
     fn resolve(&self, alias: &CredentialAlias) -> AccountsResult<SecretHandle> {
@@ -79,8 +80,8 @@ impl Vault for ProfileVault {
     fn delete(&self, alias: &CredentialAlias) -> AccountsResult<()> {
         // Both keys: the scoped item and any legacy raw item. Deleting an
         // absent alias succeeds, so this is idempotent in every combination.
-        self.inner.delete(&self.scoped(alias))?;
-        self.inner.delete(alias)
+        self.inner.lifecycle_delete(&self.scoped(alias))?;
+        self.inner.lifecycle_delete(alias)
     }
 
     fn list(&self) -> AccountsResult<Vec<CredentialAlias>> {

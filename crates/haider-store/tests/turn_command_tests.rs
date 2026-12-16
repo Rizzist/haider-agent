@@ -311,6 +311,7 @@ fn r2_09_admission_decisions_match_durable_receipt_replay() {
             max_tokens: Some(123),
             max_cost_microusd: Some(456),
             max_time_ms: Some(789),
+            ..RunBudgetV1::default()
         },
         request_deadline_unix_ms: Some(9_999),
         replay_of: None,

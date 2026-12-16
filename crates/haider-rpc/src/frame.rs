@@ -1563,7 +1563,15 @@ impl ModelInventoryWire {
 /// The key also scopes anonymous catalogs to their endpoint/auth context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderCatalogScopeWire {
+    /// Admission coordinate, including the serving target when one exists.
     pub key: String,
+    /// Fact-source coordinate. Shared catalogs keep this across account changes.
+    /// Absence is the older projection, whose incarnation may name a fact owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_key: Option<String>,
+    /// Serving account, independently of the account that produced the facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_incarnation: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_alias: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2651,6 +2659,7 @@ pub enum ObserveRunStateWire {
     Idle,
     Running,
     WaitingForRoute,
+    WaitingForReset,
     EffectUnknown,
     ParkedPermission,
     ParkedInput,
@@ -2956,6 +2965,10 @@ pub struct FleetNodeWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_agent_id: Option<AgentId>,
     pub state: FleetAgentStateWire,
+    /// Typed provider usage wait for a live child. Absent for ordinary waits
+    /// and legacy snapshots; older fleet clients ignore this additive field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_wait: Option<haider_protocol::state::WaitReason>,
     /// The v0.0.902 direct-agent snapshot. Elapsed time is
     /// `(terminal_at_ms | snapshot.generated_at_ms) - started_at_ms`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6168,6 +6181,7 @@ pub enum ResponseBody {
         session_id: SessionId,
         run_id: RunId,
         worker_generation: u64,
+        #[serde(serialize_with = "haider_protocol::state::serialize_direct_run_state")]
         state: haider_protocol::state::RunState,
         head_seq: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]

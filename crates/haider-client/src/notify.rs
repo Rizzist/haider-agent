@@ -33,6 +33,8 @@ pub enum Attention {
     /// Parked until a provider reset/user decision rather than an in-flight
     /// retry timer.
     WaitingRateLimit,
+    /// A run will resume automatically when a provider usage window resets.
+    WaitingUsageLimit,
     /// A crash-window effect needs explicit reconciliation.
     EffectUnknown,
 }
@@ -60,6 +62,9 @@ pub fn attention_for(state: &RunState) -> Option<Attention> {
         RunState::Waiting {
             reason: WaitReason::RateLimit,
         } => Some(Attention::WaitingRateLimit),
+        RunState::Waiting {
+            reason: WaitReason::UsageLimit { .. },
+        } => Some(Attention::WaitingUsageLimit),
         RunState::EffectOutcomeUnknown => Some(Attention::EffectUnknown),
         // M4: a retry backoff is mid-run work, never a terminal/park — it must
         // stay silent (only the final Errored, once retries exhaust, notifies).
@@ -78,6 +83,7 @@ pub fn notification_line(attention: Attention, session_title: Option<&str>) -> S
         Attention::Permission => "haider: needs your approval",
         Attention::Input => "haider: needs your input",
         Attention::WaitingRateLimit => "haider: rate limit needs attention",
+        Attention::WaitingUsageLimit => "haider: waiting for provider usage reset",
         Attention::EffectUnknown => "haider: reconcile an unknown effect",
     };
     let line = match session_title

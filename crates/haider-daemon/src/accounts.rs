@@ -79,7 +79,17 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 use zeroize::Zeroizing;
 
+#[path = "accounts/catalog_accounts.rs"]
 mod catalog_accounts;
+#[path = "accounts/catalog_facts.rs"]
+pub(crate) mod catalog_facts;
+#[path = "accounts/lifecycle.rs"]
+pub(crate) mod lifecycle;
+use lifecycle::{
+    AccountWrites, CatalogWrites, CredentialWrites, ModelWrites, ProviderWrites, SourceWrites,
+};
+#[path = "accounts/lifecycle_command.rs"]
+mod lifecycle_command;
 use catalog_accounts::{
     catalog_auth_failure_message, catalog_credential_failure_message,
     catalog_discovery_failure_message, discover_models_with_account, model_refresh_candidates,
@@ -455,7 +465,7 @@ async fn validate_provider_api_key(
     let staging = MemoryVault::default();
     let alias = CredentialAlias::new("login-validation");
     let handle = staging
-        .put(&alias, secret)
+        .lifecycle_put(&alias, secret)
         .and_then(|()| staging.resolve(&alias))
         .map_err(|error| ValidationError {
             kind: ValidationFailureKind::Unavailable,
@@ -722,29 +732,6 @@ enum DescriptorStore {
     Injected(Arc<dyn StoreLike>),
 }
 
-impl StoreLike for DescriptorStore {
-    fn load(&self) -> Result<Vec<CredentialDescriptor>, HaiderError> {
-        match self {
-            Self::Json(store) => store.load(),
-            Self::Injected(store) => store.load(),
-        }
-    }
-
-    fn save(&self, descriptors: &[CredentialDescriptor]) -> Result<(), HaiderError> {
-        match self {
-            Self::Json(store) => store.save(descriptors),
-            Self::Injected(store) => store.save(descriptors),
-        }
-    }
-
-    fn reserve_incarnation(&self, floor: u64) -> Result<u64, HaiderError> {
-        match self {
-            Self::Json(store) => store.reserve_incarnation(floor),
-            Self::Injected(store) => store.reserve_incarnation(floor),
-        }
-    }
-}
-
 // ─────────────────────────── staged secrets ────────────────────────────────
 
 /// One staged secret in connection-scoped memory (never durable).
@@ -995,12 +982,16 @@ pub(crate) struct ManagementSnapshot {
     /// occasionally re-list.
     changes: watch::Sender<u64>,
     catalog_evidence: Arc<StdMutex<Option<CatalogEvidenceContext>>>,
+    #[cfg(test)]
+    catalog_models:
+        Arc<StdMutex<Option<Arc<dyn crate::provider_registry::ProviderModelSourceLike>>>>,
 }
 
 #[derive(Clone)]
 struct CatalogEvidenceContext {
     profile: String,
     cache: crate::provider_registry::CatalogEvidenceCache,
+    lifecycle: Option<lifecycle::Authority>,
 }
 
 impl CatalogEvidenceContext {
@@ -1021,6 +1012,7 @@ impl CatalogEvidenceContext {
                     catalog_producer_for_profile(&self.profile, profile, Some(descriptor))?;
                 producer.alias.as_ref()?;
                 let row = evidence
+                    .negative
                     .get(&catalog_evidence_scope(&producer))
                     .filter(|row| row.is_for_provider(&descriptor.provider))?
                     .clone();
@@ -1032,6 +1024,8 @@ impl CatalogEvidenceContext {
 
 #[derive(Clone, Default)]
 pub(crate) struct ManagementView {
+    /// In-memory publication sequence, including changes at the same durable revision.
+    publication: u64,
     pub revision: u64,
     pub descriptors: Vec<CredentialDescriptor>,
     pub providers: Vec<ProviderSummaryWire>,
@@ -1039,8 +1033,39 @@ pub(crate) struct ManagementView {
     /// Registry configuration rebuilds the entire summary after foreign
     /// catalog removal, including defaults, availability and configured rows.
     pub catalog_profiles: HashMap<String, ProviderProfileV1>,
+    /// Exact-facts generation used by a quota read; absent on management reads.
+    pub(crate) catalog_generation: Option<u64>,
     /// Exact producer's negative evidence, frozen at this revision.
     catalog_evidence: HashMap<ProviderModelCacheKey, crate::provider_registry::CatalogEvidenceV1>,
+}
+
+/// A catalog check can cross a later run-ownership read only while this
+/// publication remains current. This witness is process-local, never saved.
+#[derive(Clone, Default)]
+pub(crate) struct ManagementPublication {
+    snapshot: Option<ManagementSnapshot>,
+    publication: u64,
+    catalog_generation: Option<u64>,
+}
+
+impl std::fmt::Debug for ManagementPublication {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ManagementPublication")
+            .field("publication", &self.publication)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ManagementPublication {
+    pub(crate) fn is_current(&self) -> bool {
+        self.snapshot.as_ref().is_none_or(|snapshot| {
+            snapshot.inspect(|view| view.publication == self.publication) == Some(true)
+                && self
+                    .catalog_generation
+                    .is_none_or(|generation| snapshot.catalog_generation() == Some(generation))
+        })
+    }
 }
 
 impl ManagementView {
@@ -1071,17 +1096,40 @@ impl ManagementView {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_negative_catalog_evidence(&self, key: &ProviderModelCacheKey) -> bool {
+        self.catalog_evidence.contains_key(key)
+    }
+
+    /// Fact ownership comes from the configured catalog source. A shared
+    /// catalog can still bind a serving incarnation in its admission scope.
+    fn catalog_uses_account_facts(&self, provider: &str) -> Option<bool> {
+        let summary = self
+            .providers
+            .iter()
+            .find(|summary| summary.provider == provider)?;
+        Some(self.catalog_profiles.get(provider).map_or_else(
+            || summary.catalog_is_account_scoped(),
+            |profile| {
+                crate::provider_registry::catalog_source_for_profile(profile).is_some_and(
+                    |(_, auth)| {
+                        matches!(
+                            auth,
+                            ProviderAuthRequirementWire::ApiKey
+                                | ProviderAuthRequirementWire::OAuth
+                        )
+                    },
+                )
+            },
+        ))
+    }
+
     pub(crate) fn catalog_key_for_account(
         &self,
         provider: &str,
         account_alias: Option<&str>,
     ) -> Option<ProviderModelCacheKey> {
-        let summary = self
-            .providers
-            .iter()
-            .find(|summary| summary.provider == provider)?;
-        let account_scoped = summary.catalog_is_account_scoped();
-        if !account_scoped {
+        if !self.catalog_uses_account_facts(provider)? {
             return Some(ProviderModelCacheKey::public(provider));
         }
         self.descriptors
@@ -1107,7 +1155,10 @@ impl ManagementView {
             .providers
             .iter_mut()
             .find(|row| row.provider == provider)?;
-        let account_scoped = summary.catalog_is_account_scoped();
+        let account_scoped = summary.catalog_is_account_scoped()
+            || summary.catalog_scope.as_ref().is_some_and(|scope| {
+                scope.target_incarnation.is_some() || scope.account_incarnation.is_some()
+            });
         if !account_scoped {
             return account_alias.map(CredentialAlias::new);
         }
@@ -1117,6 +1168,22 @@ impl ManagementView {
                     descriptor.alias.as_str() == alias
                 })
         });
+        if let Some(profile) = self.catalog_profiles.get(provider)
+            && crate::provider_registry::catalog_source_for_profile(profile)
+                .is_none_or(|(_, auth)| auth == ProviderAuthRequirementWire::None)
+        {
+            // Changing the serving account cannot relabel the shared facts'
+            // source. Only the account-catalog writer publishes a new source.
+            let source_key = summary
+                .catalog_scope
+                .as_ref()
+                .and_then(|scope| scope.source_key.clone());
+            summary.catalog_scope = catalog_scope_for_descriptor(profile, descriptor);
+            if let Some(scope) = summary.catalog_scope.as_mut() {
+                scope.source_key = source_key;
+            }
+            return descriptor.map(|row| row.alias.clone());
+        }
         let expected =
             descriptor.map(|descriptor| ProviderModelCacheKey::for_account(provider, descriptor));
         let owned = expected.as_ref().is_some_and(|key| {
@@ -1220,27 +1287,41 @@ impl ManagementSnapshot {
     ) -> Self {
         Self {
             inner: Arc::new(StdMutex::new(ManagementView {
+                publication: 0,
                 revision,
                 descriptors,
                 providers,
                 catalog_owners: HashMap::new(),
                 catalog_profiles: HashMap::new(),
                 catalog_evidence: HashMap::new(),
+                catalog_generation: None,
             })),
             changes: watch::Sender::new(revision),
             catalog_evidence: Arc::new(StdMutex::new(None)),
+            #[cfg(test)]
+            catalog_models: Arc::new(StdMutex::new(None)),
         }
     }
 
     fn bind_catalog_evidence(&self, config: &AccountActorConfig) {
+        #[cfg(test)]
+        {
+            *self
+                .catalog_models
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(config.providers.catalog_model_source());
+        }
         *self
             .catalog_evidence
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(CatalogEvidenceContext {
             profile: config.profile_id.clone(),
             cache: config.providers.catalog_evidence_cache(),
+            lifecycle: None,
         });
         if let Ok(mut view) = self.inner.lock() {
+            view.publication = view.publication.wrapping_add(1);
             view.catalog_profiles = config.providers.catalog_profiles();
             view.catalog_evidence =
                 self.project_catalog_evidence(&view.descriptors, &view.catalog_profiles);
@@ -1281,12 +1362,41 @@ impl ManagementSnapshot {
         })
     }
 
+    /// Raw catalog facts retain whether the account actually declared a limit;
+    /// public management rows may fill missing values from maintained tables.
+    #[cfg(test)]
+    pub(crate) fn catalog_inventory(
+        &self,
+        provider: &str,
+    ) -> Option<crate::provider_registry::ProviderInventory> {
+        let source = { self.catalog_models.lock().ok()?.clone()? };
+        Some(source.inventory(provider))
+    }
+
+    pub(crate) fn publication(&self, view: &ManagementView) -> ManagementPublication {
+        ManagementPublication {
+            snapshot: Some(self.clone()),
+            publication: view.publication,
+            catalog_generation: view
+                .catalog_generation
+                .or_else(|| self.catalog_generation()),
+        }
+    }
+
+    pub(crate) fn is_current(&self, snapshot: &ManagementView) -> bool {
+        self.inspect(|view| view.publication == snapshot.publication) == Some(true)
+            && snapshot
+                .catalog_generation
+                .is_none_or(|generation| self.catalog_generation() == Some(generation))
+    }
+
     pub(crate) fn inspect<T>(&self, read: impl FnOnce(&ManagementView) -> T) -> Option<T> {
         self.inner.lock().ok().map(|view| read(&view))
     }
 
     fn publish_accounts(&self, revision: u64, descriptors: Vec<CredentialDescriptor>) {
         if let Ok(mut view) = self.inner.lock() {
+            view.publication = view.publication.wrapping_add(1);
             view.revision = revision;
             view.catalog_evidence =
                 self.project_catalog_evidence(&descriptors, &view.catalog_profiles);
@@ -1306,12 +1416,14 @@ impl ManagementSnapshot {
         let catalog_evidence = self.project_catalog_evidence(&descriptors, &catalog_profiles);
         if let Ok(mut view) = self.inner.lock() {
             *view = ManagementView {
+                publication: view.publication.wrapping_add(1),
                 revision,
                 descriptors,
                 providers,
                 catalog_owners,
                 catalog_profiles,
                 catalog_evidence,
+                catalog_generation: None,
             };
         }
         self.changes.send_replace(revision);
@@ -1770,6 +1882,11 @@ pub(crate) enum AccountCommand {
         result: ProviderModelsRefreshResult,
         completed: ProviderModelsRefreshCompletion,
     },
+    RefreshGcloud {
+        source: Arc<dyn crate::gcloud::GcloudAccessTokenSource>,
+        descriptor: CredentialDescriptor,
+        completed: tokio::sync::oneshot::Sender<Result<SecretHandle, HaiderError>>,
+    },
     BeginOAuthRefresh {
         descriptor: CredentialDescriptor,
         expected: OAuthRefreshFence,
@@ -1793,8 +1910,31 @@ pub(crate) enum AccountCommand {
     },
     ResolveCredential {
         provider: String,
+        model: Option<String>,
         failure: Option<(CredentialAlias, RotationTrigger)>,
+        quota_account: Option<haider_core::UsageMeterAccount>,
+        require_quota_match: bool,
         completed: tokio::sync::oneshot::Sender<Result<ResolvedAccount, HaiderError>>,
+    },
+    ResolveSelectedCredential {
+        provider: String,
+        alias: CredentialAlias,
+        completed: tokio::sync::oneshot::Sender<Result<ResolvedAccount, HaiderError>>,
+    },
+    ResolveUsageAlternate {
+        provider: String,
+        model: String,
+        account: CredentialAlias,
+        limit: haider_provider::UsageLimitInfo,
+        completed: tokio::sync::oneshot::Sender<Result<ResolvedAccount, HaiderError>>,
+    },
+    MarkLimited {
+        alias: CredentialAlias,
+        quota_account: Option<haider_core::UsageMeterAccount>,
+        until_ms: u64,
+        window: Option<String>,
+        reset_unknown: bool,
+        completed: tokio::sync::oneshot::Sender<Result<Option<CredentialStatus>, HaiderError>>,
     },
     Shutdown,
 }
@@ -1808,6 +1948,7 @@ pub(crate) enum ProviderModelsRefreshResult {
 pub(crate) struct ResolvedAccount {
     pub descriptor: CredentialDescriptor,
     pub rotation: Option<RotationEvent>,
+    pub quota_account: Option<haider_core::UsageMeterAccount>,
 }
 
 #[derive(Debug)]
@@ -2078,8 +2219,17 @@ fn spawn_account_actor(
     gcloud: Arc<dyn crate::gcloud::GcloudAccessTokenSource>,
     claude_native: Arc<dyn ClaudeNativeCredentialStore>,
 ) -> AccountActorHandle {
+    let (config, lifecycle) = lifecycle::install(config);
     if let Some(management) = &config.management {
         management.bind_catalog_evidence(&config);
+        if let Some(context) = management
+            .catalog_evidence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            context.lifecycle = Some(lifecycle);
+        }
     }
     let claude_native: Arc<dyn ClaudeNativeCredentialStore> =
         Arc::new(ClaudeNativeCredentialAccess::new(claude_native));
@@ -2222,6 +2372,17 @@ async fn run_account_actor(
         let _ = publish_next_management_revision(&store, &snapshot, management.as_ref(), &accounts)
             .await;
     }
+    if let Some(management) = &management
+        && vault.list().is_ok_and(|aliases| {
+            !aliases
+                .iter()
+                .any(|alias| alias.as_str().starts_with("__oauth_stage_"))
+        })
+        && let Err(error) =
+            lifecycle::finish(&store, Some(management), &accounts, &providers, true).await
+    {
+        tracing::warn!(?error, "account lifecycle reconciliation remains pending");
+    }
     loop {
         if draining
             && model_refreshes.is_empty()
@@ -2286,7 +2447,7 @@ async fn run_account_actor(
                             {
                                 if refresh {
                                     refreshing_providers.remove(&provider);
-                                    providers.models_unavailable(
+                                    providers.lifecycle_models_unavailable(
                                         &provider,
                                         "provider model refresh worker failed".to_owned(),
                                     );
@@ -2356,428 +2517,195 @@ async fn run_account_actor(
                 AccountCommand::ReconcileSources
             }
         };
-        match command {
-            AccountCommand::Shutdown => {
-                draining = true;
-            }
-            AccountCommand::Login(job) => {
-                pending.retain(|_, entry| entry.claimed_at.elapsed() < SECRET_TTL);
-                handle_login(
-                    &refresh_fences,
-                    &store,
-                    &mut accounts,
-                    vault.as_ref(),
-                    validator.as_ref(),
-                    &snapshot,
-                    management.as_ref(),
-                    &mut providers,
-                    &profile_id,
-                    &default_model,
-                    &mut pending,
-                    &mut pending_catalog_discoveries,
-                    &reserved_aliases,
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::AddOAuth(job) => {
-                handle_oauth_add(
-                    &refresh_fences,
-                    &store,
-                    &mut accounts,
-                    Arc::clone(&vault),
-                    &snapshot,
-                    management.as_ref(),
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                    &source_registry,
-                    &source_snapshot,
-                    &profile_id,
-                    &reserved_aliases,
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::OAuthImportSources { completed } => {
-                let sources = oauth_import_source_catalog(&StrictNoNativeCredentialStore)
-                    .into_iter()
-                    .filter(|source| source.source != "claude-code")
-                    .collect();
-                respond(
-                    &completed,
-                    ResponseBody::AccountOAuthImportSources { sources },
-                );
-            }
-            AccountCommand::ImportOAuth(job) => {
-                // Debug fake-OAuth test mode refuses every import for a faked
-                // provider first, with its own typed reason.
-                if let Err(error) = oauth_import_source_spec(&job.source)
-                    .and_then(|spec| crate::oauth::require_live_oauth_provider(spec.provider))
-                {
-                    respond_management_error(&job.route, &error);
-                    continue;
+        let (command, completion) = lifecycle_command::begin(command, management.as_ref());
+        let outcome: Result<(), HaiderError> = 'operation: {
+            match command {
+                AccountCommand::Shutdown => {
+                    draining = true;
                 }
-                if job.source == "claude-code" {
-                    respond_management_error(
-                        &job.route,
-                        &HaiderError::new(
-                            ErrorCode::Unauthorized,
-                            "Claude Code subscription credentials remain owned by the official client",
-                            false,
-                        ),
-                    );
-                    continue;
-                }
-                handle_oauth_import(
-                    &store,
-                    &mut accounts,
-                    Arc::clone(&vault),
-                    &snapshot,
-                    management.as_ref(),
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                    &reserved_aliases,
-                    &refresh_fences,
-                    &linked_account_aliases(&source_registry),
-                    *job,
-                    None,
-                    OAuthCommitResponse::ImportLegacy,
-                    None,
-                    None,
-                    ClaudeNativeReadEvent::Ordinary,
-                    Arc::clone(&claude_native),
-                )
-                .await;
-            }
-            AccountCommand::DeviceCandidates {
-                discovery_disabled,
-                completed,
-            } => {
-                let discovered = discover_candidates(
-                    Arc::clone(&claude_native),
-                    discovery_disabled,
-                    ClaudeNativeReadEvent::AdoptionDiscovery,
-                )
-                .await;
-                match discovered {
-                    Ok(discovered) => {
-                        device_discovery.publish(Ok(&discovered), accounts.list());
-                        let adoption_available = discovered
-                            .iter()
-                            .filter_map(|candidate| {
-                                adoption_notice(&candidate.wire, accounts.list())
-                            })
-                            .collect();
-                        let candidates = discovered
-                            .into_iter()
-                            .map(|candidate| candidate.wire)
-                            .collect();
-                        respond(
-                            &completed,
-                            ResponseBody::AccountDeviceCandidates {
-                                discovery_disabled: crate::device_discovery::discovery_is_disabled(
-                                    discovery_disabled,
-                                ),
-                                candidates,
-                                adoption_available,
-                            },
-                        );
-                    }
-                    Err(error) => {
-                        device_discovery.publish(Err(&error), accounts.list());
-                        respond_management_error(&completed, &error);
-                    }
-                }
-            }
-            AccountCommand::RefreshDeviceDiscovery { discovery_disabled } => {
-                if device_discovery_refreshes.is_empty() {
-                    let claude_native = Arc::clone(&claude_native);
-                    device_discovery_refreshes.spawn(async move {
-                        discover_candidates(
-                            claude_native,
-                            discovery_disabled,
-                            ClaudeNativeReadEvent::AdoptionDiscovery,
-                        )
-                        .await
-                    });
-                }
-            }
-            AccountCommand::SourceList { completed } => {
-                let sources = source_snapshot
-                    .lock()
-                    .map(|sources| sources.clone())
-                    .unwrap_or_default();
-                respond(&completed, ResponseBody::AccountSourceList { sources });
-            }
-            AccountCommand::SourceAdd(job) => {
-                let Some(kind) = parse_source_kind(job.kind.as_str()) else {
-                    respond_management_error(
-                        &job.route,
-                        &HaiderError::new(
-                            ErrorCode::InvalidArgument,
-                            "credential source kind must be codex_home, claude_file, grok_home, or kimi_code_home",
-                            false,
-                        ),
-                    );
-                    continue;
-                };
-                let before = accounts.list().to_vec();
-                let result = source_registry
-                    .lock()
-                    .map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::Internal,
-                            "credential source registry is unavailable",
-                            true,
-                        )
-                    })
-                    .and_then(|mut registry| {
-                        let enrolled = registry.enroll(kind, &job.root, job.label.as_deref())?;
-                        let reconciled = reconcile_credential_sources(&mut registry, &mut accounts);
-                        publish_source_snapshot(&source_snapshot, &registry, &accounts);
-                        reconciled?;
-                        Ok(enrolled.id)
-                    });
-                // Descriptor writes can commit before a later source-metadata
-                // write fails. Retire their former catalogs on either outcome.
-                finish_catalog_account_mutation(
-                    &store,
-                    &before,
-                    &accounts,
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                )
-                .await;
-                refresh_resolver_snapshot(&snapshot, &accounts);
-                if result.is_err() && before != accounts.list() {
-                    let _ = publish_next_management_revision_with_inventory(
+                AccountCommand::Login(job) => {
+                    pending.retain(|_, entry| entry.claimed_at.elapsed() < SECRET_TTL);
+                    handle_login(
+                        &refresh_fences,
                         &store,
+                        &mut accounts,
+                        vault.as_ref(),
+                        validator.as_ref(),
                         &snapshot,
                         management.as_ref(),
-                        &accounts,
-                        &providers,
+                        &mut providers,
+                        &profile_id,
+                        &default_model,
+                        &mut pending,
+                        &mut pending_catalog_discoveries,
+                        &reserved_aliases,
+                        *job,
                     )
                     .await;
                 }
-                match result {
-                    Ok(source_id) => {
-                        if let Err(error) = publish_next_management_revision_with_inventory(
-                            &store,
-                            &snapshot,
-                            management.as_ref(),
-                            &accounts,
-                            &providers,
-                        )
-                        .await
-                        {
-                            respond_management_error(&job.route, &error);
-                            continue;
-                        }
-                        let sources = source_snapshot
-                            .lock()
-                            .map(|sources| sources.clone())
-                            .unwrap_or_default();
-                        let source = sources
-                            .iter()
-                            .find(|source| source.source_id == source_id)
-                            .cloned();
-                        match source {
-                            Some(source) => respond(
-                                &job.route,
-                                ResponseBody::AccountSourceAdd { source, sources },
-                            ),
-                            None => respond_management_error(
-                                &job.route,
-                                &HaiderError::new(
-                                    ErrorCode::Internal,
-                                    "enrolled credential source disappeared",
-                                    true,
-                                ),
-                            ),
-                        }
-                    }
-                    Err(error) => respond_management_error(&job.route, &error),
-                }
-            }
-            AccountCommand::SourceRemove(job) => {
-                let before = accounts.list().to_vec();
-                let result = source_registry
-                    .lock()
-                    .map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::Internal,
-                            "credential source registry is unavailable",
-                            true,
-                        )
-                    })
-                    .and_then(|mut registry| {
-                        let mut removed = registry
-                            .records()
-                            .iter()
-                            .find(|source| source.id == job.source_id)
-                            .cloned()
-                            .ok_or_else(|| {
-                                HaiderError::new(
-                                    ErrorCode::CredentialMissing,
-                                    format!("credential source `{}` does not exist", job.source_id),
-                                    false,
-                                )
-                            })?;
-                        if let Some(alias) =
-                            removed.account_alias.as_deref().map(CredentialAlias::new)
-                            && accounts.get(&alias).is_some()
-                        {
-                            accounts.set_status(
-                                &alias,
-                                CredentialStatus::NeedsAttention {
-                                    reason: CredentialAttentionReason::SourceGone,
-                                },
-                            )?;
-                            accounts.invalidate_incarnation(&alias)?;
-                        }
-                        removed.enabled = false;
-                        removed.health = CredentialSourceHealth::SourceGone;
-                        registry.update(removed)?;
-                        publish_source_snapshot(&source_snapshot, &registry, &accounts);
-                        Ok(())
-                    });
-                // Descriptor writes can commit before a later source-metadata
-                // write fails. Retire their former catalogs on either outcome.
-                finish_catalog_account_mutation(
-                    &store,
-                    &before,
-                    &accounts,
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                )
-                .await;
-                refresh_resolver_snapshot(&snapshot, &accounts);
-                if result.is_err() && before != accounts.list() {
-                    let _ = publish_next_management_revision_with_inventory(
+                AccountCommand::AddOAuth(job) => {
+                    handle_oauth_add(
+                        &refresh_fences,
                         &store,
+                        &mut accounts,
+                        Arc::clone(&vault),
                         &snapshot,
                         management.as_ref(),
-                        &accounts,
-                        &providers,
+                        &mut providers,
+                        &mut pending_catalog_discoveries,
+                        &source_registry,
+                        &source_snapshot,
+                        &profile_id,
+                        &reserved_aliases,
+                        *job,
                     )
                     .await;
                 }
-                match result {
-                    Ok(()) => {
-                        if let Err(error) = publish_next_management_revision_with_inventory(
-                            &store,
-                            &snapshot,
-                            management.as_ref(),
-                            &accounts,
-                            &providers,
-                        )
-                        .await
-                        {
-                            respond_management_error(&job.route, &error);
-                            continue;
-                        }
-                        let sources = source_snapshot
-                            .lock()
-                            .map(|sources| sources.clone())
-                            .unwrap_or_default();
-                        respond(
+                AccountCommand::OAuthImportSources { completed } => {
+                    let sources = oauth_import_source_catalog(&StrictNoNativeCredentialStore)
+                        .into_iter()
+                        .filter(|source| source.source != "claude-code")
+                        .collect();
+                    respond(
+                        &completed,
+                        ResponseBody::AccountOAuthImportSources { sources },
+                    );
+                }
+                AccountCommand::ImportOAuth(job) => {
+                    // Debug fake-OAuth test mode refuses every import for a faked
+                    // provider first, with its own typed reason.
+                    if let Err(error) = oauth_import_source_spec(&job.source)
+                        .and_then(|spec| crate::oauth::require_live_oauth_provider(spec.provider))
+                    {
+                        respond_management_error(&job.route, &error);
+                        break 'operation Ok(());
+                    }
+                    if job.source == "claude-code" {
+                        respond_management_error(
                             &job.route,
-                            ResponseBody::AccountSourceRemove {
-                                source_id: job.source_id,
-                                sources,
-                            },
+                            &HaiderError::new(
+                                ErrorCode::Unauthorized,
+                                "Claude Code subscription credentials remain owned by the official client",
+                                false,
+                            ),
                         );
+                        break 'operation Ok(());
                     }
-                    Err(error) => respond_management_error(&job.route, &error),
-                }
-            }
-            AccountCommand::SourceScan { completed } => {
-                let before = accounts.list().to_vec();
-                let result = source_registry
-                    .lock()
-                    .map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::Internal,
-                            "credential source registry is unavailable",
-                            true,
-                        )
-                    })
-                    .and_then(|mut registry| {
-                        let reconciled = reconcile_credential_sources(&mut registry, &mut accounts);
-                        publish_source_snapshot(&source_snapshot, &registry, &accounts);
-                        reconciled?;
-                        Ok(())
-                    });
-                // Descriptor writes can commit before a later source-metadata
-                // write fails. Retire their former catalogs on either outcome.
-                finish_catalog_account_mutation(
-                    &store,
-                    &before,
-                    &accounts,
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                )
-                .await;
-                refresh_resolver_snapshot(&snapshot, &accounts);
-                if result.is_err() && before != accounts.list() {
-                    let _ = publish_next_management_revision_with_inventory(
+                    handle_oauth_import(
                         &store,
+                        &mut accounts,
+                        Arc::clone(&vault),
                         &snapshot,
                         management.as_ref(),
-                        &accounts,
-                        &providers,
+                        &mut providers,
+                        &mut pending_catalog_discoveries,
+                        &reserved_aliases,
+                        &refresh_fences,
+                        &linked_account_aliases(&source_registry),
+                        *job,
+                        None,
+                        OAuthCommitResponse::ImportLegacy,
+                        None,
+                        None,
+                        ClaudeNativeReadEvent::Ordinary,
+                        Arc::clone(&claude_native),
                     )
                     .await;
                 }
-                match result {
-                    Ok(()) => {
-                        if let Err(error) = publish_next_management_revision_with_inventory(
-                            &store,
-                            &snapshot,
-                            management.as_ref(),
-                            &accounts,
-                            &providers,
-                        )
-                        .await
-                        {
-                            respond_management_error(&completed, &error);
-                            continue;
+                AccountCommand::DeviceCandidates {
+                    discovery_disabled,
+                    completed,
+                } => {
+                    let discovered = discover_candidates(
+                        Arc::clone(&claude_native),
+                        discovery_disabled,
+                        ClaudeNativeReadEvent::AdoptionDiscovery,
+                    )
+                    .await;
+                    match discovered {
+                        Ok(discovered) => {
+                            device_discovery.publish(Ok(&discovered), accounts.list());
+                            let adoption_available = discovered
+                                .iter()
+                                .filter_map(|candidate| {
+                                    adoption_notice(&candidate.wire, accounts.list())
+                                })
+                                .collect();
+                            let candidates = discovered
+                                .into_iter()
+                                .map(|candidate| candidate.wire)
+                                .collect();
+                            respond(
+                                &completed,
+                                ResponseBody::AccountDeviceCandidates {
+                                    discovery_disabled:
+                                        crate::device_discovery::discovery_is_disabled(
+                                            discovery_disabled,
+                                        ),
+                                    candidates,
+                                    adoption_available,
+                                },
+                            );
                         }
-                        let sources = source_snapshot
-                            .lock()
-                            .map(|sources| sources.clone())
-                            .unwrap_or_default();
-                        respond(&completed, ResponseBody::AccountSourceScan { sources });
+                        Err(error) => {
+                            device_discovery.publish(Err(&error), accounts.list());
+                            respond_management_error(&completed, &error);
+                        }
                     }
-                    Err(error) => respond_management_error(&completed, &error),
                 }
-            }
-            AccountCommand::ReconcileSources => {
-                let before = accounts.list().to_vec();
-                let before_sources = source_snapshot
-                    .lock()
-                    .map(|sources| sources.clone())
-                    .unwrap_or_default();
-                let _reconciled = source_registry
-                    .lock()
-                    .map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::Internal,
-                            "credential source registry is unavailable",
-                            true,
-                        )
-                    })
-                    .and_then(|mut registry| {
-                        let reconciled = reconcile_credential_sources(&mut registry, &mut accounts);
-                        publish_source_snapshot(&source_snapshot, &registry, &accounts);
-                        reconciled?;
-                        Ok(())
-                    });
-                let sources_changed = source_snapshot
-                    .lock()
-                    .map(|sources| source_metadata_changed(&before_sources, &sources))
-                    .unwrap_or(false);
-                if before != accounts.list() || sources_changed {
+                AccountCommand::RefreshDeviceDiscovery { discovery_disabled } => {
+                    if device_discovery_refreshes.is_empty() {
+                        let claude_native = Arc::clone(&claude_native);
+                        device_discovery_refreshes.spawn(async move {
+                            discover_candidates(
+                                claude_native,
+                                discovery_disabled,
+                                ClaudeNativeReadEvent::AdoptionDiscovery,
+                            )
+                            .await
+                        });
+                    }
+                }
+                AccountCommand::SourceList { completed } => {
+                    let sources = source_snapshot
+                        .lock()
+                        .map(|sources| sources.clone())
+                        .unwrap_or_default();
+                    respond(&completed, ResponseBody::AccountSourceList { sources });
+                }
+                AccountCommand::SourceAdd(job) => {
+                    let Some(kind) = parse_source_kind(job.kind.as_str()) else {
+                        respond_management_error(
+                            &job.route,
+                            &HaiderError::new(
+                                ErrorCode::InvalidArgument,
+                                "credential source kind must be codex_home, claude_file, grok_home, or kimi_code_home",
+                                false,
+                            ),
+                        );
+                        break 'operation Ok(());
+                    };
+                    let before = accounts.list().to_vec();
+                    let result = source_registry
+                        .lock()
+                        .map_err(|_| {
+                            HaiderError::new(
+                                ErrorCode::Internal,
+                                "credential source registry is unavailable",
+                                true,
+                            )
+                        })
+                        .and_then(|mut registry| {
+                            let enrolled =
+                                registry.lifecycle_enroll(kind, &job.root, job.label.as_deref())?;
+                            let reconciled =
+                                reconcile_credential_sources(&mut registry, &mut accounts);
+                            publish_source_snapshot(&source_snapshot, &registry, &accounts);
+                            reconciled?;
+                            Ok(enrolled.id)
+                        });
+                    // Descriptor writes can commit before a later source-metadata
+                    // write fails. Retire their former catalogs on either outcome.
                     finish_catalog_account_mutation(
                         &store,
                         &before,
@@ -2787,297 +2715,180 @@ async fn run_account_actor(
                     )
                     .await;
                     refresh_resolver_snapshot(&snapshot, &accounts);
-                    let _ = publish_next_management_revision_with_inventory(
+                    if result.is_err() && before != accounts.list() {
+                        let _ = publish_next_management_revision_with_inventory(
+                            &store,
+                            &snapshot,
+                            management.as_ref(),
+                            &accounts,
+                            &providers,
+                        )
+                        .await;
+                    }
+                    match result {
+                        Ok(source_id) => {
+                            if let Err(error) = publish_next_management_revision_with_inventory(
+                                &store,
+                                &snapshot,
+                                management.as_ref(),
+                                &accounts,
+                                &providers,
+                            )
+                            .await
+                            {
+                                respond_management_error(&job.route, &error);
+                                break 'operation Ok(());
+                            }
+                            let sources = source_snapshot
+                                .lock()
+                                .map(|sources| sources.clone())
+                                .unwrap_or_default();
+                            let source = sources
+                                .iter()
+                                .find(|source| source.source_id == source_id)
+                                .cloned();
+                            match source {
+                                Some(source) => {
+                                    if let Err(error) = lifecycle::finish(
+                                        &store,
+                                        management.as_ref(),
+                                        &accounts,
+                                        &providers,
+                                        false,
+                                    )
+                                    .await
+                                    {
+                                        respond_management_error(&job.route, &error);
+                                        break 'operation Ok(());
+                                    }
+                                    respond(
+                                        &job.route,
+                                        ResponseBody::AccountSourceAdd { source, sources },
+                                    );
+                                }
+                                None => respond_management_error(
+                                    &job.route,
+                                    &HaiderError::new(
+                                        ErrorCode::Internal,
+                                        "enrolled credential source disappeared",
+                                        true,
+                                    ),
+                                ),
+                            }
+                        }
+                        Err(error) => respond_management_error(&job.route, &error),
+                    }
+                }
+                AccountCommand::SourceRemove(job) => {
+                    let before = accounts.list().to_vec();
+                    let result = source_registry
+                        .lock()
+                        .map_err(|_| {
+                            HaiderError::new(
+                                ErrorCode::Internal,
+                                "credential source registry is unavailable",
+                                true,
+                            )
+                        })
+                        .and_then(|mut registry| {
+                            let mut removed = registry
+                                .records()
+                                .iter()
+                                .find(|source| source.id == job.source_id)
+                                .cloned()
+                                .ok_or_else(|| {
+                                    HaiderError::new(
+                                        ErrorCode::CredentialMissing,
+                                        format!(
+                                            "credential source `{}` does not exist",
+                                            job.source_id
+                                        ),
+                                        false,
+                                    )
+                                })?;
+                            if let Some(alias) =
+                                removed.account_alias.as_deref().map(CredentialAlias::new)
+                                && accounts.get(&alias).is_some()
+                            {
+                                accounts.lifecycle_set_status(
+                                    &alias,
+                                    CredentialStatus::NeedsAttention {
+                                        reason: CredentialAttentionReason::SourceGone,
+                                    },
+                                )?;
+                                accounts.lifecycle_invalidate_incarnation(&alias)?;
+                            }
+                            removed.enabled = false;
+                            removed.health = CredentialSourceHealth::SourceGone;
+                            registry.lifecycle_update(removed)?;
+                            publish_source_snapshot(&source_snapshot, &registry, &accounts);
+                            Ok(())
+                        });
+                    // Descriptor writes can commit before a later source-metadata
+                    // write fails. Retire their former catalogs on either outcome.
+                    finish_catalog_account_mutation(
                         &store,
-                        &snapshot,
-                        management.as_ref(),
+                        &before,
                         &accounts,
-                        &providers,
+                        &mut providers,
+                        &mut pending_catalog_discoveries,
                     )
                     .await;
+                    refresh_resolver_snapshot(&snapshot, &accounts);
+                    if result.is_err() && before != accounts.list() {
+                        let _ = publish_next_management_revision_with_inventory(
+                            &store,
+                            &snapshot,
+                            management.as_ref(),
+                            &accounts,
+                            &providers,
+                        )
+                        .await;
+                    }
+                    match result {
+                        Ok(()) => {
+                            if let Err(error) = publish_next_management_revision_with_inventory(
+                                &store,
+                                &snapshot,
+                                management.as_ref(),
+                                &accounts,
+                                &providers,
+                            )
+                            .await
+                            {
+                                respond_management_error(&job.route, &error);
+                                break 'operation Ok(());
+                            }
+                            let sources = source_snapshot
+                                .lock()
+                                .map(|sources| sources.clone())
+                                .unwrap_or_default();
+                            if let Err(error) = lifecycle::finish(
+                                &store,
+                                management.as_ref(),
+                                &accounts,
+                                &providers,
+                                false,
+                            )
+                            .await
+                            {
+                                respond_management_error(&job.route, &error);
+                                break 'operation Ok(());
+                            }
+                            respond(
+                                &job.route,
+                                ResponseBody::AccountSourceRemove {
+                                    source_id: job.source_id,
+                                    sources,
+                                },
+                            );
+                        }
+                        Err(error) => respond_management_error(&job.route, &error),
+                    }
                 }
-            }
-            AccountCommand::RetryCatalogAfterSourceReconcile { provider } => {
-                retry_catalog_after_source_reconcile(
-                    &provider,
-                    &accounts,
-                    &providers,
-                    &source_registry,
-                    &mut pending_catalog_discoveries,
-                );
-            }
-            AccountCommand::ImportDevice(job) => {
-                handle_device_import(
-                    &store,
-                    &mut accounts,
-                    Arc::clone(&vault),
-                    &snapshot,
-                    management.as_ref(),
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                    &reserved_aliases,
-                    &refresh_fences,
-                    &linked_account_aliases(&source_registry),
-                    Arc::clone(&gcloud),
-                    Arc::clone(&claude_native),
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::SetLabel(job) => {
-                handle_set_label(&store, &mut accounts, &snapshot, management.as_ref(), *job).await;
-            }
-            AccountCommand::RefreshIdentity(job) => {
-                handle_refresh_identity(
-                    &store,
-                    &mut accounts,
-                    vault.as_ref(),
-                    &refresh_fences,
-                    &ProductionLegacyAnthropicProfile,
-                    &snapshot,
-                    management.as_ref(),
-                    RefreshIdentityCatalogContext {
-                        providers: &mut providers,
-                        pending: &mut pending_catalog_discoveries,
-                        source_registry: &source_registry,
-                    },
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::SetActive(job) => {
-                handle_set_active(
-                    &store,
-                    &mut accounts,
-                    &snapshot,
-                    management.as_ref(),
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::Remove(job) => {
-                handle_remove_account(
-                    &store,
-                    &mut accounts,
-                    Arc::clone(&vault),
-                    &snapshot,
-                    management.as_ref(),
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                    &mut reserved_aliases,
-                    &refresh_fences,
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::SetDefaultModel(job) => {
-                handle_set_default_model(
-                    &profile_id,
-                    &store,
-                    &accounts,
-                    management.as_ref(),
-                    &mut providers,
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::ConfigureProvider(job) => {
-                handle_provider_configure(
-                    ProviderConfigureContext {
-                        profile_id: &profile_id,
-                        store: &store,
-                        accounts: &mut accounts,
-                        snapshot: &snapshot,
-                        vault: vault.as_ref(),
-                        management: management.as_ref(),
-                        providers: &mut providers,
-                        pending_catalog_discoveries: &mut pending_catalog_discoveries,
-                        endpoint_validator: Arc::clone(&provider_endpoint_validator),
-                        model_discoverer: model_discoverer.as_ref(),
-                    },
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::RemoveProvider(job) => {
-                let refresh_in_progress = refreshing_providers.contains(&job.provider);
-                handle_provider_remove(
-                    &store,
-                    &accounts,
-                    management.as_ref(),
-                    &mut providers,
-                    refresh_in_progress,
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::SetProviderTrust(job) => {
-                handle_provider_set_trust(
-                    &profile_id,
-                    &store,
-                    &accounts,
-                    management.as_ref(),
-                    &mut providers,
-                    *job,
-                )
-                .await;
-            }
-            AccountCommand::ProbeProviderModels(job) => {
-                if draining {
-                    respond_error(
-                        &job.route,
-                        ERROR_CODE_BUSY,
-                        "account actor is shutting down",
-                        true,
-                    );
-                    continue;
-                }
-                begin_provider_models_probe(
-                    &accounts,
-                    vault.as_ref(),
-                    &providers,
-                    &model_discoverer,
-                    &mut model_refreshes,
-                    &mut model_refresh_routes,
-                    *job,
-                );
-            }
-            AccountCommand::RefreshProviderModels {
-                provider,
-                account_alias,
-                completed,
-            } => {
-                if draining {
-                    respond_model_refresh_error(
-                        &completed,
-                        ERROR_CODE_BUSY,
-                        "account actor is shutting down",
-                        true,
-                        None,
-                    );
-                    continue;
-                }
-                begin_provider_models_refresh(
-                    &store,
-                    &accounts,
-                    &providers,
-                    &profile_id,
-                    &source_registry,
-                    broker.as_ref(),
-                    &model_discoverer,
-                    &commands,
-                    &mut model_refreshes,
-                    &mut model_refresh_routes,
-                    &mut model_refresh_followers,
-                    &mut refreshing_providers,
-                    provider,
-                    account_alias,
-                    completed,
-                )
-                .await;
-                publish_inventory_states(&store, management.as_ref(), &accounts, &providers).await;
-            }
-            AccountCommand::ProviderModelsRefreshCompleted {
-                provider,
-                account_alias,
-                explicit_account,
-                producer,
-                cache_key,
-                expected_active_cache_key,
-                cached,
-                result,
-                completed,
-            } => {
-                refreshing_providers.remove(&provider);
-                if producer.alias.as_ref() != account_alias.as_ref()
-                    || producer.cache_key != cache_key
-                    || !refresh_completion_is_current(&producer, &profile_id, &accounts, &providers)
-                    || active_catalog_cache_key(&provider, &accounts, &providers).as_ref()
-                        != expected_active_cache_key.as_ref()
-                {
-                    // A switch happened during the network flight. Its new
-                    // discovery remains queued; never publish the old rows.
-                    let completed = ProviderModelsRefreshCompletion::with_followers(
-                        completed,
-                        model_refresh_followers
-                            .remove(&provider)
-                            .unwrap_or_default(),
-                    );
-                    respond_model_refresh_error(
-                        &completed,
-                        ERROR_CODE_BUSY,
-                        "catalog credential changed during model refresh",
-                        true,
-                        None,
-                    );
-                    continue;
-                }
-                // A credential committed while this provider was refreshing
-                // shares that bounded flight instead of opening a follower.
-                pending_catalog_discoveries.remove(&provider);
-                let completed = ProviderModelsRefreshCompletion::with_followers(
-                    completed,
-                    model_refresh_followers
-                        .remove(&provider)
-                        .unwrap_or_default(),
-                );
-                reconcile_catalog_selection_scope(&provider, &accounts, &mut providers);
-                finish_provider_models_refresh(
-                    ProviderModelsRefreshContext {
-                        profile_id: &profile_id,
-                        store: &store,
-                        accounts: &accounts,
-                        management: management.as_ref(),
-                        providers: &providers,
-                        completed: &completed,
-                    },
-                    provider,
-                    account_alias.as_ref(),
-                    explicit_account,
-                    cache_key,
-                    cached,
-                    result,
-                )
-                .await;
-                publish_inventory_states(&store, management.as_ref(), &accounts, &providers).await;
-            }
-            AccountCommand::BeginOAuthRefresh {
-                descriptor,
-                expected,
-                completed,
-            } => {
-                let result = begin_oauth_refresh(
-                    &mut accounts,
-                    Arc::clone(&vault),
-                    &snapshot,
-                    management.as_ref(),
-                    &store,
-                    &descriptor,
-                    &expected,
-                    &refresh_fences,
-                )
-                .await;
-                let _ = completed.send(result);
-            }
-            AccountCommand::BeginOAuthImportHeal {
-                descriptor,
-                expected,
-                completed,
-            } => {
-                let linked_source = source_registry.lock().ok().and_then(|registry| {
-                    registry.find_by_alias(descriptor.alias.as_str()).cloned()
-                });
-                let result = if crate::android_policy::enabled() && linked_source.is_some() {
-                    crate::oauth::require_credential_import_available()
-                        .map(|()| OAuthImportHealResult::NotImported)
-                } else if let Some(linked_source) = linked_source.filter(|source| {
-                    crate::device_discovery::linked_kind_yields_access(source.kind)
-                }) {
-                    let source_id = linked_source.id;
+                AccountCommand::SourceScan { completed } => {
                     let before = accounts.list().to_vec();
-                    let mut reconciled = source_registry
+                    let result = source_registry
                         .lock()
                         .map_err(|_| {
                             HaiderError::new(
@@ -3091,11 +2902,94 @@ async fn run_account_actor(
                                 reconcile_credential_sources(&mut registry, &mut accounts);
                             publish_source_snapshot(&source_snapshot, &registry, &accounts);
                             reconciled?;
-                            refresh_resolver_snapshot(&snapshot, &accounts);
-                            Ok(OAuthImportHealResult::LiveOwnerStore { source: source_id })
+                            Ok(())
                         });
-                    if before != accounts.list() {
-                        refresh_resolver_snapshot(&snapshot, &accounts);
+                    // Descriptor writes can commit before a later source-metadata
+                    // write fails. Retire their former catalogs on either outcome.
+                    finish_catalog_account_mutation(
+                        &store,
+                        &before,
+                        &accounts,
+                        &mut providers,
+                        &mut pending_catalog_discoveries,
+                    )
+                    .await;
+                    refresh_resolver_snapshot(&snapshot, &accounts);
+                    if result.is_err() && before != accounts.list() {
+                        let _ = publish_next_management_revision_with_inventory(
+                            &store,
+                            &snapshot,
+                            management.as_ref(),
+                            &accounts,
+                            &providers,
+                        )
+                        .await;
+                    }
+                    match result {
+                        Ok(()) => {
+                            if let Err(error) = publish_next_management_revision_with_inventory(
+                                &store,
+                                &snapshot,
+                                management.as_ref(),
+                                &accounts,
+                                &providers,
+                            )
+                            .await
+                            {
+                                respond_management_error(&completed, &error);
+                                break 'operation Ok(());
+                            }
+                            let sources = source_snapshot
+                                .lock()
+                                .map(|sources| sources.clone())
+                                .unwrap_or_default();
+                            if let Err(error) = lifecycle::finish(
+                                &store,
+                                management.as_ref(),
+                                &accounts,
+                                &providers,
+                                false,
+                            )
+                            .await
+                            {
+                                respond_management_error(&completed, &error);
+                                break 'operation Ok(());
+                            }
+                            respond(&completed, ResponseBody::AccountSourceScan { sources });
+                        }
+                        Err(error) => respond_management_error(&completed, &error),
+                    }
+                }
+                AccountCommand::ReconcileSources => {
+                    let before = accounts.list().to_vec();
+                    let before_sources = source_snapshot
+                        .lock()
+                        .map(|sources| sources.clone())
+                        .unwrap_or_default();
+                    let reconciled = source_registry
+                        .lock()
+                        .map_err(|_| {
+                            HaiderError::new(
+                                ErrorCode::Internal,
+                                "credential source registry is unavailable",
+                                true,
+                            )
+                        })
+                        .and_then(|mut registry| {
+                            let reconciled =
+                                reconcile_credential_sources(&mut registry, &mut accounts);
+                            publish_source_snapshot(&source_snapshot, &registry, &accounts);
+                            reconciled?;
+                            Ok(())
+                        });
+                    let sources_changed = source_snapshot
+                        .lock()
+                        .map(|sources| source_metadata_changed(&before_sources, &sources))
+                        .unwrap_or(false);
+                    let result = if before != accounts.list()
+                        || sources_changed
+                        || lifecycle::has_command_changes(management.as_ref())
+                    {
                         finish_catalog_account_mutation(
                             &store,
                             &before,
@@ -3104,21 +2998,32 @@ async fn run_account_actor(
                             &mut pending_catalog_discoveries,
                         )
                         .await;
-                        if let Err(error) = publish_next_management_revision_with_inventory(
+                        refresh_resolver_snapshot(&snapshot, &accounts);
+                        let publication = publish_next_management_revision_with_inventory(
                             &store,
                             &snapshot,
                             management.as_ref(),
                             &accounts,
                             &providers,
                         )
-                        .await
-                        {
-                            reconciled = Err(error);
-                        }
-                    }
-                    reconciled
-                } else {
-                    handle_oauth_import_heal(
+                        .await;
+                        reconciled.and(publication.map(|_| ()))
+                    } else {
+                        reconciled
+                    };
+                    break 'operation result;
+                }
+                AccountCommand::RetryCatalogAfterSourceReconcile { provider } => {
+                    retry_catalog_after_source_reconcile(
+                        &provider,
+                        &accounts,
+                        &providers,
+                        &source_registry,
+                        &mut pending_catalog_discoveries,
+                    );
+                }
+                AccountCommand::ImportDevice(job) => {
+                    handle_device_import(
                         &store,
                         &mut accounts,
                         Arc::clone(&vault),
@@ -3129,73 +3034,627 @@ async fn run_account_actor(
                         &reserved_aliases,
                         &refresh_fences,
                         &linked_account_aliases(&source_registry),
+                        Arc::clone(&gcloud),
+                        Arc::clone(&claude_native),
+                        *job,
+                    )
+                    .await;
+                }
+                AccountCommand::SetLabel(job) => {
+                    handle_set_label(&store, &mut accounts, &snapshot, management.as_ref(), *job)
+                        .await;
+                }
+                AccountCommand::RefreshIdentity(job) => {
+                    handle_refresh_identity(
+                        &store,
+                        &mut accounts,
+                        vault.as_ref(),
+                        &refresh_fences,
+                        &ProductionLegacyAnthropicProfile,
+                        &snapshot,
+                        management.as_ref(),
+                        RefreshIdentityCatalogContext {
+                            providers: &mut providers,
+                            pending: &mut pending_catalog_discoveries,
+                            source_registry: &source_registry,
+                        },
+                        *job,
+                    )
+                    .await;
+                }
+                AccountCommand::SetActive(job) => {
+                    handle_set_active(
+                        &store,
+                        &mut accounts,
+                        &snapshot,
+                        management.as_ref(),
+                        &mut providers,
+                        &mut pending_catalog_discoveries,
+                        *job,
+                    )
+                    .await;
+                }
+                AccountCommand::Remove(job) => {
+                    handle_remove_account(
+                        &store,
+                        &mut accounts,
+                        Arc::clone(&vault),
+                        &snapshot,
+                        management.as_ref(),
+                        &mut providers,
+                        &mut pending_catalog_discoveries,
+                        &mut reserved_aliases,
+                        &refresh_fences,
+                        *job,
+                    )
+                    .await;
+                }
+                AccountCommand::SetDefaultModel(job) => {
+                    handle_set_default_model(
+                        &profile_id,
+                        &store,
+                        &accounts,
+                        management.as_ref(),
+                        &mut providers,
+                        *job,
+                    )
+                    .await;
+                }
+                AccountCommand::ConfigureProvider(job) => {
+                    handle_provider_configure(
+                        ProviderConfigureContext {
+                            profile_id: &profile_id,
+                            store: &store,
+                            accounts: &mut accounts,
+                            snapshot: &snapshot,
+                            vault: vault.as_ref(),
+                            management: management.as_ref(),
+                            providers: &mut providers,
+                            pending_catalog_discoveries: &mut pending_catalog_discoveries,
+                            endpoint_validator: Arc::clone(&provider_endpoint_validator),
+                            model_discoverer: model_discoverer.as_ref(),
+                        },
+                        *job,
+                    )
+                    .await;
+                }
+                AccountCommand::RemoveProvider(job) => {
+                    let refresh_in_progress = refreshing_providers.contains(&job.provider);
+                    handle_provider_remove(
+                        &store,
+                        &accounts,
+                        management.as_ref(),
+                        &mut providers,
+                        refresh_in_progress,
+                        *job,
+                    )
+                    .await;
+                }
+                AccountCommand::SetProviderTrust(job) => {
+                    handle_provider_set_trust(
+                        &profile_id,
+                        &store,
+                        &accounts,
+                        management.as_ref(),
+                        &mut providers,
+                        *job,
+                    )
+                    .await;
+                }
+                AccountCommand::ProbeProviderModels(job) => {
+                    if draining {
+                        respond_error(
+                            &job.route,
+                            ERROR_CODE_BUSY,
+                            "account actor is shutting down",
+                            true,
+                        );
+                        break 'operation Ok(());
+                    }
+                    begin_provider_models_probe(
+                        &accounts,
+                        vault.as_ref(),
+                        &providers,
+                        &model_discoverer,
+                        &mut model_refreshes,
+                        &mut model_refresh_routes,
+                        *job,
+                    );
+                }
+                AccountCommand::RefreshProviderModels {
+                    provider,
+                    account_alias,
+                    completed,
+                } => {
+                    if draining {
+                        respond_model_refresh_error(
+                            &completed,
+                            ERROR_CODE_BUSY,
+                            "account actor is shutting down",
+                            true,
+                            None,
+                        );
+                        break 'operation Ok(());
+                    }
+                    begin_provider_models_refresh(
+                        &store,
+                        &accounts,
+                        &providers,
+                        &profile_id,
+                        &source_registry,
+                        broker.as_ref(),
+                        &model_discoverer,
+                        &commands,
+                        &mut model_refreshes,
+                        &mut model_refresh_routes,
+                        &mut model_refresh_followers,
+                        &mut refreshing_providers,
+                        provider,
+                        account_alias,
+                        completed,
+                    )
+                    .await;
+                    publish_inventory_states(&store, management.as_ref(), &accounts, &providers)
+                        .await;
+                }
+                AccountCommand::ProviderModelsRefreshCompleted {
+                    provider,
+                    account_alias,
+                    explicit_account,
+                    producer,
+                    cache_key,
+                    expected_active_cache_key,
+                    cached,
+                    result,
+                    completed,
+                } => {
+                    refreshing_providers.remove(&provider);
+                    if producer.alias.as_ref() != account_alias.as_ref()
+                        || producer.cache_key != cache_key
+                        || !refresh_completion_is_current(
+                            &producer,
+                            &profile_id,
+                            &accounts,
+                            &providers,
+                        )
+                        || active_catalog_cache_key(&provider, &accounts, &providers).as_ref()
+                            != expected_active_cache_key.as_ref()
+                    {
+                        // A switch happened during the network flight. Its new
+                        // discovery remains queued; never publish the old rows.
+                        let completed = ProviderModelsRefreshCompletion::with_followers(
+                            completed,
+                            model_refresh_followers
+                                .remove(&provider)
+                                .unwrap_or_default(),
+                        );
+                        respond_model_refresh_error(
+                            &completed,
+                            ERROR_CODE_BUSY,
+                            "catalog credential changed during model refresh",
+                            true,
+                            None,
+                        );
+                        break 'operation Ok(());
+                    }
+                    // A credential committed while this provider was refreshing
+                    // shares that bounded flight instead of opening a follower.
+                    pending_catalog_discoveries.remove(&provider);
+                    let completed = ProviderModelsRefreshCompletion::with_followers(
+                        completed,
+                        model_refresh_followers
+                            .remove(&provider)
+                            .unwrap_or_default(),
+                    );
+                    reconcile_catalog_selection_scope(&provider, &accounts, &mut providers);
+                    finish_provider_models_refresh(
+                        ProviderModelsRefreshContext {
+                            profile_id: &profile_id,
+                            store: &store,
+                            accounts: &accounts,
+                            management: management.as_ref(),
+                            providers: &providers,
+                            completed: &completed,
+                        },
+                        provider,
+                        account_alias.as_ref(),
+                        explicit_account,
+                        cache_key,
+                        cached,
+                        result,
+                    )
+                    .await;
+                    publish_inventory_states(&store, management.as_ref(), &accounts, &providers)
+                        .await;
+                }
+                AccountCommand::RefreshGcloud {
+                    source,
+                    descriptor,
+                    completed,
+                } => {
+                    let result = async {
+                        let current = accounts
+                            .get(&descriptor.alias)
+                            .ok_or_else(lifecycle::pending_error)?;
+                        let expected =
+                            ProviderModelCacheKey::for_account(&descriptor.provider, &descriptor);
+                        if ProviderModelCacheKey::for_account(&current.provider, current)
+                            != expected
+                        {
+                            return Err(lifecycle::pending_error());
+                        }
+                        let (updated, _) = refresh_gcloud_account(
+                            &store,
+                            &mut accounts,
+                            vault.clone(),
+                            &snapshot,
+                            management.as_ref(),
+                            &mut providers,
+                            source,
+                        )
+                        .await?;
+                        if ProviderModelCacheKey::for_account(&updated.provider, &updated)
+                            != expected
+                        {
+                            return Err(lifecycle::pending_error());
+                        }
+                        vault.resolve(&updated.alias)
+                    }
+                    .await;
+                    let _ = completed.send(result);
+                }
+                AccountCommand::BeginOAuthRefresh {
+                    descriptor,
+                    expected,
+                    completed,
+                } => {
+                    let result = begin_oauth_refresh(
+                        &mut accounts,
+                        Arc::clone(&vault),
+                        &snapshot,
+                        management.as_ref(),
+                        &store,
                         &descriptor,
                         &expected,
-                        Arc::clone(&claude_native),
+                        &refresh_fences,
                     )
-                    .await
-                };
-                let _ = completed.send(result);
-            }
-            AccountCommand::ExpireOAuthRefresh {
-                descriptor,
-                expected,
-                completed,
-            } => {
-                let result = expire_oauth_refresh(
-                    &mut accounts,
-                    Arc::clone(&vault),
-                    &snapshot,
-                    management.as_ref(),
-                    &store,
-                    &descriptor,
-                    &expected,
-                    &refresh_fences,
-                )
-                .await;
-                let _ = completed.send(result);
-            }
-            AccountCommand::ApplyOAuthRefresh {
-                descriptor,
-                expected,
-                encoded_bundle,
-                completed,
-            } => {
-                let result = apply_oauth_refresh(
-                    &mut accounts,
-                    Arc::clone(&vault),
-                    &snapshot,
-                    management.as_ref(),
-                    &store,
-                    &descriptor,
-                    &expected,
+                    .await;
+                    let _ = completed.send(result);
+                }
+                AccountCommand::BeginOAuthImportHeal {
+                    descriptor,
+                    expected,
+                    completed,
+                } => {
+                    let linked_source = source_registry.lock().ok().and_then(|registry| {
+                        registry.find_by_alias(descriptor.alias.as_str()).cloned()
+                    });
+                    let result = if crate::android_policy::enabled() && linked_source.is_some() {
+                        crate::oauth::require_credential_import_available()
+                            .map(|()| OAuthImportHealResult::NotImported)
+                    } else if let Some(linked_source) = linked_source.filter(|source| {
+                        crate::device_discovery::linked_kind_yields_access(source.kind)
+                    }) {
+                        let source_id = linked_source.id;
+                        let before = accounts.list().to_vec();
+                        let mut reconciled = source_registry
+                            .lock()
+                            .map_err(|_| {
+                                HaiderError::new(
+                                    ErrorCode::Internal,
+                                    "credential source registry is unavailable",
+                                    true,
+                                )
+                            })
+                            .and_then(|mut registry| {
+                                let reconciled =
+                                    reconcile_credential_sources(&mut registry, &mut accounts);
+                                publish_source_snapshot(&source_snapshot, &registry, &accounts);
+                                reconciled?;
+                                refresh_resolver_snapshot(&snapshot, &accounts);
+                                Ok(OAuthImportHealResult::LiveOwnerStore { source: source_id })
+                            });
+                        if before != accounts.list() {
+                            refresh_resolver_snapshot(&snapshot, &accounts);
+                            finish_catalog_account_mutation(
+                                &store,
+                                &before,
+                                &accounts,
+                                &mut providers,
+                                &mut pending_catalog_discoveries,
+                            )
+                            .await;
+                            if let Err(error) = publish_next_management_revision_with_inventory(
+                                &store,
+                                &snapshot,
+                                management.as_ref(),
+                                &accounts,
+                                &providers,
+                            )
+                            .await
+                            {
+                                reconciled = Err(error);
+                            }
+                        }
+                        reconciled
+                    } else {
+                        handle_oauth_import_heal(
+                            &store,
+                            &mut accounts,
+                            Arc::clone(&vault),
+                            &snapshot,
+                            management.as_ref(),
+                            &mut providers,
+                            &mut pending_catalog_discoveries,
+                            &reserved_aliases,
+                            &refresh_fences,
+                            &linked_account_aliases(&source_registry),
+                            &descriptor,
+                            &expected,
+                            Arc::clone(&claude_native),
+                        )
+                        .await
+                    };
+                    let _ = completed.send(result);
+                }
+                AccountCommand::ExpireOAuthRefresh {
+                    descriptor,
+                    expected,
+                    completed,
+                } => {
+                    let result = expire_oauth_refresh(
+                        &mut accounts,
+                        Arc::clone(&vault),
+                        &snapshot,
+                        management.as_ref(),
+                        &store,
+                        &descriptor,
+                        &expected,
+                        &refresh_fences,
+                    )
+                    .await;
+                    let _ = completed.send(result);
+                }
+                AccountCommand::ApplyOAuthRefresh {
+                    descriptor,
+                    expected,
                     encoded_bundle,
-                    &refresh_fences,
-                    &force_stop,
-                )
-                .await;
-                let _ = completed.send(result);
-            }
-            AccountCommand::ResolveCredential {
-                provider,
-                failure,
-                completed,
-            } => {
-                let result = resolve_account(
-                    &store,
-                    &mut accounts,
-                    vault.as_ref(),
-                    &snapshot,
-                    management.as_ref(),
-                    &mut providers,
-                    &mut pending_catalog_discoveries,
-                    &provider,
+                    completed,
+                } => {
+                    let result = apply_oauth_refresh(
+                        &mut accounts,
+                        Arc::clone(&vault),
+                        &snapshot,
+                        management.as_ref(),
+                        &store,
+                        &descriptor,
+                        &expected,
+                        encoded_bundle,
+                        &refresh_fences,
+                        &force_stop,
+                    )
+                    .await;
+                    let result = if result.is_ok() {
+                        lifecycle::finish(&store, management.as_ref(), &accounts, &providers, false)
+                            .await
+                            .map_err(|_| RefreshApplyError::Persist)
+                    } else {
+                        result
+                    };
+                    let _ = completed.send(result);
+                }
+                AccountCommand::ResolveUsageAlternate {
+                    provider,
+                    model,
+                    account,
+                    limit,
+                    completed,
+                } => {
+                    let result = if accounts
+                        .active_for_provider(&provider)
+                        .is_some_and(|active| active.alias == account)
+                    {
+                        // The original request already recorded its health at
+                        // park time. Select a confirmed alternate atomically with
+                        // the current selection check, without replaying that
+                        // request's limit against a later saved account context.
+                        resolve_account_with_health(
+                            &store,
+                            &mut accounts,
+                            vault.as_ref(),
+                            &snapshot,
+                            management.as_ref(),
+                            &mut providers,
+                            &mut pending_catalog_discoveries,
+                            &provider,
+                            Some(&model),
+                            Some((
+                                account,
+                                RotationTrigger::RateLimit {
+                                    until_ms: limit
+                                        .resets_at_ms
+                                        .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60))),
+                                    window: Some(limit.window),
+                                    reset_unknown: limit.resets_at_ms.is_none(),
+                                },
+                            )),
+                            false,
+                        )
+                        .await
+                    } else {
+                        Err(unconfirmed_alternate_resume())
+                    };
+                    let _ = completed.send(result);
+                }
+                AccountCommand::ResolveCredential {
+                    provider,
+                    model,
                     failure,
-                )
-                .await;
-                let _ = completed.send(result);
+                    quota_account,
+                    require_quota_match,
+                    completed,
+                } => {
+                    if require_quota_match
+                        && let Some((from, _)) = &failure
+                        && let Some(descriptor) = accounts.get(from).cloned()
+                    {
+                        if descriptor.provider != provider {
+                            let _ = completed.send(Err(HaiderError::new(
+                                ErrorCode::InvalidArgument,
+                                "account does not belong to the request provider",
+                                false,
+                            )));
+                            break 'operation Ok(());
+                        }
+                        // A pending replacement may retain its prior publication.
+                        // A successful resolution follows the saved descriptor.
+                        refresh_resolver_snapshot(&snapshot, &accounts);
+                        let current = resolved_quota_account(&store, &descriptor).await;
+                        if quota_account.is_none()
+                            || !haider_core::UsageMeterAccount::same_context(
+                                quota_account.as_ref(),
+                                current.as_ref(),
+                            )
+                        {
+                            // Repeated missing authority cannot authorize a health
+                            // write. It may still route to a healthy alternate,
+                            // without assigning this failure to the saved account.
+                            if quota_account.is_none()
+                                && current.is_none()
+                                && failure.as_ref().is_some_and(|(_, trigger)| {
+                                    matches!(trigger, RotationTrigger::RateLimit { .. })
+                                })
+                            {
+                                let alternate = resolve_account_with_health(
+                                    &store,
+                                    &mut accounts,
+                                    vault.as_ref(),
+                                    &snapshot,
+                                    management.as_ref(),
+                                    &mut providers,
+                                    &mut pending_catalog_discoveries,
+                                    &provider,
+                                    model.as_deref(),
+                                    failure.clone(),
+                                    false,
+                                )
+                                .await;
+                                match alternate {
+                                    Ok(alternate) => {
+                                        let _ = completed.send(Ok(alternate));
+                                        break 'operation Ok(());
+                                    }
+                                    Err(error) if error.code == ErrorCode::CredentialLimited => {}
+                                    Err(error) => {
+                                        let _ = completed.send(Err(error));
+                                        break 'operation Ok(());
+                                    }
+                                }
+                            }
+                            // The failure belongs to an earlier key/account. Resolve
+                            // its successor without applying the old failure to it.
+                            let _ = completed.send(Ok(ResolvedAccount {
+                                descriptor,
+                                quota_account: current,
+                                rotation: None,
+                            }));
+                            break 'operation Ok(());
+                        }
+                    }
+                    let result = resolve_account(
+                        &store,
+                        &mut accounts,
+                        vault.as_ref(),
+                        &snapshot,
+                        management.as_ref(),
+                        &mut providers,
+                        &mut pending_catalog_discoveries,
+                        &provider,
+                        model.as_deref(),
+                        failure,
+                    )
+                    .await;
+                    let _ = completed.send(result);
+                }
+                AccountCommand::ResolveSelectedCredential {
+                    provider,
+                    alias,
+                    completed,
+                } => {
+                    let result = match accounts.get(&alias).cloned() {
+                        Some(descriptor) if descriptor.provider == provider => {
+                            refresh_resolver_snapshot(&snapshot, &accounts);
+                            Ok(ResolvedAccount {
+                                quota_account: resolved_quota_account(&store, &descriptor).await,
+                                descriptor,
+                                rotation: None,
+                            })
+                        }
+                        Some(_) => Err(HaiderError::new(
+                            ErrorCode::InvalidArgument,
+                            "selected account does not belong to the session provider",
+                            false,
+                        )),
+                        None => Err(HaiderError::new(
+                            ErrorCode::CredentialMissing,
+                            "selected account is unavailable",
+                            false,
+                        )),
+                    };
+                    let _ = completed.send(result);
+                }
+                AccountCommand::MarkLimited {
+                    alias,
+                    quota_account,
+                    until_ms,
+                    window,
+                    reset_unknown,
+                    completed,
+                } => {
+                    let current = match accounts.get(&alias) {
+                        Some(descriptor) => resolved_quota_account(&store, descriptor).await,
+                        None => None,
+                    };
+                    if quota_account.is_none()
+                        || !haider_core::UsageMeterAccount::same_context(
+                            quota_account.as_ref(),
+                            current.as_ref(),
+                        )
+                    {
+                        let _ =
+                            completed.send(Ok(accounts.get(&alias).map(|row| row.status.clone())));
+                        break 'operation Ok(());
+                    }
+                    let status = merged_limited_status(
+                        accounts.get(&alias).map(|descriptor| &descriptor.status),
+                        until_ms,
+                        window,
+                        reset_unknown,
+                        unix_ms_after(Duration::ZERO),
+                    );
+                    let result = accounts.lifecycle_set_status(&alias, status.clone());
+                    let result = match result {
+                        Ok(()) => {
+                            refresh_resolver_snapshot(&snapshot, &accounts);
+                            publish_next_management_revision(
+                                &store,
+                                &snapshot,
+                                management.as_ref(),
+                                &accounts,
+                            )
+                            .await
+                            .map(|_| Some(status))
+                        }
+                        Err(error) => Err(error),
+                    };
+                    let _ = completed.send(result);
+                }
             }
-        }
+            Ok(())
+        };
+        completion
+            .complete(outcome, &store, management.as_ref(), &accounts, &providers)
+            .await;
         if *force_stop.borrow() {
             break;
         }
@@ -3227,7 +3686,7 @@ async fn backfill_oauth_identities(
                 if accounts.get(&alias).is_some_and(|descriptor| {
                     descriptor.status != CredentialStatus::NeedsAttention { reason }
                 }) && accounts
-                    .set_status(&alias, CredentialStatus::NeedsAttention { reason })
+                    .lifecycle_set_status(&alias, CredentialStatus::NeedsAttention { reason })
                     .is_ok()
                 {
                     changed = true;
@@ -3244,7 +3703,7 @@ async fn backfill_oauth_identities(
                 if accounts
                     .get(&alias)
                     .is_some_and(|descriptor| descriptor.status != status)
-                    && accounts.set_status(&alias, status).is_ok()
+                    && accounts.lifecycle_set_status(&alias, status).is_ok()
                 {
                     changed = true;
                 }
@@ -3280,7 +3739,7 @@ async fn backfill_oauth_identities(
             });
         if let Some(identity) = identity
             && accounts
-                .backfill_identity(&alias, identity)
+                .lifecycle_backfill_identity(&alias, identity)
                 .unwrap_or(false)
         {
             changed = true;
@@ -3471,11 +3930,20 @@ fn apply_legacy_anthropic_identity(
     let Ok(encoded) = bundle.encode() else {
         return false;
     };
-    if vault.put(alias, &encoded).is_err() {
+    let Some(mut proposed) = accounts.get(alias).cloned() else {
+        return false;
+    };
+    proposed.account_identity = Some(identity.clone());
+    if accounts.prepare_replacement(&proposed).is_err() {
+        return false;
+    }
+    if vault.lifecycle_put(alias, &encoded).is_err() {
         return false;
     }
     refresh_fences.invalidate(alias);
-    accounts.set_identity(alias, Some(identity)).is_ok()
+    accounts
+        .lifecycle_set_identity(alias, Some(identity))
+        .is_ok()
 }
 
 /// Linked aliases (`linked_aliases`, from the credential source registry)
@@ -3537,11 +4005,19 @@ fn upgrade_legacy_openai_identities(
             continue;
         };
         bundle.generation = generation;
+        let Some(mut proposed) = accounts.get(&alias).cloned() else {
+            continue;
+        };
+        proposed.account_identity = Some(identity.clone());
         if let Ok(encoded) = bundle.encode()
-            && vault.put(&alias, &encoded).is_ok()
+            && accounts.prepare_replacement(&proposed).is_ok()
+            && vault.lifecycle_put(&alias, &encoded).is_ok()
         {
             refresh_fences.invalidate(&alias);
-            if accounts.set_identity(&alias, Some(identity)).is_ok() {
+            if accounts
+                .lifecycle_set_identity(&alias, Some(identity))
+                .is_ok()
+            {
                 changed = true;
             }
         }
@@ -3925,7 +4401,7 @@ async fn begin_provider_models_refresh(
         ProviderAuthRequirementWire::None => None,
         _ => {
             let reason = "provider model discovery has an unsupported authentication requirement";
-            providers.models_unavailable(&provider, reason.to_owned());
+            providers.lifecycle_models_unavailable(&provider, reason.to_owned());
             respond_provider_models_unavailable(&completed, &provider, reason);
             return;
         }
@@ -3935,7 +4411,7 @@ async fn begin_provider_models_refresh(
             Ok(descriptors) => descriptors,
             Err(error) => {
                 if account_alias.is_none() {
-                    providers.models_unavailable(&provider, error.message.clone());
+                    providers.lifecycle_models_unavailable(&provider, error.message.clone());
                 }
                 let code = if error.code == ErrorCode::InvalidArgument {
                     ERROR_CODE_INVALID_ARGUMENT
@@ -3962,7 +4438,7 @@ async fn begin_provider_models_refresh(
             } else {
                 "credential broker is unavailable"
             };
-            providers.models_unavailable(&provider, message.to_owned());
+            providers.lifecycle_models_unavailable(&provider, message.to_owned());
             respond_model_refresh_error(
                 &completed,
                 ERROR_CODE_CREDENTIAL_MISSING,
@@ -4011,10 +4487,22 @@ async fn begin_provider_models_refresh(
             }
         }
     }
-    let mut cached = match store.provider_models(cache_key.clone().into()).await {
+    let catalog_evidence = providers.catalog_evidence_cache();
+    let can_revalidate = {
+        let evidence = catalog_evidence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        evidence.can_revalidate(&catalog_evidence_scope(&task_producer))
+    };
+    let cached_read = if can_revalidate {
+        store.provider_models(cache_key.clone().into()).await
+    } else {
+        Ok(None)
+    };
+    let mut cached = match cached_read {
         Ok(cached) => cached,
         Err(error) => {
-            providers.models_unavailable(&provider, error.message.clone());
+            providers.lifecycle_models_unavailable(&provider, error.message.clone());
             respond_model_refresh_error(
                 &completed,
                 ERROR_CODE_PROVIDER_ERROR,
@@ -4050,7 +4538,18 @@ async fn begin_provider_models_refresh(
                 task_producer.incarnation = Some(descriptor.incarnation);
                 task_producer.cache_key = attempt_key.clone();
                 if attempt_key != task_cache_key {
-                    cached = match store.provider_models(attempt_key.clone().into()).await {
+                    let can_revalidate = {
+                        let evidence = catalog_evidence
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        evidence.can_revalidate(&catalog_evidence_scope(&task_producer))
+                    };
+                    let cached_read = if can_revalidate {
+                        store.provider_models(attempt_key.clone().into()).await
+                    } else {
+                        Ok(None)
+                    };
+                    cached = match cached_read {
                         Ok(cached) => cached,
                         Err(error) => {
                             final_result = ProviderModelsRefreshResult::Credential(error);
@@ -4195,6 +4694,36 @@ async fn finish_provider_models_refresh(
             &error.message,
         )),
     };
+    // Fence current facts before the first durable await. Transient failures
+    // retain their prior catalog, but every definitive catalog result replaces it.
+    let catalog_update = matches!(
+        &result,
+        ProviderModelsRefreshResult::Discovery(Ok(_))
+            | ProviderModelsRefreshResult::Discovery(Err(CatalogError::NotModified
+                | CatalogError::Unsupported { .. }
+                | CatalogError::Unauthorized))
+    ) || matches!(&result, ProviderModelsRefreshResult::Discovery(Err(CatalogError::Empty)) if !haider_provider::has_subscription_static_catalog(&provider))
+        || matches!(&result, ProviderModelsRefreshResult::Credential(error) if !error.retryable);
+    if catalog_update
+        && let Some(scope) = evidence_scope.as_deref()
+        && let Err(error) = catalog_facts::begin_update(store, providers, scope).await
+    {
+        respond_model_refresh_error(
+            completed,
+            ERROR_CODE_PROVIDER_ERROR,
+            &error.message,
+            error.retryable,
+            None,
+        );
+        return;
+    }
+    #[cfg(test)]
+    if catalog_update
+        && evidence_scope.is_some()
+        && let Some(management) = management
+    {
+        catalog_facts::pause_catalog_update(management).await;
+    }
     // An explicit account's own credential failure is reported to its caller
     // but must not mark the provider unavailable while another account works.
     let live_owner = providers.catalog_owners().get(&provider).cloned();
@@ -4221,7 +4750,7 @@ async fn finish_provider_models_refresh(
     // known rejection into configured-unverified availability.
     if !preserve_global_inventory
         && let Some(scope) = evidence_scope.as_deref()
-        && let Err(error) = providers.restore_catalog_evidence(&provider, scope)
+        && let Err(error) = providers.lifecycle_restore_catalog_evidence(&provider, scope)
     {
         respond_model_refresh_error(
             completed,
@@ -4245,44 +4774,70 @@ async fn finish_provider_models_refresh(
             ProviderModelsRefreshResult::Discovery(Err(CatalogError::Empty))
         ) && !haider_provider::has_subscription_static_catalog(&provider))
             || matches!(&result, ProviderModelsRefreshResult::Credential(error) if !error.retryable);
-        let evidence_result = if preserve_global_inventory {
-            if owns_live_catalog && !unsupported && !rejected {
-                // This producer's transient failure may stale its own rows;
-                // their owner still keeps them out of the other account's view.
-                providers.models_unavailable(&provider, reason.clone());
-            }
-            if rejected {
-                let _ = store.delete_provider_models(cache_key.clone().into()).await;
-            }
-            if let Some(scope) = evidence_scope.as_deref()
-                && (unsupported || rejected)
-            {
-                providers.persist_catalog_evidence(&provider, scope, reason, unsupported)
-            } else {
-                Ok(())
-            }
-        } else if unsupported {
-            if let Some(scope) = evidence_scope.as_deref() {
-                providers.record_catalog_unsupported(&provider, scope, reason)
-            } else {
-                providers.models_unsupported(&provider, reason);
-                Ok(())
-            }
-        } else if rejected {
-            // Retire durable positive evidence too: a restart cannot resurrect
-            // a listing whose credential was explicitly rejected.
-            let _ = store.delete_provider_models(cache_key.clone().into()).await;
-            if let Some(scope) = evidence_scope.as_deref() {
-                providers.record_catalog_rejection(&provider, scope, reason)
-            } else {
-                providers.models_rejected(&provider, reason);
-                Ok(())
-            }
+        // Write exact-account negative evidence first, including when a foreign
+        // account owns the shared raw inventory. It outranks every positive row.
+        let evidence_result = if (unsupported || rejected)
+            && let Some(scope) = evidence_scope.as_deref()
+        {
+            providers.lifecycle_persist_catalog_evidence(
+                &provider,
+                scope,
+                reason.clone(),
+                unsupported,
+            )
         } else {
-            providers.models_unavailable(&provider, reason);
             Ok(())
         };
-        publish_inventory_states(store, management, accounts, providers).await;
+        let deletion_result = if rejected {
+            delete_rejected_catalog(store, cache_key.clone()).await
+        } else {
+            Ok(())
+        };
+        if preserve_global_inventory {
+            if owns_live_catalog && !unsupported && !rejected {
+                providers.lifecycle_models_unavailable(&provider, reason);
+            }
+        } else if unsupported {
+            providers.lifecycle_models_unsupported(&provider, reason);
+        } else if rejected {
+            providers.lifecycle_models_rejected(&provider, reason);
+        } else {
+            providers.lifecycle_models_unavailable(&provider, reason);
+        }
+        let published = publish_inventory_states(store, management, accounts, providers).await;
+        if catalog_update
+            && published
+            && evidence_result.is_ok()
+            && deletion_result.is_ok()
+            && let Some(scope) = evidence_scope.as_deref()
+            && let Err(error) = catalog_facts::complete_update(
+                store,
+                providers,
+                scope,
+                management,
+                providers.catalog_model_source().inventory(&provider),
+            )
+            .await
+        {
+            respond_model_refresh_error(
+                completed,
+                ERROR_CODE_PROVIDER_ERROR,
+                &error.message,
+                error.retryable,
+                None,
+            );
+            return;
+        }
+        if let Err(error) = deletion_result {
+            respond_model_refresh_error(
+                completed,
+                ERROR_CODE_PROVIDER_ERROR,
+                &error.message,
+                error.retryable,
+                None,
+            );
+            return;
+        }
         if let Err(error) = evidence_result {
             respond_model_refresh_error(
                 completed,
@@ -4311,7 +4866,7 @@ async fn finish_provider_models_refresh(
             };
             let fetched_at_ms = unix_ms_after(Duration::ZERO);
             let revision = match store
-                .put_provider_models_and_advance_management_revision(
+                .lifecycle_put_provider_models_and_advance_management_revision(
                     cache_key.clone().into(),
                     models_json,
                     catalog.etag,
@@ -4334,7 +4889,7 @@ async fn finish_provider_models_refresh(
             // Commit fresh positive evidence before retiring its durable negative
             // marker. A failed cache write or interrupted clear remains fenced.
             if let Some(scope) = evidence_scope.as_deref()
-                && let Err(error) = providers.clear_catalog_evidence(scope)
+                && let Err(error) = providers.lifecycle_clear_catalog_evidence(scope)
             {
                 respond_model_refresh_error(
                     completed,
@@ -4345,7 +4900,7 @@ async fn finish_provider_models_refresh(
                 );
                 return;
             }
-            providers.replace_owned_discovered_models(
+            providers.lifecycle_replace_owned_discovered_models(
                 provider.clone(),
                 catalog.models,
                 fetched_at_ms,
@@ -4367,6 +4922,17 @@ async fn finish_provider_models_refresh(
                 return;
             };
             if let Some(management) = management {
+                #[cfg(test)]
+                if !catalog_facts::pause_catalog_publication(management).await {
+                    respond_model_refresh_error(
+                        completed,
+                        ERROR_CODE_PROVIDER_ERROR,
+                        "synthetic catalog publication failure",
+                        false,
+                        None,
+                    );
+                    return;
+                }
                 management.publish(
                     revision,
                     accounts.list().to_vec(),
@@ -4374,6 +4940,25 @@ async fn finish_provider_models_refresh(
                     providers.catalog_owners(),
                     providers.catalog_profiles(),
                 );
+            }
+            if let Some(scope) = evidence_scope.as_deref()
+                && let Err(error) = catalog_facts::complete_update(
+                    store,
+                    providers,
+                    scope,
+                    management,
+                    providers.catalog_model_source().inventory(&provider),
+                )
+                .await
+            {
+                respond_model_refresh_error(
+                    completed,
+                    ERROR_CODE_PROVIDER_ERROR,
+                    &error.message,
+                    error.retryable,
+                    None,
+                );
+                return;
             }
             completed.complete(ResponseBody::ProviderModelsRefresh {
                 provider: summary,
@@ -4393,7 +4978,7 @@ async fn finish_provider_models_refresh(
             };
             let fetched_at_ms = unix_ms_after(Duration::ZERO);
             if let Err(error) = store
-                .put_provider_models(
+                .lifecycle_put_provider_models(
                     cache_key.clone().into(),
                     cached.models_json.clone(),
                     cached.etag,
@@ -4424,7 +5009,7 @@ async fn finish_provider_models_refresh(
                 }
             };
             if let Some(scope) = evidence_scope.as_deref()
-                && let Err(error) = providers.clear_catalog_evidence(scope)
+                && let Err(error) = providers.lifecycle_clear_catalog_evidence(scope)
             {
                 respond_model_refresh_error(
                     completed,
@@ -4435,7 +5020,7 @@ async fn finish_provider_models_refresh(
                 );
                 return;
             }
-            providers.replace_owned_discovered_models(
+            providers.lifecycle_replace_owned_discovered_models(
                 provider.clone(),
                 models,
                 fetched_at_ms,
@@ -4470,6 +5055,17 @@ async fn finish_provider_models_refresh(
                 return;
             };
             if let Some(management) = management {
+                #[cfg(test)]
+                if !catalog_facts::pause_catalog_publication(management).await {
+                    respond_model_refresh_error(
+                        completed,
+                        ERROR_CODE_PROVIDER_ERROR,
+                        "synthetic catalog publication failure",
+                        false,
+                        None,
+                    );
+                    return;
+                }
                 management.publish(
                     revision,
                     accounts.list().to_vec(),
@@ -4477,6 +5073,25 @@ async fn finish_provider_models_refresh(
                     providers.catalog_owners(),
                     providers.catalog_profiles(),
                 );
+            }
+            if let Some(scope) = evidence_scope.as_deref()
+                && let Err(error) = catalog_facts::complete_update(
+                    store,
+                    providers,
+                    scope,
+                    management,
+                    providers.catalog_model_source().inventory(&provider),
+                )
+                .await
+            {
+                respond_model_refresh_error(
+                    completed,
+                    ERROR_CODE_PROVIDER_ERROR,
+                    &error.message,
+                    error.retryable,
+                    None,
+                );
+                return;
             }
             completed.complete(ResponseBody::ProviderModelsRefresh {
                 provider: summary,
@@ -4615,6 +5230,21 @@ async fn finish_provider_models_refresh(
     }
 }
 
+async fn delete_rejected_catalog(
+    store: &SqliteStoreHandle,
+    key: ProviderModelCacheKey,
+) -> Result<(), HaiderError> {
+    #[cfg(test)]
+    if catalog_facts::fail_catalog_deletion(&key) {
+        return Err(HaiderError::new(
+            ErrorCode::Internal,
+            "synthetic catalog deletion failure",
+            false,
+        ));
+    }
+    store.lifecycle_delete_provider_models(key.into()).await
+}
+
 /// Publish failed discovery independently of credential status. Successful
 /// fetches already published their durable revision; avoid another write.
 async fn publish_inventory_states(
@@ -4622,9 +5252,9 @@ async fn publish_inventory_states(
     management: Option<&ManagementSnapshot>,
     accounts: &AccountStore<Box<dyn StoreLike>>,
     providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
-) {
+) -> bool {
     let Some(management) = management else {
-        return;
+        return true;
     };
     let summaries = catalog_summaries(accounts, providers);
     let profiles = providers.catalog_profiles();
@@ -4636,9 +5266,13 @@ async fn publish_inventory_states(
             && view.catalog_evidence == evidence
     }) == Some(true)
     {
-        return;
+        return true;
     }
-    if let Ok(revision) = store.advance_management_revision().await {
+    if let Ok(revision) = store.lifecycle_advance_management_revision().await {
+        #[cfg(test)]
+        if !catalog_facts::pause_catalog_publication(management).await {
+            return false;
+        }
         management.publish(
             revision,
             accounts.list().to_vec(),
@@ -4646,7 +5280,9 @@ async fn publish_inventory_states(
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+        return true;
     }
+    false
 }
 
 fn custom_probe_error_data(
@@ -4868,12 +5504,13 @@ fn scope_registry_catalog_to_active_account(
     if active_catalog_cache_key(provider, accounts, providers)
         .is_none_or(|expected| providers.catalog_owners().get(provider) != Some(&expected))
     {
-        providers.clear_discovered_models(provider);
+        providers.lifecycle_clear_discovered_models(provider);
     }
     // Retire foreign rows without losing the active account's own rejection
     // or unsupported-listing proof when a global mutation reads its summary.
     if let Some(producer) = catalog_producer(profile_id, provider, accounts, providers) {
-        providers.restore_catalog_evidence(provider, &catalog_evidence_scope(&producer))?;
+        providers
+            .lifecycle_restore_catalog_evidence(provider, &catalog_evidence_scope(&producer))?;
     }
     Ok(())
 }
@@ -4888,7 +5525,7 @@ fn clear_catalog_if_active_identity_changed(
     providers: &mut ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
 ) {
     if active_catalog_cache_key(provider, accounts, providers) != previous {
-        providers.clear_discovered_models(provider);
+        providers.lifecycle_clear_discovered_models(provider);
         reconcile_catalog_selection_scope(provider, accounts, providers);
     }
 }
@@ -4898,9 +5535,55 @@ fn catalog_selection_scope(
     accounts: &AccountStore<Box<dyn StoreLike>>,
     providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
 ) -> Option<String> {
-    catalog_selection_key_for_descriptor(
-        providers.get(provider)?,
-        accounts.active_for_provider(provider),
+    let profile = providers.get(provider)?;
+    let (_, auth) = crate::provider_registry::catalog_source_for_profile(profile)?;
+    let descriptor = accounts.active_for_provider(provider).filter(|_| {
+        matches!(
+            auth,
+            ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
+        )
+    });
+    // Provider defaults borrow catalog facts. Shared discovery must not retire
+    // those defaults merely because the serving account changed.
+    catalog_selection_material(
+        provider,
+        auth,
+        auth,
+        profile.api_family,
+        profile.base_url.as_deref(),
+        descriptor,
+    )
+}
+
+fn catalog_selection_material(
+    provider: &str,
+    catalog_auth: ProviderAuthRequirementWire,
+    serving_auth: ProviderAuthRequirementWire,
+    api_family: ProviderApiFamilyWire,
+    origin: Option<&str>,
+    descriptor: Option<&CredentialDescriptor>,
+) -> Option<String> {
+    let cache_key = catalog_cache_key(provider, catalog_auth, descriptor)?;
+    let target = if catalog_auth == ProviderAuthRequirementWire::None
+        && (matches!(
+            serving_auth,
+            ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
+        ) || descriptor.is_some_and(|row| row.incarnation != 0))
+    {
+        Some(String::from(ProviderModelCacheKey::for_account(
+            provider,
+            descriptor?,
+        )))
+    } else {
+        None
+    };
+    Some(
+        serde_json::json!({
+            "v": 2, "provider": provider, "catalog_auth": catalog_auth,
+            "serving_auth": serving_auth, "api_family": api_family,
+            "origin": origin, "catalog_cache_key": String::from(cache_key), "target": target,
+        })
+        .to_string(),
     )
 }
 
@@ -4908,40 +5591,57 @@ fn catalog_selection_key_for_descriptor(
     profile: &ProviderProfileV1,
     descriptor: Option<&CredentialDescriptor>,
 ) -> Option<String> {
-    if profile.provenance == ProviderProvenance::BuiltIn
-        && matches!(
-            haider_provider::provider_catalog_definition(&profile.provider_id),
-            haider_provider::ProviderCatalogDefinition::Public { .. }
-        )
-    {
-        return None;
-    }
-    let (_, auth) = crate::provider_registry::catalog_source_for_profile(profile)?;
-    let key = catalog_cache_key(&profile.provider_id, auth, descriptor)?;
-    Some(format!(
-        "{}|{:?}|{:?}",
-        String::from(key),
+    let auth = crate::provider_registry::catalog_source_for_profile(profile)
+        .map_or(profile.auth_requirement, |(_, auth)| auth);
+    catalog_selection_material(
+        &profile.provider_id,
+        auth,
         profile.auth_requirement,
-        profile.base_url
-    ))
+        profile.api_family,
+        profile.base_url.as_deref(),
+        descriptor,
+    )
 }
 
-fn catalog_scope_for_descriptor(
+pub(crate) fn catalog_scope_for_descriptor(
     profile: &ProviderProfileV1,
     descriptor: Option<&CredentialDescriptor>,
 ) -> Option<haider_rpc::ProviderCatalogScopeWire> {
     let key = catalog_selection_key_for_descriptor(profile, descriptor)?;
-    let (_, auth) = crate::provider_registry::catalog_source_for_profile(profile)?;
-    let account = matches!(
+    let auth = crate::provider_registry::catalog_source_for_profile(profile)
+        .map_or(profile.auth_requirement, |(_, auth)| auth);
+    let account = (matches!(
         auth,
         ProviderAuthRequirementWire::OAuth | ProviderAuthRequirementWire::ApiKey
+    ) || matches!(
+        profile.auth_requirement,
+        ProviderAuthRequirementWire::OAuth | ProviderAuthRequirementWire::ApiKey
+    ) || descriptor.is_some_and(|row| row.incarnation != 0))
+    .then_some(descriptor)
+    .flatten();
+    let source_auth = crate::provider_registry::catalog_source_for_profile(profile)
+        .map_or(ProviderAuthRequirementWire::None, |(_, auth)| auth);
+    let source_descriptor = matches!(
+        source_auth,
+        ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
     )
     .then_some(descriptor)
     .flatten();
+    let source = catalog_selection_material(
+        &profile.provider_id,
+        source_auth,
+        source_auth,
+        profile.api_family,
+        profile.base_url.as_deref(),
+        source_descriptor,
+    )?;
     Some(haider_rpc::ProviderCatalogScopeWire {
         key: blake3::hash(key.as_bytes()).to_hex().to_string(),
-        account_alias: account.map(|row| row.alias.as_str().to_owned()),
-        account_incarnation: account.map(|row| row.incarnation),
+        source_key: Some(blake3::hash(source.as_bytes()).to_hex().to_string()),
+        // Fact ownership stays independent of the serving account.
+        account_alias: source_descriptor.map(|row| row.alias.as_str().to_owned()),
+        account_incarnation: source_descriptor.map(|row| row.incarnation),
+        target_incarnation: account.map(|row| row.incarnation),
     })
 }
 
@@ -4970,6 +5670,7 @@ fn catalog_summary_for_account(
     let catalog_evidence = CatalogEvidenceContext {
         profile: profile_id.to_owned(),
         cache: providers.catalog_evidence_cache(),
+        lifecycle: None,
     }
     .project(&descriptors, &catalog_profiles);
     let mut view = ManagementView {
@@ -5038,7 +5739,7 @@ fn reconcile_catalog_selection_scope(
     providers: &mut ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
 ) {
     let key = catalog_selection_scope(provider, accounts, providers);
-    if let Err(error) = providers.reconcile_catalog_scope(provider, key) {
+    if let Err(error) = providers.lifecycle_reconcile_catalog_scope(provider, key) {
         tracing::warn!(
             ?error,
             "catalog selection persistence failed; scope is fenced in memory and on restart"
@@ -5059,7 +5760,7 @@ fn mint_provider_incarnations(
         .map(|row| row.alias.clone())
         .collect::<Vec<_>>();
     for alias in aliases {
-        accounts.mint_incarnation(&alias)?;
+        accounts.lifecycle_mint_incarnation(&alias)?;
     }
     Ok(())
 }
@@ -5096,7 +5797,10 @@ async fn prune_catalog_cache(
         .map(|summary| summary.provider)
         .filter(|provider| catalog_is_account_scoped(provider, providers))
         .collect();
-    if let Err(error) = store.prune_provider_model_caches(keep, authenticated).await {
+    if let Err(error) = store
+        .lifecycle_prune_provider_model_caches(keep, authenticated)
+        .await
+    {
         tracing::warn!(
             ?error,
             "catalog cache pruning failed; retrying on the next mutation"
@@ -5128,7 +5832,7 @@ fn clear_catalogs_after_account_change(
         let previous = catalog_cache_key(provider, auth, previous_active);
         let current = catalog_cache_key(provider, auth, accounts.active_for_provider(provider));
         if previous != current {
-            providers.clear_discovered_models(provider);
+            providers.lifecycle_clear_discovered_models(provider);
             reconcile_catalog_selection_scope(provider, accounts, providers);
             enqueue_catalog_discovery(provider, providers, pending);
         } else if previous_active
@@ -5243,9 +5947,52 @@ fn respond_model_refresh_error(
     });
 }
 
+fn merged_limited_status(
+    current: Option<&CredentialStatus>,
+    until_ms: u64,
+    window: Option<String>,
+    reset_unknown: bool,
+    now_ms: u64,
+) -> CredentialStatus {
+    let mut additional_windows = Vec::new();
+    if let Some(CredentialStatus::Limited {
+        until_ms: old_until,
+        window: old_window,
+        reset_unknown: old_unknown,
+        additional_windows: old_additional,
+    }) = current
+    {
+        let previous = std::iter::once(haider_protocol::credential::LimitedWindowV1 {
+            until_ms: *old_until,
+            window: old_window.clone(),
+            reset_unknown: *old_unknown,
+        })
+        .chain(old_additional.iter().cloned());
+        for previous in previous {
+            if previous.until_ms > now_ms
+                && previous.window != window
+                && !additional_windows.iter().any(
+                    |saved: &haider_protocol::credential::LimitedWindowV1| {
+                        saved.window == previous.window
+                    },
+                )
+            {
+                additional_windows.push(previous);
+            }
+        }
+    }
+    CredentialStatus::Limited {
+        until_ms,
+        window,
+        reset_unknown,
+        additional_windows,
+    }
+}
+
 struct AutomaticAlternate<'a> {
     descriptors: &'a [CredentialDescriptor],
     provider: &'a str,
+    model: Option<&'a str>,
 }
 
 impl AutomaticAlternate<'_> {
@@ -5254,9 +6001,14 @@ impl AutomaticAlternate<'_> {
         if let Some(alternate) = self.descriptors.iter().find(|descriptor| {
             descriptor.provider == self.provider
                 && descriptor.alias != *active
-                && match descriptor.status {
+                && match &descriptor.status {
                     CredentialStatus::Ok => true,
-                    CredentialStatus::Limited { until_ms } => now_ms >= until_ms,
+                    CredentialStatus::Limited { .. } => haider_accounts::limited_status_for_model(
+                        &descriptor.status,
+                        self.model,
+                        now_ms,
+                    )
+                    .is_none(),
                     CredentialStatus::Expired
                     | CredentialStatus::Revoked
                     | CredentialStatus::NeedsAttention { .. } => false,
@@ -5273,12 +6025,55 @@ impl AutomaticAlternate<'_> {
 
 impl RotationCallback for AutomaticAlternate<'_> {
     fn on_limited(&self, alias: &CredentialAlias, until_ms: u64) -> RotationDecision {
-        self.decide(alias, RotationTrigger::RateLimit { until_ms })
+        self.decide(
+            alias,
+            RotationTrigger::RateLimit {
+                until_ms,
+                window: None,
+                reset_unknown: false,
+            },
+        )
     }
 
     fn on_rotation(&self, alias: &CredentialAlias, trigger: RotationTrigger) -> RotationDecision {
         self.decide(alias, trigger)
     }
+}
+
+async fn resolved_quota_account(
+    store: &SqliteStoreHandle,
+    descriptor: &CredentialDescriptor,
+) -> Option<haider_core::UsageMeterAccount> {
+    let intake = store
+        .account_meter_incarnation(&descriptor.alias)
+        .await
+        .ok()??;
+    Some(haider_core::UsageMeterAccount {
+        descriptor: descriptor.clone(),
+        revision: intake.revision,
+    })
+}
+
+fn unconfirmed_alternate_resume() -> HaiderError {
+    HaiderError::new(
+        ErrorCode::CredentialLimited,
+        "No confirmed alternate is available for this usage wait",
+        true,
+    )
+}
+
+async fn confirmed_alternate_descriptors(
+    store: &SqliteStoreHandle,
+    descriptors: &[CredentialDescriptor],
+    provider: &str,
+) -> Vec<CredentialDescriptor> {
+    let mut confirmed = Vec::new();
+    for descriptor in descriptors.iter().filter(|row| row.provider == provider) {
+        if resolved_quota_account(store, descriptor).await.is_some() {
+            confirmed.push(descriptor.clone());
+        }
+    }
+    confirmed
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -5291,7 +6086,38 @@ async fn resolve_account(
     providers: &mut ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
     pending_catalog_discoveries: &mut AutomaticCatalogDiscoveryQueue,
     provider: &str,
+    model: Option<&str>,
     failure: Option<(CredentialAlias, RotationTrigger)>,
+) -> Result<ResolvedAccount, HaiderError> {
+    resolve_account_with_health(
+        store,
+        accounts,
+        vault,
+        snapshot,
+        management,
+        providers,
+        pending_catalog_discoveries,
+        provider,
+        model,
+        failure,
+        true,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn resolve_account_with_health(
+    store: &SqliteStoreHandle,
+    accounts: &mut AccountStore<Box<dyn StoreLike>>,
+    vault: &dyn Vault,
+    snapshot: &AccountsSnapshot,
+    management: Option<&ManagementSnapshot>,
+    providers: &mut ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
+    pending_catalog_discoveries: &mut AutomaticCatalogDiscoveryQueue,
+    provider: &str,
+    model: Option<&str>,
+    failure: Option<(CredentialAlias, RotationTrigger)>,
+    apply_failure: bool,
 ) -> Result<ResolvedAccount, HaiderError> {
     let (from, trigger, selected) = if let Some((from, trigger)) = failure {
         let current = accounts.get(&from).cloned().ok_or_else(|| {
@@ -5312,21 +6138,38 @@ async fn resolve_account(
             ));
         }
         let status = match trigger {
-            RotationTrigger::RateLimit { until_ms } => CredentialStatus::Limited { until_ms },
+            RotationTrigger::RateLimit {
+                until_ms,
+                ref window,
+                reset_unknown,
+            } => merged_limited_status(
+                Some(&current.status),
+                until_ms,
+                window.clone(),
+                reset_unknown,
+                unix_ms_after(Duration::ZERO),
+            ),
             RotationTrigger::AuthExpired | RotationTrigger::RefreshFailed => {
                 CredentialStatus::Expired
             }
         };
-        let status_changed = current.status != status;
+        let status_changed = apply_failure && current.status != status;
         if status_changed {
-            accounts.set_status(&from, status)?;
+            accounts.lifecycle_set_status(&from, status)?;
         }
+        let confirmed = confirmed_alternate_descriptors(store, accounts.list(), provider).await;
         let policy = AutomaticAlternate {
-            descriptors: accounts.list(),
+            descriptors: &confirmed,
             provider,
+            model,
         };
         let resolver = Resolver::new(accounts, vault, &policy);
-        let selected = match resolver.resolve_alternate_descriptor(provider, &from, trigger) {
+        let selected = match resolver.resolve_alternate_descriptor_for_model(
+            provider,
+            &from,
+            trigger.clone(),
+            model,
+        ) {
             Ok(selected) => selected,
             Err(error) => {
                 if status_changed {
@@ -5348,21 +6191,41 @@ async fn resolve_account(
                     false,
                 )
             })?;
-        let trigger = match active.status {
-            CredentialStatus::Limited { until_ms } => Some(RotationTrigger::RateLimit { until_ms }),
+        let trigger = match &active.status {
+            CredentialStatus::Limited { .. } => haider_accounts::limited_status_for_model(
+                &active.status,
+                model,
+                unix_ms_after(Duration::ZERO),
+            )
+            .map(
+                |(until_ms, window, reset_unknown)| RotationTrigger::RateLimit {
+                    until_ms,
+                    window: window.map(str::to_owned),
+                    reset_unknown,
+                },
+            ),
             CredentialStatus::Expired | CredentialStatus::NeedsAttention { .. } => {
                 Some(RotationTrigger::AuthExpired)
             }
             CredentialStatus::Ok | CredentialStatus::Revoked => None,
         };
+        let confirmed = if active.status == CredentialStatus::Ok {
+            Vec::new()
+        } else {
+            confirmed_alternate_descriptors(store, accounts.list(), provider).await
+        };
         let policy = AutomaticAlternate {
-            descriptors: accounts.list(),
+            descriptors: &confirmed,
             provider,
+            model,
         };
         let resolver = Resolver::new(accounts, vault, &policy);
-        let selected = resolver.resolve_descriptor_for_provider(provider)?;
+        let selected = resolver.resolve_descriptor_for_provider_model(provider, model)?;
         let Some(trigger) = trigger.filter(|_| selected.alias != active.alias) else {
+            // Resolution can follow a saved replacement whose receipt failed.
+            refresh_resolver_snapshot(snapshot, accounts);
             return Ok(ResolvedAccount {
+                quota_account: resolved_quota_account(store, &selected).await,
                 descriptor: selected,
                 rotation: None,
             });
@@ -5370,22 +6233,44 @@ async fn resolve_account(
         (active.alias, trigger, selected)
     };
 
-    providers.clear_discovered_models(provider);
-    accounts.select(&selected.alias)?;
+    providers.lifecycle_clear_discovered_models(provider);
+    accounts.lifecycle_select(&selected.alias)?;
     reconcile_catalog_selection_scope(provider, accounts, providers);
     enqueue_catalog_discovery(provider, providers, pending_catalog_discoveries);
     refresh_resolver_snapshot(snapshot, accounts);
-    let revision = store.advance_management_revision().await?;
+    let revision = store.lifecycle_advance_management_revision().await?;
     if let Some(management) = management {
+        let descriptors = if apply_failure {
+            accounts.list().to_vec()
+        } else {
+            // Selecting an alternate commits the selection, not the pending
+            // save of its predecessor. Keep that account's last committed
+            // management record (or its absence on first admission).
+            let mut committed = management
+                .read()
+                .map(|view| view.descriptors)
+                .unwrap_or_default();
+            committed.retain(|descriptor| descriptor.alias != selected.alias);
+            for descriptor in &mut committed {
+                if descriptor.provider == provider {
+                    descriptor.active = false;
+                }
+            }
+            let mut selected = selected.clone();
+            selected.active = true;
+            committed.push(selected);
+            committed
+        };
         management.publish(
             revision,
-            accounts.list().to_vec(),
+            descriptors,
             catalog_summaries(accounts, providers),
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
     }
     Ok(ResolvedAccount {
+        quota_account: resolved_quota_account(store, &selected).await,
         rotation: Some(RotationEvent {
             provider: provider.to_owned(),
             from,
@@ -5447,11 +6332,15 @@ async fn apply_oauth_refresh(
     {
         return Err(RefreshApplyError::Stale);
     }
+    accounts
+        .prepare_identity_refresh(descriptor)
+        .map_err(|_| RefreshApplyError::Persist)?;
     let vault_for_put = Arc::clone(&vault);
     let alias_for_put = alias.clone();
-    let persisted =
-        tokio::task::spawn_blocking(move || vault_for_put.put(&alias_for_put, &encoded_bundle))
-            .await;
+    let persisted = tokio::task::spawn_blocking(move || {
+        vault_for_put.lifecycle_put(&alias_for_put, &encoded_bundle)
+    })
+    .await;
     if !matches!(persisted, Ok(Ok(()))) {
         fail_closed_after_refresh_persist(store, accounts, vault, snapshot, management, &alias)
             .await;
@@ -5476,7 +6365,7 @@ async fn apply_oauth_refresh(
         CredentialStatus::Expired | CredentialStatus::NeedsAttention { .. }
     ) {
         if accounts
-            .set_status(&alias, descriptor.status.clone())
+            .lifecycle_set_status(&alias, descriptor.status.clone())
             .is_err()
         {
             fail_closed_after_refresh_persist(store, accounts, vault, snapshot, management, &alias)
@@ -5539,6 +6428,7 @@ async fn begin_oauth_refresh(
     // issuer-mismatch evidence) while Expired prevents any restart from
     // resolving/retrying it. If descriptor persistence itself fails, the
     // vault tombstone is the fail-closed fallback.
+    accounts.prepare_identity_update(descriptor)?;
     persist_refresh_expired_or_tombstone(
         store,
         accounts,
@@ -5628,7 +6518,7 @@ async fn fail_closed_after_refresh_persist(
     // while deletion makes even a stale descriptor unable to recover the
     // server-invalidated token after restart.
     let status_persisted = accounts
-        .set_status(alias, CredentialStatus::Expired)
+        .lifecycle_set_status(alias, CredentialStatus::Expired)
         .is_ok();
     if status_persisted {
         refresh_resolver_snapshot(snapshot, accounts);
@@ -5639,7 +6529,8 @@ async fn fail_closed_after_refresh_persist(
     let vault_for_delete = vault;
     let alias_for_delete = alias.clone();
     let tombstoned =
-        tokio::task::spawn_blocking(move || vault_for_delete.delete(&alias_for_delete)).await;
+        tokio::task::spawn_blocking(move || vault_for_delete.lifecycle_delete(&alias_for_delete))
+            .await;
     if matches!(tombstoned, Ok(Ok(()))) && !status_persisted {
         let _ = publish_marked_management_revision(store, snapshot, management).await;
     } else if !status_persisted {
@@ -5659,7 +6550,7 @@ async fn persist_refresh_expired_or_tombstone(
     management: Option<&ManagementSnapshot>,
     alias: &CredentialAlias,
 ) -> Result<(), HaiderError> {
-    match accounts.set_status(alias, CredentialStatus::Expired) {
+    match accounts.lifecycle_set_status(alias, CredentialStatus::Expired) {
         Ok(()) => {
             refresh_resolver_snapshot(snapshot, accounts);
             publish_next_management_revision(store, snapshot, management, accounts).await?;
@@ -5673,8 +6564,10 @@ async fn persist_refresh_expired_or_tombstone(
             // token.
             let vault_for_delete = vault;
             let alias_for_delete = alias.clone();
-            match tokio::task::spawn_blocking(move || vault_for_delete.delete(&alias_for_delete))
-                .await
+            match tokio::task::spawn_blocking(move || {
+                vault_for_delete.lifecycle_delete(&alias_for_delete)
+            })
+            .await
             {
                 Ok(Ok(())) => {
                     mark_snapshot_expired(snapshot, alias);
@@ -5734,6 +6627,46 @@ fn refresh_resolver_snapshot(
 ) {
     if let Ok(mut view) = snapshot.lock() {
         *view = accounts.list().to_vec();
+    }
+}
+
+/// Keep a replacement's previous publication until its receipt commits.
+/// First admission has no predecessor to retain: its saved execution identity
+/// stays visible, while pending intake metadata still prevents quota use.
+struct AccountReceiptPublication<'a> {
+    snapshot: &'a AccountsSnapshot,
+    previous: Option<Vec<CredentialDescriptor>>,
+}
+
+impl<'a> AccountReceiptPublication<'a> {
+    fn begin(
+        snapshot: &'a AccountsSnapshot,
+        accounts: &AccountStore<Box<dyn StoreLike>>,
+        alias: &CredentialAlias,
+    ) -> Self {
+        let previous = snapshot.lock().ok().and_then(|mut view| {
+            let previous = view
+                .iter()
+                .any(|descriptor| &descriptor.alias == alias)
+                .then(|| view.clone());
+            *view = accounts.list().to_vec();
+            previous
+        });
+        Self { snapshot, previous }
+    }
+
+    fn commit(mut self) {
+        self.previous = None;
+    }
+}
+
+impl Drop for AccountReceiptPublication<'_> {
+    fn drop(&mut self) {
+        if let Some(previous) = self.previous.take()
+            && let Ok(mut view) = self.snapshot.lock()
+        {
+            *view = previous;
+        }
     }
 }
 
@@ -5800,7 +6733,7 @@ async fn handle_set_label(
     });
 
     drop(existing);
-    if let Err(error) = accounts.set_label(&alias, label) {
+    if let Err(error) = accounts.lifecycle_set_label(&alias, label) {
         respond_management_error(&job.route, &error);
         return;
     }
@@ -6026,13 +6959,14 @@ async fn handle_refresh_identity(
         }
     };
     let before = accounts.list().to_vec();
-    let descriptor = match accounts.reconcile_identity(&alias, identity, Some(credential_digest)) {
-        Ok(descriptor) => descriptor,
-        Err(error) => {
-            respond_management_error(&job.route, &error);
-            return;
-        }
-    };
+    let descriptor =
+        match accounts.lifecycle_reconcile_identity(&alias, identity, Some(credential_digest)) {
+            Ok(descriptor) => descriptor,
+            Err(error) => {
+                respond_management_error(&job.route, &error);
+                return;
+            }
+        };
     finish_catalog_account_mutation(store, &before, accounts, providers, pending).await;
     let revision = match publish_next_management_revision_with_inventory(
         store, snapshot, management, accounts, providers,
@@ -6045,6 +6979,10 @@ async fn handle_refresh_identity(
             return;
         }
     };
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(&job.route, &error);
+        return;
+    }
     respond(
         &job.route,
         ResponseBody::AccountRefresh {
@@ -6097,7 +7035,7 @@ async fn publish_next_management_revision(
     management: Option<&ManagementSnapshot>,
     accounts: &AccountStore<Box<dyn StoreLike>>,
 ) -> Result<u64, HaiderError> {
-    let revision = store.advance_management_revision().await?;
+    let revision = store.lifecycle_advance_management_revision().await?;
     publish_management_snapshot(snapshot, management, accounts, revision);
     Ok(revision)
 }
@@ -6113,7 +7051,7 @@ async fn publish_next_management_revision_with_inventory(
     accounts: &AccountStore<Box<dyn StoreLike>>,
     providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
 ) -> Result<u64, HaiderError> {
-    let revision = store.advance_management_revision().await;
+    let revision = store.lifecycle_advance_management_revision().await;
     // Descriptor/configuration commits cannot be rolled back by a failed
     // publication write. Keep admission coherent even without a new revision.
     if let Some(current) = revision
@@ -6134,7 +7072,7 @@ async fn publish_marked_management_revision(
     snapshot: &AccountsSnapshot,
     management: Option<&ManagementSnapshot>,
 ) -> Result<u64, HaiderError> {
-    let revision = store.advance_management_revision().await?;
+    let revision = store.lifecycle_advance_management_revision().await?;
     if let Some(management) = management
         && let Ok(descriptors) = snapshot.lock().map(|view| view.clone())
     {
@@ -6470,7 +7408,7 @@ async fn handle_set_active(
         }
     };
     match store
-        .management_claim_receipt::<SetActiveReceipt>(
+        .lifecycle_management_claim_receipt::<SetActiveReceipt>(
             job.command_id.clone(),
             ACCOUNT_SET_ACTIVE_METHOD.to_owned(),
             request_digest,
@@ -6517,9 +7455,9 @@ async fn handle_set_active(
     if switching {
         // Readers can observe the shared model source while selection saves
         // the account file. Remove the old account's rows first.
-        providers.clear_discovered_models(&recovery.provider);
+        providers.lifecycle_clear_discovered_models(&recovery.provider);
     }
-    if let Err(error) = accounts.select(&alias) {
+    if let Err(error) = accounts.lifecycle_select(&alias) {
         respond_management_error(&job.route, &error);
         return;
     }
@@ -6547,7 +7485,7 @@ async fn handle_set_active(
         prior_alias: recovery.prior_alias,
     };
     let revision = match store
-        .finalize_management_receipt(
+        .lifecycle_finalize_management_receipt(
             job.command_id,
             ACCOUNT_SET_ACTIVE_METHOD.to_owned(),
             receipt.clone(),
@@ -6691,7 +7629,7 @@ async fn handle_remove_account(
         }
     };
     match store
-        .account_remove_claim_receipt::<RemoveReceipt>(
+        .lifecycle_account_remove_claim_receipt::<RemoveReceipt>(
             job.command_id.clone(),
             request_digest,
             request_json,
@@ -6739,15 +7677,20 @@ async fn handle_remove_account(
         }
         let removed_active = descriptor.active;
         if removed_active {
-            providers.clear_discovered_models(&recovery.provider);
+            providers.lifecycle_clear_discovered_models(&recovery.provider);
         }
-        if let Err(error) = accounts.remove(&alias) {
+        if let Err(error) = accounts.lifecycle_remove(&alias) {
             respond_management_error(&job.route, &error);
             return;
         }
         if removed_active {
             enqueue_catalog_discovery(&recovery.provider, providers, pending_catalog_discoveries);
         }
+    }
+    #[cfg(test)]
+    if let Err(error) = lifecycle::pause_removal(management).await {
+        respond_management_error(&job.route, &error);
+        return;
     }
     prune_catalog_cache(store, accounts, providers).await;
     // Resolver publication deliberately precedes vault deletion. The public
@@ -6764,7 +7707,8 @@ async fn handle_remove_account(
         .active_for_provider(&recovery.provider)
         .map(|descriptor| descriptor.alias.clone());
     let alias_for_delete = alias.clone();
-    let delete = tokio::task::spawn_blocking(move || vault.delete(&alias_for_delete)).await;
+    let delete =
+        tokio::task::spawn_blocking(move || vault.lifecycle_delete(&alias_for_delete)).await;
     match delete {
         Ok(Ok(())) => {}
         Ok(Err(error)) => {
@@ -6788,7 +7732,7 @@ async fn handle_remove_account(
         replacement_active_alias: replacement_active_alias.clone(),
     };
     let revision = match store
-        .finalize_account_remove_receipt(job.command_id, receipt)
+        .lifecycle_finalize_account_remove_receipt(job.command_id, receipt)
         .await
     {
         Ok(revision) => revision,
@@ -6806,6 +7750,10 @@ async fn handle_remove_account(
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+    }
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(&job.route, &error);
+        return;
     }
     respond(
         &job.route,
@@ -6913,7 +7861,7 @@ async fn handle_set_default_model(
         }
     };
     match store
-        .management_claim_receipt::<ProviderReceipt>(
+        .lifecycle_management_claim_receipt::<ProviderReceipt>(
             job.command_id.clone(),
             ACCOUNT_SET_DEFAULT_MODEL_METHOD.to_owned(),
             request_digest,
@@ -6940,7 +7888,7 @@ async fn handle_set_default_model(
         }
     }
     reconcile_catalog_selection_scope(&identity.provider, accounts, providers);
-    let profile = match providers.set_default_model(&identity.provider, &identity.model) {
+    let profile = match providers.lifecycle_set_default_model(&identity.provider, &identity.model) {
         Ok(profile) => profile,
         Err(error) => {
             respond_management_error(&job.route, &error);
@@ -6963,7 +7911,7 @@ async fn handle_set_default_model(
         revision_unchanged: false,
     };
     let revision = match store
-        .finalize_management_receipt(
+        .lifecycle_finalize_management_receipt(
             job.command_id,
             ACCOUNT_SET_DEFAULT_MODEL_METHOD.to_owned(),
             receipt.clone(),
@@ -7494,8 +8442,19 @@ async fn handle_provider_configure(
     // the public response so the store can atomically claim and commit the
     // receipt at the current revision; replay stays durable without opening
     // a pending-receipt window for an operation with no profile side effect.
+    // Completing a saved configuration still needs its revision and
+    // publication; the atomic no-op receipt cannot retire that work.
+    let completing_configuration =
+        match lifecycle::confirm_provider_configuration(management, &job.input.provider).await {
+            Ok(pending) => pending,
+            Err(error) => {
+                respond_management_error(&job.route, &error);
+                return;
+            }
+        };
     let mut revision_unchanged = accepted_revision_unchanged
-        .unwrap_or(fresh_command && custom_repoint && !configuration_changed);
+        .unwrap_or(fresh_command && custom_repoint && !configuration_changed)
+        && !completing_configuration;
     if revision_unchanged {
         // A repeated explicit inventory is a true no-op: retain its model
         // metadata and fetched timestamp along with the management revision.
@@ -7550,7 +8509,7 @@ async fn handle_provider_configure(
         }
     };
     match store
-        .management_claim_receipt::<ProviderReceipt>(
+        .lifecycle_management_claim_receipt::<ProviderReceipt>(
             job.command_id.clone(),
             PROVIDER_CONFIGURE_METHOD.to_owned(),
             request_digest,
@@ -7582,7 +8541,7 @@ async fn handle_provider_configure(
                 previous_auth_requirement = recovery.previous_auth_requirement;
                 previous_origin = recovery.previous_origin;
                 catalog_producer = recovery.catalog_producer;
-                revision_unchanged = recovery.revision_unchanged;
+                revision_unchanged = recovery.revision_unchanged && !completing_configuration;
             }
         }
         Ok(ManagementClaim::Fresh | ManagementClaim::ResumePending { .. }) => {}
@@ -7627,10 +8586,10 @@ async fn handle_provider_configure(
                     .as_ref()
                         != Some(producer)
                 });
-                providers.reconcile_discovered_configure(job.input, inventory, retired)
+                providers.lifecycle_reconcile_discovered_configure(job.input, inventory, retired)
             }
-            Some(inventory) => providers.configure_with_inventory(job.input, inventory),
-            None => providers.configure(job.input),
+            Some(inventory) => providers.lifecycle_configure_with_inventory(job.input, inventory),
+            None => providers.lifecycle_configure(job.input),
         };
         match configured {
             Ok(profile) => profile,
@@ -7647,7 +8606,7 @@ async fn handle_provider_configure(
         // The profile JSON may already be durable. Hide its prior fetched
         // rows even if reserving a new incarnation or pruning then fails;
         // receipt recovery completes the boundary before restart hydration.
-        providers.clear_discovered_models(&profile.provider_id);
+        providers.lifecycle_clear_discovered_models(&profile.provider_id);
         reconcile_catalog_selection_scope(&profile.provider_id, accounts, providers);
         // The JSON save has committed. Admission readers must lose the old
         // inventory before any remaining fallible write, including journaling.
@@ -7668,7 +8627,7 @@ async fn handle_provider_configure(
         reconcile_catalog_selection_scope(&profile.provider_id, accounts, providers);
         refresh_resolver_snapshot(snapshot, accounts);
         if let Err(error) = store
-            .delete_provider_models(profile.provider_id.clone())
+            .lifecycle_delete_provider_models(profile.provider_id.clone())
             .await
         {
             respond_management_error(&job.route, &error);
@@ -7722,11 +8681,21 @@ async fn handle_provider_configure(
             haider_provider::provider_catalog_definition(&profile.provider_id),
             haider_provider::ProviderCatalogDefinition::Public { .. }
         );
+    let update_scope = discovered_catalog.as_ref().and_then(|_| {
+        crate::accounts::catalog_producer(profile_id, &profile.provider_id, accounts, providers)
+            .map(|producer| catalog_evidence_scope(&producer))
+    });
+    if let Some(scope) = update_scope.as_deref()
+        && let Err(error) = catalog_facts::begin_update(store, providers, scope).await
+    {
+        respond_management_error(&job.route, &error);
+        return;
+    }
     if discovered_catalog.is_some()
         && !can_bind_catalog
         && catalog_is_account_scoped(&profile.provider_id, providers)
     {
-        providers.clear_discovered_models(&profile.provider_id);
+        providers.lifecycle_clear_discovered_models(&profile.provider_id);
     } else if (public_catalog || (can_bind_catalog && producer_is_current))
         && let Some(catalog) = discovered_catalog
     {
@@ -7745,7 +8714,12 @@ async fn handle_provider_configure(
         let fetched_at_ms = unix_ms_after(Duration::ZERO);
         if let Some(cache_key) = active_catalog_cache_key(&profile.provider_id, accounts, providers)
             && let Err(error) = store
-                .put_provider_models(cache_key.into(), models_json, catalog.etag, fetched_at_ms)
+                .lifecycle_put_provider_models(
+                    cache_key.into(),
+                    models_json,
+                    catalog.etag,
+                    fetched_at_ms,
+                )
                 .await
         {
             respond_error(
@@ -7756,7 +8730,7 @@ async fn handle_provider_configure(
             );
             return;
         }
-        providers.replace_owned_discovered_models(
+        providers.lifecycle_replace_owned_discovered_models(
             profile.provider_id.clone(),
             catalog.models,
             fetched_at_ms,
@@ -7780,7 +8754,7 @@ async fn handle_provider_configure(
         revision_unchanged,
     };
     let revision = match store
-        .finalize_management_receipt(
+        .lifecycle_finalize_management_receipt(
             job.command_id,
             PROVIDER_CONFIGURE_METHOD.to_owned(),
             receipt.clone(),
@@ -7817,10 +8791,35 @@ async fn handle_provider_configure(
             providers.catalog_profiles(),
         );
     }
+    if let Some(scope) = update_scope.as_deref()
+        && let Err(error) = catalog_facts::complete_update(
+            store,
+            providers,
+            scope,
+            management,
+            providers
+                .catalog_model_source()
+                .inventory(&profile.provider_id),
+        )
+        .await
+    {
+        respond_management_error(&job.route, &error);
+        return;
+    }
     if discover_after_commit
         && matches!(profile.auth_requirement, ProviderAuthRequirementWire::None)
     {
         enqueue_catalog_discovery(&profile.provider_id, providers, pending_catalog_discoveries);
+    }
+    if let Err(error) =
+        lifecycle::confirm_provider_configuration(management, &profile.provider_id).await
+    {
+        respond_management_error(&job.route, &error);
+        return;
+    }
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(&job.route, &error);
+        return;
     }
     respond(
         &job.route,
@@ -7928,7 +8927,7 @@ async fn handle_provider_remove(
         }
     };
     match store
-        .management_claim_receipt::<ProviderRemoveReceipt>(
+        .lifecycle_management_claim_receipt::<ProviderRemoveReceipt>(
             job.command_id.clone(),
             PROVIDER_REMOVE_METHOD.to_owned(),
             request_digest,
@@ -7965,9 +8964,9 @@ async fn handle_provider_remove(
         return;
     }
     let removed = if resume_pending {
-        providers.reconcile_remove(&job.provider)
+        providers.lifecycle_reconcile_remove(&job.provider)
     } else {
-        providers.remove_custom(&job.provider)
+        providers.lifecycle_remove_custom(&job.provider)
     };
     if let Err(error) = removed {
         respond_management_error(&job.route, &error);
@@ -7978,7 +8977,11 @@ async fn handle_provider_remove(
         provider: job.provider.clone(),
     };
     let revision = match store
-        .finalize_provider_remove_receipt(job.command_id, job.provider.clone(), receipt.clone())
+        .lifecycle_finalize_provider_remove_receipt(
+            job.command_id,
+            job.provider.clone(),
+            receipt.clone(),
+        )
         .await
     {
         Ok(revision) => revision,
@@ -7995,6 +8998,10 @@ async fn handle_provider_remove(
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+    }
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(&job.route, &error);
+        return;
     }
     respond(
         &job.route,
@@ -8178,7 +9185,7 @@ async fn commit_provider_trust(
     .await?;
     let (request_json, request_digest) = command_json(identity)?;
     let revision = store
-        .finalize_provider_trust_receipt(
+        .lifecycle_finalize_provider_trust_receipt(
             command_id.to_owned(),
             receipt.clone(),
             identity.expected_revision,
@@ -8186,7 +9193,7 @@ async fn commit_provider_trust(
             envelopes,
         )
         .await?;
-    providers.publish_trust(&identity.provider, identity.trust);
+    providers.lifecycle_publish_trust(&identity.provider, identity.trust);
     Ok((receipt, revision))
 }
 
@@ -8433,7 +9440,7 @@ async fn handle_login(
     // Transaction A: replay preflight + pending claim (one store call; the
     // generic receipt path — see Store::login_claim_receipt).
     let claim = store
-        .login_claim_receipt(command_id.clone(), request_digest, request_json)
+        .lifecycle_login_claim_receipt(command_id.clone(), request_digest, request_json)
         .await;
     let resume = match claim {
         Ok(LoginClaim::Committed(response)) => {
@@ -8523,7 +9530,7 @@ async fn handle_login(
             pending.remove(&command_id);
             let before = accounts.list().to_vec();
             let descriptor = descriptor_for(&identity, &alias, None, None);
-            if let Err(error) = accounts.add(descriptor) {
+            if let Err(error) = accounts.lifecycle_add(descriptor) {
                 respond_error(
                     &route,
                     ERROR_CODE_PROVIDER_ERROR,
@@ -8621,8 +9628,42 @@ async fn handle_login(
                     return;
                 }
             };
+            let mut account_identity = api_key_identity(&provider, &secret);
+            if same_key {
+                if let Some(previous) = accounts
+                    .get(&alias)
+                    .and_then(|d| d.account_identity.clone())
+                {
+                    account_identity = previous;
+                }
+            } else {
+                advance_api_key_intake_epoch(
+                    &mut account_identity,
+                    accounts
+                        .get(&alias)
+                        .and_then(|d| d.account_identity.as_ref()),
+                );
+            }
+            let mut descriptor = descriptor_for(
+                &identity,
+                &alias,
+                Some(validated.identity),
+                Some(account_identity),
+            );
+            descriptor.credential_digest = Some(blake3::hash(&secret).to_hex().to_string());
+            if let Err(error) = accounts.prepare_replacement(&descriptor) {
+                pending.insert(
+                    command_id.clone(),
+                    PendingSecret {
+                        secret,
+                        claimed_at: Instant::now(),
+                    },
+                );
+                respond_management_error(&route, &error);
+                return;
+            }
             // Keychain first (R10 step 9).
-            if let Err(error) = vault.put(&alias, &secret) {
+            if let Err(error) = vault.lifecycle_put(&alias, &secret) {
                 pending.insert(
                     command_id.clone(),
                     PendingSecret {
@@ -8638,36 +9679,12 @@ async fn handle_login(
                 );
                 return;
             }
-            let mut account_identity = api_key_identity(&provider, &secret);
-            if same_key {
-                if let Some(previous) = accounts
-                    .get(&alias)
-                    .and_then(|descriptor| descriptor.account_identity.clone())
-                {
-                    account_identity = previous;
-                }
-            } else {
-                advance_api_key_intake_epoch(
-                    &mut account_identity,
-                    accounts
-                        .get(&alias)
-                        .and_then(|descriptor| descriptor.account_identity.as_ref()),
-                );
-            }
-            let credential_digest = blake3::hash(&secret).to_hex().to_string();
             drop(secret);
             pending.remove(&command_id);
-            let mut descriptor = descriptor_for(
-                &identity,
-                &alias,
-                Some(validated.identity),
-                Some(account_identity),
-            );
-            descriptor.credential_digest = Some(credential_digest);
             let descriptor_result = if replacing {
-                accounts.replace(descriptor)
+                accounts.lifecycle_replace(descriptor)
             } else {
-                accounts.add(descriptor)
+                accounts.lifecycle_add(descriptor)
             };
             if let Err(error) = descriptor_result {
                 // Synchronous descriptor-save failure deletes the
@@ -8675,8 +9692,8 @@ async fn handle_login(
                 // bytes on an in-place re-key. The receipt stays pending and
                 // a fresh stage retries.
                 let rollback = match prior_secret {
-                    Some(previous) => vault.put(&alias, previous.expose_secret()),
-                    None => vault.delete(&alias),
+                    Some(previous) => vault.lifecycle_put(&alias, previous.expose_secret()),
+                    None => vault.lifecycle_delete(&alias),
                 };
                 if rollback.is_err() {
                     respond_error(
@@ -8730,7 +9747,10 @@ async fn handle_login(
                     code: code.into(),
                     message: error.message.clone(),
                 };
-                if let Err(store_error) = store.fail_login_receipt(command_id, failure).await {
+                if let Err(store_error) = store
+                    .lifecycle_fail_login_receipt(command_id, failure)
+                    .await
+                {
                     respond_error(
                         &route,
                         ERROR_CODE_PROVIDER_ERROR,
@@ -8879,7 +9899,7 @@ async fn handle_oauth_add(
     };
     let request_digest = blake3::hash(request_json.as_bytes()).to_hex().to_string();
     let receipt = store
-        .account_add_claim_receipt(command_id.clone(), request_digest, request_json)
+        .lifecycle_account_add_claim_receipt(command_id.clone(), request_digest, request_json)
         .await;
     let resume = match receipt {
         Ok(AccountAddClaim::Committed(response)) => {
@@ -9131,7 +10151,7 @@ async fn handle_oauth_add(
         return;
     }
     if let Err(error) = store
-        .prepare_account_add_target(command_id.clone(), alias.as_str().to_owned())
+        .lifecycle_prepare_account_add_target(command_id.clone(), alias.as_str().to_owned())
         .await
     {
         respond_management_error(&route, &error);
@@ -9515,115 +10535,130 @@ async fn handle_gcloud_import(
     gcloud: Arc<dyn crate::gcloud::GcloudAccessTokenSource>,
     job: DeviceImportJob,
 ) {
-    let (token, account_id) = match tokio::task::spawn_blocking(move || {
+    match refresh_gcloud_account(
+        store, accounts, vault, snapshot, management, providers, gcloud,
+    )
+    .await
+    {
+        Ok((descriptor, revision)) => respond(
+            &job.route,
+            ResponseBody::AccountImportDevice {
+                descriptor,
+                revision,
+            },
+        ),
+        Err(error) => respond_management_error(&job.route, &error),
+    }
+}
+
+/// Shared intake for explicit import and automatic refresh. Source identity is
+/// read alongside the token; no broker may replace vault material on its own.
+#[allow(clippy::too_many_arguments)]
+async fn refresh_gcloud_account(
+    store: &SqliteStoreHandle,
+    accounts: &mut AccountStore<Box<dyn StoreLike>>,
+    vault: Arc<dyn Vault>,
+    snapshot: &AccountsSnapshot,
+    management: Option<&ManagementSnapshot>,
+    providers: &mut ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
+    gcloud: Arc<dyn crate::gcloud::GcloudAccessTokenSource>,
+) -> Result<(CredentialDescriptor, u64), HaiderError> {
+    if crate::android_policy::enabled() {
+        return Err(crate::android_policy::denied());
+    }
+    let provider = haider_provider::VERTEX_PROVIDER_NAME;
+    let alias = CredentialAlias::new(crate::gcloud::VERTEX_GCLOUD_ALIAS);
+    // The fixed gcloud account name cannot replace another sign-in kind.
+    if accounts
+        .get(&alias)
+        .is_some_and(|row| !crate::gcloud::is_gcloud_refresh_descriptor(row))
+    {
+        return Err(HaiderError::new(
+            ErrorCode::InvalidArgument,
+            "account import cannot replace an account for another provider or sign-in method",
+            false,
+        ));
+    }
+    let (token, account_id) = tokio::task::spawn_blocking(move || {
+        let before = gcloud.active_account_id()?;
         let token = gcloud.print_access_token()?;
         let account_id = gcloud.active_account_id()?;
+        if before != account_id {
+            return Err(crate::gcloud::gcloud_error(
+                "account changed during import; retry the account import",
+            ));
+        }
         Ok::<_, HaiderError>((token, account_id))
     })
     .await
-    {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            respond_management_error(&job.route, &error);
-            return;
-        }
-        Err(_) => {
-            respond_management_error(
-                &job.route,
-                &crate::gcloud::gcloud_error("import worker was lost"),
-            );
-            return;
-        }
-    };
-    let mut account_identity = api_key_identity(haider_provider::VERTEX_PROVIDER_NAME, &token);
-    account_identity.account_id = account_id.clone();
-    let alias = CredentialAlias::new(crate::gcloud::VERTEX_GCLOUD_ALIAS);
-    let previous_active =
-        active_catalog_cache_key(haider_provider::VERTEX_PROVIDER_NAME, accounts, providers);
+    .map_err(|_| crate::gcloud::gcloud_error("import worker was lost"))??;
+    let previous_active = active_catalog_cache_key(provider, accounts, providers);
     let prior_identity = accounts
         .get(&alias)
-        .and_then(|descriptor| descriptor.account_identity.as_ref());
+        .and_then(|d| d.account_identity.as_ref());
     let same_identity = match (&account_id, prior_identity) {
         (Some(current), Some(previous)) => previous.account_id.as_ref() == Some(current),
-        (None, Some(_)) => vault
-            .resolve(&alias)
-            .ok()
-            .is_some_and(|prior| bool::from(prior.expose_secret().ct_eq(token.as_ref()))),
+        (None, Some(_)) => accounts
+            .get(&alias)
+            .and_then(|row| row.credential_digest.as_deref())
+            .is_some_and(|digest| digest == blake3::hash(&token).to_hex().as_str()),
         _ => false,
     };
+    let mut identity = api_key_identity(provider, &token);
+    identity.account_id = account_id;
     if same_identity {
         if let Some(previous) = prior_identity {
-            account_identity.captured_at = previous.captured_at;
-            account_identity.account_id = previous.account_id.clone();
+            identity.captured_at = previous.captured_at;
+            identity.account_id = previous.account_id.clone();
         }
     } else {
-        advance_api_key_intake_epoch(&mut account_identity, prior_identity);
+        advance_api_key_intake_epoch(&mut identity, prior_identity);
     }
-    let vault_for_write = Arc::clone(&vault);
-    let alias_for_write = alias.clone();
-    let written =
-        tokio::task::spawn_blocking(move || vault_for_write.put(&alias_for_write, &token)).await;
-    match written {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => {
-            respond_management_error(&job.route, &error);
-            return;
-        }
-        Err(_) => {
-            respond_management_error(
-                &job.route,
-                &crate::gcloud::gcloud_error("vault worker was lost"),
-            );
-            return;
-        }
-    }
-    let refreshed = accounts.get(&alias).is_some();
-    let result = if refreshed {
-        // Re-import refreshed the vault token; the descriptor only needs
-        // its status healed.
-        accounts
-            .set_status(&alias, CredentialStatus::Ok)
-            .and_then(|()| {
-                accounts
-                    .set_identity(&alias, Some(account_identity))
-                    .map(|_| ())
-            })
-    } else {
-        accounts.add(CredentialDescriptor {
+    let mut proposed = accounts
+        .get(&alias)
+        .cloned()
+        .unwrap_or(CredentialDescriptor {
             incarnation: 0,
             credential_digest: None,
             alias: alias.clone(),
-            provider: haider_provider::VERTEX_PROVIDER_NAME.to_owned(),
+            provider: provider.into(),
             base_url: None,
             auth_method: AuthMethod::ApiKey,
-            identity: "gcloud access token (auto-refresh)".to_owned(),
+            identity: "gcloud access token (auto-refresh)".into(),
             status: CredentialStatus::Ok,
             active: true,
             label: None,
-            account_identity: Some(account_identity),
+            account_identity: None,
             created_at_ms: None,
-        })
-    };
-    if let Err(error) = result {
-        respond_management_error(&job.route, &error);
-        return;
+        });
+    if !same_identity {
+        proposed.credential_digest = Some(blake3::hash(&token).to_hex().to_string());
     }
-    clear_catalog_if_active_identity_changed(
-        haider_provider::VERTEX_PROVIDER_NAME,
-        previous_active,
-        accounts,
-        providers,
-    );
-    prune_catalog_cache(store, accounts, providers).await;
-    let revision = match store.advance_management_revision().await {
-        Ok(revision) => revision,
-        Err(error) => {
-            respond_management_error(&job.route, &error);
-            return;
+    proposed.account_identity = Some(identity.clone());
+    proposed.status = CredentialStatus::Ok;
+    if same_identity {
+        accounts.prepare_confirmed_intake(&proposed)?;
+    } else {
+        accounts.prepare_replacement(&proposed)?;
+    }
+    let vault_for_write = vault.clone();
+    let alias_for_write = alias.clone();
+    tokio::task::spawn_blocking(move || vault_for_write.lifecycle_put(&alias_for_write, &token))
+        .await
+        .map_err(|_| crate::gcloud::gcloud_error("vault worker was lost"))??;
+    if accounts.get(&alias).is_some() {
+        if same_identity {
+            accounts.lifecycle_set_status(&alias, CredentialStatus::Ok)?;
+            accounts.lifecycle_set_identity(&alias, Some(identity))?;
+        } else {
+            accounts.lifecycle_replace(proposed)?;
         }
-    };
-    // The fresh credential flips the vertex seeded-inventory availability
-    // (decision 6) — publish the FULL provider view, not just accounts.
+    } else {
+        accounts.lifecycle_add(proposed)?;
+    }
+    clear_catalog_if_active_identity_changed(provider, previous_active, accounts, providers);
+    // Completion retries pruning and refuses if that durable work fails.
+    let revision = store.lifecycle_advance_management_revision().await?;
     refresh_resolver_snapshot(snapshot, accounts);
     if let Some(management) = management {
         management.publish(
@@ -9634,24 +10669,12 @@ async fn handle_gcloud_import(
             providers.catalog_profiles(),
         );
     }
-    let Some(descriptor) = accounts.get(&alias).cloned() else {
-        respond_management_error(
-            &job.route,
-            &HaiderError::new(
-                ErrorCode::Internal,
-                "gcloud import descriptor disappeared before the response",
-                false,
-            ),
-        );
-        return;
-    };
-    respond(
-        &job.route,
-        ResponseBody::AccountImportDevice {
-            descriptor,
-            revision,
-        },
-    );
+    lifecycle::complete_command(store, management, accounts, providers).await?;
+    let descriptor = accounts
+        .get(&alias)
+        .cloned()
+        .ok_or_else(lifecycle::pending_error)?;
+    Ok((descriptor, revision))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -9867,15 +10890,18 @@ async fn handle_oauth_import_heal(
             let encoded = bundle.encode()?;
             let vault_for_put = Arc::clone(&vault);
             let alias_for_put = descriptor.alias.clone();
-            tokio::task::spawn_blocking(move || vault_for_put.put(&alias_for_put, &encoded))
-                .await
-                .map_err(|_| {
-                    HaiderError::new(
-                        ErrorCode::ProviderError,
-                        "Claude snapshot persistence worker failed",
-                        true,
-                    )
-                })??;
+            accounts.prepare_identity_refresh(descriptor)?;
+            tokio::task::spawn_blocking(move || {
+                vault_for_put.lifecycle_put(&alias_for_put, &encoded)
+            })
+            .await
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "Claude snapshot persistence worker failed",
+                    true,
+                )
+            })??;
         }
         return Ok(if live_owner {
             OAuthImportHealResult::LiveOwnerStore { source }
@@ -9985,7 +11011,7 @@ async fn persist_native_store_attention(
     {
         return Ok(());
     }
-    accounts.set_status(alias, status)?;
+    accounts.lifecycle_set_status(alias, status)?;
     refresh_resolver_snapshot(snapshot, accounts);
     publish_next_management_revision(store, snapshot, management, accounts)
         .await
@@ -10218,7 +11244,7 @@ async fn handle_oauth_import(
         alias = target;
     }
     let resume = match store
-        .account_add_claim_receipt(job.command_id.clone(), request_digest, request_json)
+        .lifecycle_account_add_claim_receipt(job.command_id.clone(), request_digest, request_json)
         .await
     {
         Ok(AccountAddClaim::Fresh) => false,
@@ -10286,9 +11312,9 @@ async fn handle_oauth_import(
                 .unwrap_or(imported_source_digest),
         );
         let committed = if replacing.is_some() {
-            accounts.replace(descriptor)
+            accounts.lifecycle_replace(descriptor)
         } else {
-            accounts.add(descriptor)
+            accounts.lifecycle_add(descriptor)
         };
         if let Err(error) = committed {
             respond_management_error(&job.route, &error);
@@ -10914,7 +11940,7 @@ fn sweep_abandoned_oauth_stages(vault: &dyn Vault, accounts: &AccountStore<Box<d
             created > now.saturating_add(5 * 60 * 1000)
                 || now.saturating_sub(created) >= OAUTH_STAGE_MAX_AGE.as_millis() as u64
         }) {
-            let _ = vault.delete(&alias);
+            let _ = vault.lifecycle_delete(&alias);
         }
     }
 }
@@ -10942,7 +11968,7 @@ fn promote_linked_alias_to_haider_oauth(
     source.enabled = false;
     source.account_alias = None;
     source.health = CredentialSourceHealth::Pending;
-    registry.update(source)?;
+    registry.lifecycle_update(source)?;
     publish_source_snapshot(source_snapshot, &registry, accounts);
     Ok(())
 }
@@ -10976,7 +12002,7 @@ async fn put_oauth_staging(
     stage.extend_from_slice(&unix_ms_after(Duration::ZERO).to_le_bytes());
     stage.extend_from_slice(&encoded);
     let alias = alias.clone();
-    tokio::task::spawn_blocking(move || vault.put(&alias, &stage))
+    tokio::task::spawn_blocking(move || vault.lifecycle_put(&alias, &stage))
         .await
         .map_err(|_| {
             HaiderError::new(ErrorCode::ProviderError, "OAuth vault worker failed", true)
@@ -10988,7 +12014,7 @@ async fn delete_oauth_staging(
     alias: &CredentialAlias,
 ) -> Result<(), HaiderError> {
     let alias = alias.clone();
-    tokio::task::spawn_blocking(move || vault.delete(&alias))
+    tokio::task::spawn_blocking(move || vault.lifecycle_delete(&alias))
         .await
         .map_err(|_| {
             HaiderError::new(ErrorCode::ProviderError, "OAuth vault worker failed", true)
@@ -10998,6 +12024,25 @@ async fn delete_oauth_staging(
 enum OAuthBundleIntake {
     Interactive,
     Import { credential_digest: String },
+}
+
+fn oauth_intake_descriptor(
+    accounts: &AccountStore<Box<dyn StoreLike>>,
+    provider: &str,
+    alias: &CredentialAlias,
+    bundle: &haider_accounts::OAuthTokenBundleV1,
+    intake: &OAuthBundleIntake,
+) -> CredentialDescriptor {
+    let active = matches!(intake, OAuthBundleIntake::Interactive)
+        || accounts.get(alias).map_or_else(
+            || accounts.active_for_provider(provider).is_none(),
+            |descriptor| descriptor.active,
+        );
+    let mut descriptor = oauth_descriptor_for(provider, alias, bundle, active);
+    if let OAuthBundleIntake::Import { credential_digest } = intake {
+        descriptor.credential_digest = Some(credential_digest.clone());
+    }
+    descriptor
 }
 
 async fn persist_oauth_bundle(
@@ -11015,41 +12060,33 @@ async fn persist_oauth_bundle(
     // that row must be REPLACED, not add-rejected as a duplicate. Rollback
     // below still keys off `prior_secret`: with none, a failed save deletes
     // what we just wrote rather than restoring bytes that were already gone.
-    let (activate, intake_digest) = match intake {
-        OAuthBundleIntake::Interactive => (true, None),
-        OAuthBundleIntake::Import { credential_digest } => (false, Some(credential_digest)),
-    };
+    let activate = matches!(intake, OAuthBundleIntake::Interactive);
     let replacing = accounts.get(alias).is_some();
-    let active = activate
-        || accounts.get(alias).map_or_else(
-            || accounts.active_for_provider(provider).is_none(),
-            |descriptor| descriptor.active,
-        );
-    let mut descriptor = oauth_descriptor_for(provider, alias, bundle, active);
-    if let Some(digest) = intake_digest {
-        descriptor.credential_digest = Some(digest);
-    }
+    let descriptor = oauth_intake_descriptor(accounts, provider, alias, bundle, &intake);
+    accounts.prepare_replacement(&descriptor)?;
     let encoded = bundle.encode()?;
     let vault_for_put = Arc::clone(&vault);
     let alias_for_put = alias.clone();
-    tokio::task::spawn_blocking(move || vault_for_put.put(&alias_for_put, &encoded))
+    tokio::task::spawn_blocking(move || vault_for_put.lifecycle_put(&alias_for_put, &encoded))
         .await
         .map_err(|_| {
             HaiderError::new(ErrorCode::ProviderError, "OAuth vault worker failed", true)
         })??;
     let descriptor_result = if replacing && activate {
-        accounts.replace_and_select(descriptor)
+        accounts.lifecycle_replace_and_select(descriptor)
     } else if replacing {
-        accounts.replace(descriptor)
+        accounts.lifecycle_replace(descriptor)
     } else {
-        accounts.add(descriptor)
+        accounts.lifecycle_add(descriptor)
     };
     if let Err(error) = descriptor_result {
         let vault_for_rollback = Arc::clone(&vault);
         let alias_for_rollback = alias.clone();
         let rollback = tokio::task::spawn_blocking(move || match prior_secret {
-            Some(previous) => vault_for_rollback.put(&alias_for_rollback, previous.expose_secret()),
-            None => vault_for_rollback.delete(&alias_for_rollback),
+            Some(previous) => {
+                vault_for_rollback.lifecycle_put(&alias_for_rollback, previous.expose_secret())
+            }
+            None => vault_for_rollback.lifecycle_delete(&alias_for_rollback),
         })
         .await;
         if !matches!(rollback, Ok(Ok(()))) {
@@ -11079,6 +12116,9 @@ async fn persist_oauth_import_material(
     let intake_digest = blake3::Hash::from_bytes(material.source_fingerprint)
         .to_hex()
         .to_string();
+    let intake = OAuthBundleIntake::Import {
+        credential_digest: intake_digest,
+    };
     let Some(device_id) = material.kimi_device_id else {
         return persist_oauth_bundle(
             accounts,
@@ -11087,12 +12127,19 @@ async fn persist_oauth_import_material(
             alias,
             &material.bundle,
             prior_secret,
-            OAuthBundleIntake::Import {
-                credential_digest: intake_digest,
-            },
+            intake,
         )
         .await;
     };
+    // The device identity is live credential material too. Fence the serving
+    // account before its first vault write, using the same intake descriptor.
+    accounts.prepare_replacement(&oauth_intake_descriptor(
+        accounts,
+        provider,
+        alias,
+        &material.bundle,
+        &intake,
+    ))?;
     let device_alias = CredentialAlias::new(KIMI_DEVICE_ALIAS);
     let vault_for_read = Arc::clone(&vault);
     let alias_for_read = device_alias.clone();
@@ -11108,7 +12155,7 @@ async fn persist_oauth_import_material(
         };
     let vault_for_put = Arc::clone(&vault);
     let alias_for_put = device_alias.clone();
-    tokio::task::spawn_blocking(move || vault_for_put.put(&alias_for_put, &device_id))
+    tokio::task::spawn_blocking(move || vault_for_put.lifecycle_put(&alias_for_put, &device_id))
         .await
         .map_err(|_| {
             HaiderError::new(ErrorCode::ProviderError, "OAuth vault worker failed", true)
@@ -11120,17 +12167,17 @@ async fn persist_oauth_import_material(
         alias,
         &material.bundle,
         prior_secret,
-        OAuthBundleIntake::Import {
-            credential_digest: intake_digest,
-        },
+        intake,
     )
     .await
     {
         let rollback_vault = Arc::clone(&vault);
         let rollback_alias = device_alias;
         let rollback = tokio::task::spawn_blocking(move || match prior_device {
-            Some(previous) => rollback_vault.put(&rollback_alias, previous.expose_secret()),
-            None => rollback_vault.delete(&rollback_alias),
+            Some(previous) => {
+                rollback_vault.lifecycle_put(&rollback_alias, previous.expose_secret())
+            }
+            None => rollback_vault.lifecycle_delete(&rollback_alias),
         })
         .await;
         if !matches!(rollback, Ok(Ok(()))) {
@@ -11251,8 +12298,11 @@ async fn finalize_oauth_commit(
         }
         return;
     };
+    // Publish before a successful receipt can enable meters. A failed
+    // replacement restores its predecessor before the error response.
+    let publication = AccountReceiptPublication::begin(snapshot, accounts, alias);
     let revision = match store
-        .finalize_account_add_receipt(
+        .lifecycle_finalize_account_add_receipt(
             command_id.to_owned(),
             AccountAddReceiptResponse {
                 descriptor: descriptor.clone(),
@@ -11262,6 +12312,7 @@ async fn finalize_oauth_commit(
     {
         Ok(revision) => revision,
         Err(error) => {
+            drop(publication);
             match response {
                 OAuthCommitResponse::Add => {
                     respond_error(route, ERROR_CODE_PROVIDER_ERROR, &error.message, true);
@@ -11273,6 +12324,7 @@ async fn finalize_oauth_commit(
             return;
         }
     };
+    publication.commit();
     if let Some((vault, staging_alias)) = staging_cleanup
         && let Err(error) = delete_oauth_staging(vault, &staging_alias).await
     {
@@ -11287,6 +12339,10 @@ async fn finalize_oauth_commit(
         return;
     }
     publish_management_snapshot_with_inventory(snapshot, management, accounts, providers, revision);
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(route, &error);
+        return;
+    }
     enqueue_catalog_discovery(&descriptor.provider, providers, pending_catalog_discoveries);
     match response {
         OAuthCommitResponse::Add => respond(route, ResponseBody::AccountAdd { descriptor }),
@@ -11394,23 +12450,27 @@ async fn finalize_and_respond(
     let response = LoginReceiptResponse {
         descriptor: descriptor.clone(),
     };
+    // Publish before a successful receipt can enable meters. Management
+    // subscribers still receive only the completed revision below.
+    let publication = AccountReceiptPublication::begin(snapshot, accounts, alias);
     let revision = match store
-        .finalize_login_receipt(command_id.to_owned(), response)
+        .lifecycle_finalize_login_receipt(command_id.to_owned(), response)
         .await
     {
         Ok(revision) => revision,
         Err(error) => {
-            // The external commit is real (vault + descriptor); the receipt
-            // stays pending and the old management snapshot remains
-            // published until pre-ready reconciliation finalizes it.
+            // The vault and descriptor remain saved, but a failed replacement
+            // retains its previous publication. The next resolver reads the
+            // saved descriptor with pending intake quota metadata unavailable.
+            drop(publication);
             respond_error(route, ERROR_CODE_PROVIDER_ERROR, &error.message, true);
             return;
         }
     };
+    publication.commit();
     // A login can flip a SEEDED-inventory provider's availability (G4b
     // decision 6 — bedrock/vertex light Available once a credential
     // exists), so the login publish carries the full provider view.
-    refresh_resolver_snapshot(snapshot, accounts);
     if let Some(management) = management {
         management.publish(
             revision,
@@ -11419,6 +12479,10 @@ async fn finalize_and_respond(
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+    }
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(route, &error);
+        return;
     }
     enqueue_catalog_discovery(&descriptor.provider, providers, pending_catalog_discoveries);
     respond(route, ResponseBody::AccountLoginApi { descriptor });
@@ -12586,7 +13650,7 @@ fn keyless_construction_credential() -> Result<haider_accounts::SecretHandle, Ha
     let staging = MemoryVault::default();
     let alias = CredentialAlias::new("keyless-placeholder");
     staging
-        .put(&alias, KEYLESS_CONSTRUCTION_TOKEN)
+        .lifecycle_put(&alias, KEYLESS_CONSTRUCTION_TOKEN)
         .and_then(|()| staging.resolve(&alias))
         .map_err(|error| {
             HaiderError::new(
@@ -12639,6 +13703,9 @@ pub(crate) struct AccountsProviderFactory {
     gemini_cache_registry: Arc<haider_provider::GeminiCacheRegistry>,
     resilience: AccountsResilienceConfig,
     resilience_catalog_scopes: HashMap<String, Option<String>>,
+    // Runtime scope only; every construction still uses the current-facts
+    // reader and every request derives its budget again at the outbound guard.
+    quota_catalog_admitted: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -12690,6 +13757,7 @@ impl AccountsProviderFactory {
             gemini_cache_registry: Arc::default(),
             resilience: AccountsResilienceConfig::default(),
             resilience_catalog_scopes: HashMap::new(),
+            quota_catalog_admitted: false,
         }
     }
 
@@ -12710,6 +13778,7 @@ impl AccountsProviderFactory {
             gemini_cache_registry: Arc::default(),
             resilience: AccountsResilienceConfig::default(),
             resilience_catalog_scopes: HashMap::new(),
+            quota_catalog_admitted: false,
         }
     }
 
@@ -12729,6 +13798,7 @@ impl AccountsProviderFactory {
             gemini_cache_registry: Arc::default(),
             resilience: AccountsResilienceConfig::default(),
             resilience_catalog_scopes: HashMap::new(),
+            quota_catalog_admitted: false,
         }
     }
 
@@ -12749,6 +13819,7 @@ impl AccountsProviderFactory {
             gemini_cache_registry: Arc::default(),
             resilience: AccountsResilienceConfig::default(),
             resilience_catalog_scopes: HashMap::new(),
+            quota_catalog_admitted: false,
         }
     }
 
@@ -12793,13 +13864,25 @@ impl AccountsProviderFactory {
         permanent || self.resilience_scope_is_current(&profile.provider)
     }
 
+    fn shared_summary_source_key(profile: &ProviderSummaryWire) -> Option<String> {
+        let material = catalog_selection_material(
+            &profile.provider,
+            ProviderAuthRequirementWire::None,
+            ProviderAuthRequirementWire::None,
+            profile.api_family,
+            profile.endpoint.as_deref(),
+            None,
+        )?;
+        Some(blake3::hash(material.as_bytes()).to_hex().to_string())
+    }
+
     fn catalog_owner_key(&self, provider: &str) -> Option<String> {
         let profile = self.provider_profile(provider);
         if let Some(scope) = profile
             .as_ref()
             .and_then(|profile| profile.catalog_scope.as_ref())
         {
-            return Some(scope.key.clone());
+            return Some(scope.source_key.as_ref().unwrap_or(&scope.key).clone());
         }
         self.unscoped_catalog_owner_key(provider, profile.as_ref())
     }
@@ -12826,19 +13909,26 @@ impl AccountsProviderFactory {
 
     fn resilience_scope_is_current(&self, provider: &str) -> bool {
         let profile = self.provider_profile(provider);
-        let current = if let Some(profile) = profile
-            .as_ref()
-            .filter(|profile| profile.catalog_scope.is_some())
-        {
-            self.snapshot.lock().ok().and_then(|rows| {
-                let descriptor = rows
-                    .iter()
-                    .find(|row| row.provider == provider && row.active);
-                Self::descriptor_catalog_key(profile, descriptor)
-            })
-        } else {
-            self.unscoped_catalog_owner_key(provider, profile.as_ref())
-        };
+        let current =
+            if let Some(profile) = profile
+                .as_ref()
+                .filter(|profile| profile.catalog_scope.is_some())
+            {
+                if profile.catalog_scope.as_ref().is_some_and(|scope| {
+                    scope.source_key.is_some() && scope.account_alias.is_none()
+                }) {
+                    Self::shared_summary_source_key(profile)
+                } else {
+                    self.snapshot.lock().ok().and_then(|rows| {
+                        let descriptor = rows
+                            .iter()
+                            .find(|row| row.provider == provider && row.active);
+                        Self::descriptor_catalog_key(profile, descriptor)
+                    })
+                }
+            } else {
+                self.unscoped_catalog_owner_key(provider, profile.as_ref())
+            };
         self.resilience_catalog_scopes
             .get(provider)
             .is_some_and(|scope| scope.is_some() && *scope == current)
@@ -12878,13 +13968,12 @@ impl AccountsProviderFactory {
     ) -> Option<ProviderSummaryWire> {
         let mut view = self.management.as_ref()?.read()?;
         let alias = Some(descriptor.alias.as_str());
-        if view.providers.iter().any(|summary| {
-            summary.provider == descriptor.provider && summary.catalog_is_account_scoped()
-        }) && view.catalog_key_for_account(&descriptor.provider, alias)
-            != Some(ProviderModelCacheKey::for_account(
-                &descriptor.provider,
-                descriptor,
-            ))
+        if view.catalog_uses_account_facts(&descriptor.provider) == Some(true)
+            && view.catalog_key_for_account(&descriptor.provider, alias)
+                != Some(ProviderModelCacheKey::for_account(
+                    &descriptor.provider,
+                    descriptor,
+                ))
         {
             return None;
         }
@@ -12892,6 +13981,20 @@ impl AccountsProviderFactory {
         view.providers
             .into_iter()
             .find(|profile| profile.provider == descriptor.provider)
+    }
+
+    fn serving_auth_for_summary(
+        profile: &ProviderSummaryWire,
+    ) -> Option<ProviderAuthRequirementWire> {
+        Some(if profile.auth_methods.contains(&AuthMethod::OAuth) {
+            ProviderAuthRequirementWire::OAuth
+        } else if profile.auth_methods.contains(&AuthMethod::ApiKey) {
+            ProviderAuthRequirementWire::ApiKey
+        } else if profile.auth_methods.is_empty() {
+            ProviderAuthRequirementWire::None
+        } else {
+            return None;
+        })
     }
 
     /// Recompute the opaque producer coordinate for the actual credential,
@@ -12902,28 +14005,64 @@ impl AccountsProviderFactory {
         descriptor: Option<&CredentialDescriptor>,
     ) -> Option<String> {
         profile.catalog_scope.as_ref()?;
-        let auth = if profile.auth_methods.contains(&AuthMethod::OAuth) {
-            ProviderAuthRequirementWire::OAuth
-        } else if profile.auth_methods.contains(&AuthMethod::ApiKey) {
-            ProviderAuthRequirementWire::ApiKey
-        } else if profile.auth_methods.is_empty() {
-            ProviderAuthRequirementWire::None
-        } else {
-            return None;
-        };
-        let cache_auth = if profile.catalog == haider_rpc::ProviderCatalogKindWire::Public {
+        let auth = Self::serving_auth_for_summary(profile)?;
+        let catalog_auth = if profile.catalog == haider_rpc::ProviderCatalogKindWire::Public
+            || (profile.catalog == haider_rpc::ProviderCatalogKindWire::Adapter
+                && profile.catalog_scope.as_ref().is_some_and(|scope| {
+                    scope.source_key.is_some() && scope.account_alias.is_none()
+                })
+                && matches!(
+                    haider_provider::provider_catalog_definition(&profile.provider),
+                    haider_provider::ProviderCatalogDefinition::Public { .. }
+                )) {
             ProviderAuthRequirementWire::None
         } else {
             auth
         };
-        let cache_key = catalog_cache_key(&profile.provider, cache_auth, descriptor)?;
-        let key = format!(
-            "{}|{:?}|{:?}",
-            String::from(cache_key),
+        let material = catalog_selection_material(
+            &profile.provider,
+            catalog_auth,
             auth,
-            profile.endpoint
-        );
-        Some(blake3::hash(key.as_bytes()).to_hex().to_string())
+            profile.api_family,
+            profile.endpoint.as_deref(),
+            descriptor,
+        )?;
+        let derived = blake3::hash(material.as_bytes()).to_hex().to_string();
+        // An injected transport may project a public catalog as Adapter. The
+        // serving target is still independently derived from its descriptor.
+        if profile.catalog == haider_rpc::ProviderCatalogKindWire::Adapter
+            && matches!(
+                haider_provider::provider_catalog_definition(&profile.provider),
+                haider_provider::ProviderCatalogDefinition::Public { .. }
+            )
+            && profile
+                .catalog_scope
+                .as_ref()
+                .is_some_and(|scope| scope.key != derived)
+        {
+            let material = catalog_selection_material(
+                &profile.provider,
+                ProviderAuthRequirementWire::None,
+                auth,
+                profile.api_family,
+                profile.endpoint.as_deref(),
+                descriptor,
+            )?;
+            let public = blake3::hash(material.as_bytes()).to_hex().to_string();
+            if profile
+                .catalog_scope
+                .as_ref()
+                .is_some_and(|scope| scope.key == public)
+            {
+                return Some(public);
+            }
+        }
+        Some(derived)
+    }
+
+    fn resolved_catalog_key(&self, descriptor: &CredentialDescriptor) -> Option<String> {
+        self.provider_profile_for_descriptor(descriptor)
+            .and_then(|profile| Self::descriptor_catalog_key(&profile, Some(descriptor)))
     }
 
     fn automatic_model_selection(
@@ -12943,7 +14082,14 @@ impl AccountsProviderFactory {
         let budget = crate::session_hub::rpc::reapply_session_output_budget(current, &selection);
         let key = authority
             .model_catalog_key(&profile.provider, model)
-            .or_else(|| authority.model_settings_catalog_key(&profile.provider, model, &budget));
+            .or_else(|| authority.model_settings_catalog_key(&profile.provider, model, &budget))
+            .or_else(|| {
+                profile
+                    .catalog_scope
+                    .as_ref()
+                    .filter(|scope| scope.source_key.is_some())
+                    .and_then(|_| authority.quota_account_catalog_key(&profile.provider, model))
+            });
         Some((key, budget))
     }
 
@@ -12979,16 +14125,27 @@ impl AccountsProviderFactory {
                     == haider_rpc::ModelInventoryAuthorityWire::Authoritative))
     }
 
+    /// Shared facts must match the configured source, independent of the
+    /// serving account. The admitted target is checked separately by its key.
+    fn inventory_source_is_current(profile: &ProviderSummaryWire, current: Option<&str>) -> bool {
+        let Some(scope) = profile.catalog_scope.as_ref() else {
+            return true;
+        };
+        if let Some(source) = scope.source_key.as_ref() {
+            if scope.account_alias.is_none() {
+                return Self::shared_summary_source_key(profile).as_ref() == Some(source);
+            }
+            return current == Some(source.as_str()) && current == Some(scope.key.as_str());
+        }
+        current == Some(scope.key.as_str())
+    }
+
     fn admit_inventory_producer(
         profile: &ProviderSummaryWire,
         current: Option<&str>,
     ) -> Result<(), HaiderError> {
         if Self::inventory_requires_current_producer(profile)
-            && profile
-                .catalog_scope
-                .as_ref()
-                .map(|scope| scope.key.as_str())
-                != current
+            && !Self::inventory_source_is_current(profile, current)
         {
             return Err(HaiderError::new(
                 ErrorCode::ProviderError,
@@ -13027,10 +14184,7 @@ impl AccountsProviderFactory {
                     )
                 })?;
                 if let Some(descriptor) = descriptor
-                    && view.providers.iter().any(|summary| {
-                        summary.provider == descriptor.provider
-                            && summary.catalog_is_account_scoped()
-                    })
+                    && view.catalog_uses_account_facts(&descriptor.provider) == Some(true)
                     && view.catalog_key_for_account(
                         &descriptor.provider,
                         Some(descriptor.alias.as_str()),
@@ -13111,15 +14265,18 @@ impl AccountsProviderFactory {
                         .as_ref()
                         .map_or(row.active, |alias| row.alias.as_str() == alias)
             });
-            let current = profile.and_then(|profile| {
+            let routed = profile.map(|profile| {
                 let mut routed = profile.clone();
                 if let Some(origin) = &metadata.provider_base_url {
                     routed.endpoint = Some(origin.clone());
                 }
-                Self::descriptor_catalog_key(&routed, descriptor)
+                routed
             });
+            let current = routed
+                .as_ref()
+                .and_then(|profile| Self::descriptor_catalog_key(profile, descriptor));
             Self::admit_catalog_key(metadata, current.clone())?;
-            if let Some(profile) = profile {
+            if let Some(profile) = &routed {
                 Self::admit_inventory_producer(profile, current.as_deref())?;
             }
         }
@@ -13252,7 +14409,12 @@ impl AccountsProviderFactory {
         if target.provider != metadata.provider {
             return None;
         }
-        let target_profile = self.provider_profile(&target.provider)?;
+        let model = target.model.as_ref()?.clone();
+        let resolved = self
+            .resolve_account(&target.provider, Some(&model), None)
+            .await
+            .ok()?;
+        let target_profile = self.provider_profile_for_descriptor(&resolved.descriptor)?;
         if !target_profile.enabled
             || !matches!(
                 target_profile.availability,
@@ -13268,7 +14430,6 @@ impl AccountsProviderFactory {
         {
             return None;
         }
-        let model = target.model.as_ref()?.clone();
         if !target_profile.models.contains(&model)
             || model == metadata.model
             || !self.resilience_model_is_current(&target_profile, &model)
@@ -13291,7 +14452,6 @@ impl AccountsProviderFactory {
         if !has_signed_in_credential {
             return None;
         }
-        let resolved = self.resolve_account(&target.provider, None).await.ok()?;
         let target_window = self.resolved_model_context_window(&resolved.descriptor, &model)?;
         if target_window <= current_window {
             return None;
@@ -13331,6 +14491,7 @@ impl AccountsProviderFactory {
             oauth_access_fingerprint,
             false,
         )
+        .with_quota_account(resolved.quota_account.clone())
         .with_web_degrade(web_degrade);
         Some(haider_core::ProviderPairSwitchTarget {
             model_catalog_key,
@@ -13339,6 +14500,7 @@ impl AccountsProviderFactory {
             account: resolved.descriptor.alias,
             account_incarnation: (resolved.descriptor.incarnation != 0)
                 .then_some(resolved.descriptor.incarnation),
+            quota_account: resolved.quota_account.clone(),
             provider_name: target.provider.clone(),
             model,
             context_window: Some(target_window),
@@ -13385,12 +14547,9 @@ impl AccountsProviderFactory {
         if let Some(profile) = &profile {
             Self::admit_inventory_producer(profile, current.as_deref())?;
         }
-        let catalog_is_current = profile.as_ref().is_none_or(|profile| {
-            profile
-                .catalog_scope
-                .as_ref()
-                .is_none_or(|scope| current.as_ref() == Some(&scope.key))
-        });
+        let catalog_is_current = profile
+            .as_ref()
+            .is_none_or(|profile| Self::inventory_source_is_current(profile, current.as_deref()));
         if !catalog_is_current && let Some(profile) = profile.as_mut() {
             profile.model_details.retain(|row| {
                 matches!(
@@ -13486,12 +14645,10 @@ impl AccountsProviderFactory {
     /// provider id is also the synthetic account alias: custom-provider
     /// identity is the cache account scope even when no credential exists,
     /// so the v3 prompt-cache cohort has the same isolation inputs as a keyed
-    /// custom provider. This runs only after account resolution reported
-    /// `CredentialMissing`, so a stored key always wins.
-    fn keyless_account(
-        &self,
-        provider: &str,
-    ) -> Option<(ResolvedAccount, haider_accounts::SecretHandle)> {
+    /// custom provider. Default resolution uses this only after
+    /// `CredentialMissing`; an admitted quota run can retain its observed
+    /// credential-free target when another account becomes the default.
+    fn keyless_descriptor(&self, provider: &str) -> Option<CredentialDescriptor> {
         if haider_provider::BUILTIN_PROVIDER_NAMES.contains(&provider) {
             return None;
         }
@@ -13505,7 +14662,7 @@ impl AccountsProviderFactory {
             return None;
         }
         let base_url = profile.endpoint.clone()?;
-        let descriptor = CredentialDescriptor {
+        Some(CredentialDescriptor {
             incarnation: 0,
             credential_digest: None,
             alias: CredentialAlias::new(provider),
@@ -13518,10 +14675,18 @@ impl AccountsProviderFactory {
             label: None,
             account_identity: None,
             created_at_ms: None,
-        };
+        })
+    }
+
+    fn keyless_account(
+        &self,
+        provider: &str,
+    ) -> Option<(ResolvedAccount, haider_accounts::SecretHandle)> {
+        let descriptor = self.keyless_descriptor(provider)?;
         let credential = keyless_construction_credential().ok()?;
         Some((
             ResolvedAccount {
+                quota_account: None,
                 descriptor,
                 rotation: None,
             },
@@ -13529,13 +14694,56 @@ impl AccountsProviderFactory {
         ))
     }
 
+    fn is_captured_keyless_route(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+    ) -> bool {
+        if metadata.account_alias.is_some() || !metadata.resolved_route_seen {
+            return false;
+        }
+        let Some(expected) = metadata.model_catalog_key.as_ref() else {
+            return false;
+        };
+        if metadata
+            .resolved_route_alias
+            .as_deref()
+            .is_some_and(|alias| alias != metadata.provider)
+        {
+            return false;
+        }
+        self.keyless_descriptor(&metadata.provider)
+            .is_some_and(|descriptor| {
+                self.resolved_catalog_key(&descriptor).as_ref() == Some(expected)
+            })
+    }
+
+    fn resolve_keyless_provider(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        tuning: &ProviderTuning,
+    ) -> Result<Option<ResolvedAccountProvider>, HaiderError> {
+        let Some((resolved, credential)) = self.keyless_account(&metadata.provider) else {
+            return Ok(None);
+        };
+        let model_catalog_key = self.resolved_catalog_key(&resolved.descriptor);
+        let provider = self.build_provider(&resolved.descriptor, credential, metadata, tuning)?;
+        Ok(Some(ResolvedAccountProvider {
+            account: resolved,
+            provider,
+            model_catalog_key,
+            oauth_access_fingerprint: None,
+            active_no_auth: true,
+        }))
+    }
+
     async fn resolve_account(
         &self,
         provider: &str,
+        model: Option<&str>,
         failure: Option<(CredentialAlias, RotationTrigger)>,
     ) -> Result<ResolvedAccount, HaiderError> {
         if let Some(broker) = &self.broker {
-            return broker.resolve_account(provider, failure).await;
+            return broker.resolve_account(provider, model, failure).await;
         }
         if failure.is_some() {
             return Err(HaiderError::new(
@@ -13576,9 +14784,10 @@ impl AccountsProviderFactory {
         let policy = AutomaticAlternate {
             descriptors: accounts.list(),
             provider,
+            model,
         };
         let resolver = Resolver::new(&accounts, vault.as_ref(), &policy);
-        let descriptor = resolver.resolve_descriptor_for_provider(provider)?;
+        let descriptor = resolver.resolve_descriptor_for_provider_model(provider, model)?;
         let rotation = (descriptor.alias != active.alias).then(|| RotationEvent {
             provider: provider.to_owned(),
             from: active.alias,
@@ -13592,16 +14801,37 @@ impl AccountsProviderFactory {
             },
         });
         Ok(ResolvedAccount {
+            quota_account: None,
             descriptor,
             rotation,
         })
     }
 
-    fn resolve_selected_account(
+    async fn resolve_account_for_attempt(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        failure: (CredentialAlias, RotationTrigger),
+        quota_account: Option<haider_core::UsageMeterAccount>,
+    ) -> Result<ResolvedAccount, HaiderError> {
+        match &self.broker {
+            Some(broker) => {
+                broker
+                    .resolve_account_for_attempt(provider, model, failure, quota_account)
+                    .await
+            }
+            None => self.resolve_account(provider, model, Some(failure)).await,
+        }
+    }
+
+    async fn resolve_selected_account(
         &self,
         provider: &str,
         alias: &str,
     ) -> Result<ResolvedAccount, HaiderError> {
+        if let Some(broker) = &self.broker {
+            return broker.resolve_selected_account(provider, alias).await;
+        }
         let descriptor = self
             .snapshot
             .lock()
@@ -13630,6 +14860,7 @@ impl AccountsProviderFactory {
             ));
         }
         Ok(ResolvedAccount {
+            quota_account: None,
             descriptor,
             rotation: None,
         })
@@ -13644,6 +14875,22 @@ impl AccountsProviderFactory {
     /// through here, so "an ACP-backed account never reaches the vault" is a
     /// property of the code rather than of one branch in `resolve_provider`.
     async fn build_attempt_provider(
+        &self,
+        descriptor: &CredentialDescriptor,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        tuning: &ProviderTuning,
+    ) -> Result<(Arc<dyn Provider>, Option<[u8; 32]>), HaiderError> {
+        let local = self
+            .quota_construction_factory(metadata, Some(descriptor.alias.as_str()))
+            .await?;
+        local
+            .as_ref()
+            .unwrap_or(self)
+            .build_attempt_provider_in_view(descriptor, metadata, tuning)
+            .await
+    }
+
+    async fn build_attempt_provider_in_view(
         &self,
         descriptor: &CredentialDescriptor,
         metadata: &haider_protocol::session::SessionMetadataV1,
@@ -13737,7 +14984,17 @@ impl AccountsProviderFactory {
         &self,
         metadata: &haider_protocol::session::SessionMetadataV1,
         tuning: &ProviderTuning,
-    ) -> Result<(ResolvedAccount, Arc<dyn Provider>, Option<[u8; 32]>, bool), HaiderError> {
+    ) -> Result<ResolvedAccountProvider, HaiderError> {
+        self.resolve_provider_in_scope(metadata, tuning, false)
+            .await
+    }
+
+    async fn resolve_provider_in_scope(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        tuning: &ProviderTuning,
+        quota_wait: bool,
+    ) -> Result<ResolvedAccountProvider, HaiderError> {
         // Enablement is configuration, independent of the serving account.
         // Reject it before credential resolution, including keyless profiles.
         let summary = self
@@ -13758,31 +15015,71 @@ impl AccountsProviderFactory {
         }
         // Public model eligibility is also independent of credentials.
         // Authenticated catalogs wait for the actual serving account.
-        if summary
-            .is_some_and(|summary| summary.catalog == haider_rpc::ProviderCatalogKindWire::Public)
+        if !quota_wait
+            && summary.is_some_and(|summary| {
+                summary.catalog == haider_rpc::ProviderCatalogKindWire::Public
+            })
         {
             self.admit_persisted_model_with_owner(metadata, None)?;
         }
-        let selected = match metadata.account_alias.as_deref() {
-            Some(alias) => self.resolve_selected_account(&metadata.provider, alias),
-            None => self.resolve_account(&metadata.provider, None).await,
+        if quota_wait && self.is_captured_keyless_route(metadata) {
+            return self
+                .resolve_keyless_provider(metadata, tuning)?
+                .ok_or_else(lifecycle::pending_error);
+        }
+        let selected_alias = if quota_wait {
+            crate::worker::quota_wait_account_alias(metadata)
+        } else {
+            metadata.account_alias.as_deref()
+        };
+        let selected = match selected_alias {
+            Some(alias) => {
+                self.resolve_selected_account(&metadata.provider, alias)
+                    .await
+            }
+            None => {
+                self.resolve_account(&metadata.provider, Some(&metadata.model), None)
+                    .await
+            }
         };
         let mut resolved = match selected {
             Ok(resolved) => resolved,
+            Err(error) if error.code == ErrorCode::CredentialLimited => {
+                let descriptor = self
+                    .snapshot
+                    .lock()
+                    .ok()
+                    .and_then(|snapshot| {
+                        snapshot
+                            .iter()
+                            .find(|descriptor| {
+                                descriptor.provider == metadata.provider
+                                    && selected_alias.map_or(descriptor.active, |alias| {
+                                        descriptor.alias.as_str() == alias
+                                    })
+                                    && haider_accounts::limited_usage_status_for_model(
+                                        &descriptor.status,
+                                        Some(&metadata.model),
+                                        unix_ms_after(Duration::ZERO),
+                                    )
+                                    .is_some()
+                            })
+                            .cloned()
+                    })
+                    .ok_or(error)?;
+                self.resolve_selected_account(&metadata.provider, descriptor.alias.as_str())
+                    .await?
+            }
             // G4a: no credential AT ALL for an auth-None custom profile is
             // the keyless case, not an error. Any other failure — including
             // CredentialMissing for a provider that DOES require auth —
             // propagates unchanged.
             Err(error)
-                if metadata.account_alias.is_none()
-                    && error.code == ErrorCode::CredentialMissing =>
+                if selected_alias.is_none() && error.code == ErrorCode::CredentialMissing =>
             {
-                let Some((resolved, credential)) = self.keyless_account(&metadata.provider) else {
-                    return Err(error);
-                };
-                let provider =
-                    self.build_provider(&resolved.descriptor, credential, metadata, tuning)?;
-                return Ok((resolved, provider, None, true));
+                return self
+                    .resolve_keyless_provider(metadata, tuning)?
+                    .ok_or(error);
             }
             Err(error) => return Err(error),
         };
@@ -13794,13 +15091,20 @@ impl AccountsProviderFactory {
         // the resolve would make "Haider holds no Google credential" a comment
         // instead of a property of the code path.
         if agent_owned_credential(&resolved.descriptor) {
+            let model_catalog_key = self.resolved_catalog_key(&resolved.descriptor);
             let provider = self.build_agent_owned_provider(&resolved.descriptor, metadata)?;
-            return Ok((resolved, provider, None, false));
+            return Ok(ResolvedAccountProvider {
+                account: resolved,
+                provider,
+                model_catalog_key,
+                oauth_access_fingerprint: None,
+                active_no_auth: false,
+            });
         }
         let credential = match self.resolve_secret(&resolved.descriptor).await {
             Ok(credential) => credential,
             Err(error) => {
-                if metadata.account_alias.is_some() {
+                if selected_alias.is_some() {
                     return Err(error);
                 }
                 let Some(trigger) = rotation_trigger_from_error(&error) else {
@@ -13810,9 +15114,11 @@ impl AccountsProviderFactory {
                     return Err(error);
                 }
                 resolved = self
-                    .resolve_account(
+                    .resolve_account_for_attempt(
                         &metadata.provider,
-                        Some((resolved.descriptor.alias.clone(), trigger)),
+                        Some(&metadata.model),
+                        (resolved.descriptor.alias.clone(), trigger),
+                        resolved.quota_account.clone(),
                     )
                     .await?;
                 self.resolve_secret(&resolved.descriptor).await?
@@ -13823,8 +15129,15 @@ impl AccountsProviderFactory {
             KIMI_OAUTH_PROVIDER_NAME | OPENAI_OAUTH_PROVIDER_NAME | GROK_OAUTH_PROVIDER_NAME
         ) && resolved.descriptor.auth_method == AuthMethod::OAuth)
             .then(|| *blake3::hash(credential.expose_secret()).as_bytes());
+        let model_catalog_key = self.resolved_catalog_key(&resolved.descriptor);
         let provider = self.build_provider(&resolved.descriptor, credential, metadata, tuning)?;
-        Ok((resolved, provider, oauth_access_fingerprint, false))
+        Ok(ResolvedAccountProvider {
+            account: resolved,
+            provider,
+            model_catalog_key,
+            oauth_access_fingerprint,
+            active_no_auth: false,
+        })
     }
 }
 
@@ -13961,6 +15274,7 @@ struct AccountsAttemptResolver {
     /// A cross-provider fallback cannot safely change this class mid-turn:
     /// core would otherwise retain the previous pair's capability pack.
     lockdown: bool,
+    active_no_auth: bool,
     /// The tuning the turn RESOLVED with (W-B: including whether this pair
     /// may declare its provider-native web tools). A mid-turn rotation or
     /// auth-refresh rebuild must not silently re-enable a degraded
@@ -13975,6 +15289,7 @@ struct AccountsAttemptResolver {
     /// Carrying the cursor across hops makes traversal strictly no-wrap even
     /// when a provider occurs more than once with different models.
     fallback_cursor: Option<usize>,
+    quota_account: StdMutex<Option<haider_core::UsageMeterAccount>>,
 }
 
 impl AccountsAttemptResolver {
@@ -13997,12 +15312,14 @@ impl AccountsAttemptResolver {
             factory,
             metadata,
             lockdown,
+            active_no_auth,
             tuning,
             auth_refresh_attempted: AtomicBool::new(false),
             web_fallback_attempted: AtomicBool::new(false),
             oauth_access_fingerprint,
             web_degrade: crate::worker::WebCapabilityDegrade::default(),
             fallback_cursor: None,
+            quota_account: StdMutex::new(None),
         }
     }
 
@@ -14011,9 +15328,27 @@ impl AccountsAttemptResolver {
         self
     }
 
+    fn with_quota_account(mut self, account: Option<haider_core::UsageMeterAccount>) -> Self {
+        self.quota_account = StdMutex::new(account);
+        self
+    }
+
     fn at_fallback_cursor(mut self, cursor: usize) -> Self {
         self.fallback_cursor = Some(cursor);
         self
+    }
+
+    fn current_quota_account(&self) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        self.quota_account
+            .lock()
+            .map(|account| account.clone())
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "request quota identity is unavailable",
+                    false,
+                )
+            })
     }
 
     fn current_descriptor(&self, alias: &CredentialAlias) -> Option<CredentialDescriptor> {
@@ -14025,6 +15360,20 @@ impl AccountsAttemptResolver {
                 })
                 .cloned()
         })
+    }
+
+    fn install_quota_account(
+        &self,
+        account: Option<haider_core::UsageMeterAccount>,
+    ) -> Result<(), HaiderError> {
+        *self.quota_account.lock().map_err(|_| {
+            HaiderError::new(
+                ErrorCode::Internal,
+                "request quota identity is unavailable",
+                false,
+            )
+        })? = account;
+        Ok(())
     }
 }
 
@@ -14058,33 +15407,67 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             )
             && !self.web_fallback_attempted.swap(true, Ordering::AcqRel)
         {
-            let Some(current) = self.current_descriptor(current_account) else {
-                return Ok(haider_core::ProviderAttemptDecision::Stop);
-            };
+            let resolved = self
+                .factory
+                .resolve_selected_account(&self.metadata.provider, current_account.as_str())
+                .await?;
+            let current = resolved.descriptor;
             let credential = self.factory.resolve_secret(&current).await?;
             let mut tuning = self.tuning.clone();
             tuning.web_tools = false;
             let provider =
                 self.factory
                     .build_provider(&current, credential, &self.metadata, &tuning)?;
+            self.install_quota_account(resolved.quota_account.clone())?;
             return Ok(haider_core::ProviderAttemptDecision::Fallback {
                 provider,
+                quota_account: resolved.quota_account,
                 account: current.alias,
             });
         }
+        // The no-auth endpoint alias is a construction scope, not a stored
+        // credential. Its quota/rate failure cannot enter credential rotation.
+        if self.active_no_auth
+            && (error.kind == ProviderErrorKind::RateLimited
+                || (error.kind == ProviderErrorKind::QuotaExhausted && error.usage_limit.is_some()))
+        {
+            return Ok(haider_core::ProviderAttemptDecision::Wait);
+        }
         let trigger = match error.kind {
-            ProviderErrorKind::RateLimited => {
-                let Some(delay_ms) = error.retry_after_ms else {
+            ProviderErrorKind::RateLimited | ProviderErrorKind::QuotaExhausted
+                if error.kind == ProviderErrorKind::RateLimited || error.usage_limit.is_some() =>
+            {
+                let until_ms = error
+                    .usage_limit
+                    .as_ref()
+                    .map(|limit| {
+                        limit
+                            .resets_at_ms
+                            .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60)))
+                    })
+                    .or_else(|| {
+                        error
+                            .retry_after_ms
+                            .map(|delay_ms| unix_ms_after(Duration::from_millis(delay_ms)))
+                    });
+                let Some(until_ms) = until_ms else {
                     return Ok(haider_core::ProviderAttemptDecision::Wait);
                 };
                 RotationTrigger::RateLimit {
-                    until_ms: unix_ms_after(Duration::from_millis(delay_ms)),
+                    until_ms,
+                    window: error.usage_limit.as_ref().map(|limit| limit.window.clone()),
+                    reset_unknown: error
+                        .usage_limit
+                        .as_ref()
+                        .is_some_and(|limit| limit.resets_at_ms.is_none()),
                 }
             }
             ProviderErrorKind::Authentication => {
-                let Some(current) = self.current_descriptor(current_account) else {
-                    return Ok(haider_core::ProviderAttemptDecision::Stop);
-                };
+                let resolved = self
+                    .factory
+                    .resolve_selected_account(&self.metadata.provider, current_account.as_str())
+                    .await?;
+                let current = resolved.descriptor;
                 // G4b (LV2): the vertex gcloud-refresh credential recovers
                 // in-turn exactly like OAuth — the broker re-mints its
                 // token through the mocked/production shell-out once.
@@ -14106,8 +15489,10 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                                 &self.metadata,
                                 &self.tuning,
                             )?;
+                            self.install_quota_account(resolved.quota_account.clone())?;
                             return Ok(haider_core::ProviderAttemptDecision::Retry {
                                 provider,
+                                quota_account: resolved.quota_account,
                                 account: current.alias,
                             });
                         }
@@ -14122,7 +15507,8 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                     RotationTrigger::AuthExpired
                 }
             }
-            ProviderErrorKind::PermissionDenied
+            ProviderErrorKind::RateLimited
+            | ProviderErrorKind::PermissionDenied
             | ProviderErrorKind::Overloaded
             | ProviderErrorKind::ContextExceeded
             | ProviderErrorKind::InvalidRequest
@@ -14138,16 +15524,37 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             }
         };
         if self.metadata.account_alias.is_some() || self.metadata.provider_base_url.is_some() {
+            if let RotationTrigger::RateLimit {
+                until_ms,
+                window,
+                reset_unknown,
+            } = &trigger
+                && error.usage_limit.is_some()
+                && let Some(broker) = &self.factory.broker
+            {
+                broker
+                    .mark_limited(
+                        current_account,
+                        *until_ms,
+                        window.clone(),
+                        *reset_unknown,
+                        self.current_quota_account()?,
+                    )
+                    .await?;
+            }
             return Ok(haider_core::ProviderAttemptDecision::Wait);
         }
-        let resolved = match self
+        let quota_account = self.current_quota_account()?;
+        let resolution = self
             .factory
-            .resolve_account(
+            .resolve_account_for_attempt(
                 &self.metadata.provider,
-                Some((current_account.clone(), trigger)),
+                Some(&self.metadata.model),
+                (current_account.clone(), trigger),
+                quota_account.clone(),
             )
-            .await
-        {
+            .await;
+        let resolved = match resolution {
             Ok(resolved) => resolved,
             // Rotation is an optimization over the provider's own failure, so
             // its bookkeeping must never be MORE fatal than the error that
@@ -14168,6 +15575,23 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             }
             Err(error) => return Err(error),
         };
+        if resolved.rotation.is_none()
+            && haider_core::UsageMeterAccount::context_changed(
+                quota_account.as_ref(),
+                resolved.quota_account.as_ref(),
+            )
+        {
+            let (provider, _) = self
+                .factory
+                .build_attempt_provider(&resolved.descriptor, &self.metadata, &self.tuning)
+                .await?;
+            self.install_quota_account(resolved.quota_account.clone())?;
+            return Ok(haider_core::ProviderAttemptDecision::Retry {
+                provider,
+                account: resolved.descriptor.alias,
+                quota_account: resolved.quota_account,
+            });
+        }
         let Some(rotation) = resolved.rotation else {
             return Ok(haider_core::ProviderAttemptDecision::Stop);
         };
@@ -14175,12 +15599,14 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             .factory
             .build_attempt_provider(&resolved.descriptor, &self.metadata, &self.tuning)
             .await?;
+        self.install_quota_account(resolved.quota_account.clone())?;
         Ok(haider_core::ProviderAttemptDecision::Rotate(
             haider_core::ResolvedProviderAttempt {
                 provider,
                 account: resolved.descriptor.alias,
                 account_incarnation: (resolved.descriptor.incarnation != 0)
                     .then_some(resolved.descriptor.incarnation),
+                quota_account: resolved.quota_account.clone(),
                 rotation,
             },
         ))
@@ -14226,7 +15652,11 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             if entry.provider == self.metadata.provider {
                 continue;
             }
-            let resolved = match self.factory.resolve_account(&entry.provider, None).await {
+            let resolved = match self
+                .factory
+                .resolve_account(&entry.provider, entry.model.as_deref(), None)
+                .await
+            {
                 Ok(resolved) => resolved,
                 Err(_) => continue,
             };
@@ -14278,6 +15708,36 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             if target_profile
                 .as_ref()
                 .is_some_and(|profile| !profile.models.contains(&model))
+            {
+                continue;
+            }
+            let resolved = match self
+                .factory
+                .resolve_account(&entry.provider, Some(&model), None)
+                .await
+            {
+                Ok(resolved) => resolved,
+                Err(_) => continue,
+            };
+            let target_profile = self
+                .factory
+                .provider_profile_for_descriptor(&resolved.descriptor);
+            if target_profile
+                .as_ref()
+                .map_or(self.factory.management.is_some(), |profile| {
+                    !profile.enabled
+                        || profile.trust != haider_rpc::ProviderTrustWire::Full
+                        || !matches!(profile.availability, ProviderAvailabilityWire::Available)
+                        || !profile.models.contains(&model)
+                        || !self.factory.resilience_model_is_current(profile, &model)
+                        || (matches!(
+                            profile.inventory,
+                            haider_rpc::ModelInventoryWire::Configured
+                        ) && matches!(
+                            profile.inventory_authority,
+                            haider_rpc::ModelInventoryAuthorityWire::Advisory
+                        ))
+                })
             {
                 continue;
             }
@@ -14337,6 +15797,7 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                 oauth_access_fingerprint,
                 false,
             )
+            .with_quota_account(resolved.quota_account.clone())
             .with_web_degrade(self.web_degrade)
             .at_fallback_cursor(index);
             return Ok(haider_core::ProviderAttemptDecision::Switch(
@@ -14347,6 +15808,7 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                     account: resolved.descriptor.alias,
                     account_incarnation: (resolved.descriptor.incarnation != 0)
                         .then_some(resolved.descriptor.incarnation),
+                    quota_account: resolved.quota_account.clone(),
                     provider_name: entry.provider.clone(),
                     model,
                     context_window,
@@ -14364,7 +15826,37 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
     }
 }
 
+struct ResolvedAccountProvider {
+    account: ResolvedAccount,
+    provider: Arc<dyn Provider>,
+    model_catalog_key: Option<String>,
+    oauth_access_fingerprint: Option<[u8; 32]>,
+    active_no_auth: bool,
+}
+
 impl AccountsProviderFactory {
+    /// Read current exact-account facts into a construction-only view. The
+    /// returned retry resolver keeps the global source for its next read.
+    async fn quota_construction_factory(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        alias: Option<&str>,
+    ) -> Result<Option<Self>, HaiderError> {
+        if !self.quota_catalog_admitted || metadata.model_catalog_key.is_none() {
+            return Ok(None);
+        }
+        let Some(management) = &self.management else {
+            return Ok(None);
+        };
+        let mut scoped = metadata.clone();
+        scoped.account_alias = alias.map(str::to_owned);
+        let current = management.for_quota_resolution(&scoped).await?;
+        let mut local = self.clone();
+        local.management = Some(current);
+        local.quota_catalog_admitted = false;
+        Ok(Some(local))
+    }
+
     /// The one resolution body. `tuning` is the turn's explicit tuning —
     /// W-B's web-capability degrade is expressed there and nowhere else, so
     /// the native declaration, the auth-refresh rebuild, and the rotation
@@ -14374,6 +15866,17 @@ impl AccountsProviderFactory {
         metadata: &haider_protocol::session::SessionMetadataV1,
         tuning: ProviderTuning,
         web_degrade: crate::worker::WebCapabilityDegrade,
+    ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
+        self.resolve_turn_tuned_in_scope(metadata, tuning, web_degrade, false)
+            .await
+    }
+
+    async fn resolve_turn_tuned_in_scope(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        tuning: ProviderTuning,
+        web_degrade: crate::worker::WebCapabilityDegrade,
+        quota_wait: bool,
     ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
         // Admission in resolve_provider follows the actual serving account,
         // including a rotation away from the session's default account.
@@ -14385,25 +15888,45 @@ impl AccountsProviderFactory {
             resolved_metadata.resolved_model = None;
         }
         let metadata = &resolved_metadata;
-        let (resolved, provider, oauth_access_fingerprint, active_no_auth) =
-            self.resolve_provider(metadata, &tuning).await?;
+        let alias = if quota_wait {
+            crate::worker::quota_wait_account_alias(metadata)
+        } else {
+            metadata.account_alias.as_deref()
+        };
+        let local = self.quota_construction_factory(metadata, alias).await?;
+        let construction = local.as_ref().unwrap_or(self);
+        let ResolvedAccountProvider {
+            account: resolved,
+            provider,
+            model_catalog_key,
+            oauth_access_fingerprint,
+            active_no_auth,
+        } = if quota_wait {
+            construction
+                .resolve_provider_in_scope(metadata, &tuning, true)
+                .await?
+        } else {
+            construction.resolve_provider(metadata, &tuning).await?
+        };
         let rotation_budget_consumed = resolved.rotation.is_some();
         let context_window =
-            self.resolved_model_context_window(&resolved.descriptor, &metadata.model);
+            construction.resolved_model_context_window(&resolved.descriptor, &metadata.model);
         let compaction_promotion =
             if metadata.account_alias.is_some() || metadata.provider_base_url.is_some() {
                 None
             } else {
                 let mut scoped = metadata.clone();
                 scoped.account_alias = Some(resolved.descriptor.alias.as_str().to_owned());
-                self.resolve_compaction_promotion_with_web(
-                    &scoped,
-                    Some(&resolved.descriptor),
-                    web_degrade,
-                )
-                .await
+                construction
+                    .resolve_compaction_promotion_with_web(
+                        &scoped,
+                        Some(&resolved.descriptor),
+                        web_degrade,
+                    )
+                    .await
             };
         Ok(crate::worker::ResolvedTurnProvider {
+            model_catalog_key,
             provider,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
@@ -14411,6 +15934,7 @@ impl AccountsProviderFactory {
             account_alias: Some(resolved.descriptor.alias.as_str().to_owned()),
             account_incarnation: (resolved.descriptor.incarnation != 0)
                 .then_some(resolved.descriptor.incarnation),
+            quota_account: resolved.quota_account.clone(),
             active_no_auth,
             initial_rotation: resolved.rotation,
             rotation_budget_consumed,
@@ -14423,16 +15947,347 @@ impl AccountsProviderFactory {
                         oauth_access_fingerprint,
                         active_no_auth,
                     )
+                    .with_quota_account(resolved.quota_account.clone())
                     .with_web_degrade(web_degrade),
                 ) as Arc<dyn haider_core::ProviderAttemptResolver>
             }),
             compaction_promotion,
         })
     }
+
+    /// A refreshed quota record can free this model while another model is
+    /// still limited. An unchanged record remains owned by the park's timer,
+    /// including its jitter; unknown cooldown expiry remains a re-probe.
+    fn current_quota_became_usable(
+        status: &CredentialStatus,
+        model: &str,
+        parked_limit: Option<&haider_provider::UsageLimitInfo>,
+        now_ms: u64,
+    ) -> bool {
+        let Some(parked_limit) = parked_limit else {
+            return false;
+        };
+        let CredentialStatus::Limited {
+            until_ms,
+            window,
+            reset_unknown,
+            additional_windows,
+        } = status
+        else {
+            return false;
+        };
+        if haider_accounts::limited_status_for_model(status, Some(model), now_ms).is_some() {
+            return false;
+        }
+        let mut windows = std::iter::once((*until_ms, window.as_deref(), *reset_unknown)).chain(
+            additional_windows
+                .iter()
+                .map(|extra| (extra.until_ms, extra.window.as_deref(), extra.reset_unknown)),
+        );
+        if windows.clone().any(|(_, window, unknown)| {
+            unknown && haider_accounts::limited_window_covers_model(window, Some(model))
+        }) {
+            return false;
+        }
+        !windows.any(|(until_ms, window, unknown)| {
+            window == Some(parked_limit.window.as_str())
+                && match parked_limit.resets_at_ms {
+                    Some(parked_until) => !unknown && until_ms == parked_until,
+                    None => unknown,
+                }
+        })
+    }
 }
 
 #[async_trait::async_trait]
 impl crate::worker::ProviderFactory for AccountsProviderFactory {
+    async fn quota_account(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        // A snapshot-only factory has no intake authority. Never infer a quota
+        // context from its display descriptors.
+        if self.broker.is_none() {
+            return Ok(None);
+        }
+        let alias = metadata.account_alias.clone().or_else(|| {
+            self.snapshot
+                .lock()
+                .ok()?
+                .iter()
+                .find(|descriptor| descriptor.provider == metadata.provider && descriptor.active)
+                .map(|descriptor| descriptor.alias.as_str().to_owned())
+        });
+        let Some(alias) = alias else {
+            return Ok(None);
+        };
+        Ok(self
+            .resolve_selected_account(&metadata.provider, &alias)
+            .await?
+            .quota_account)
+    }
+
+    async fn quota_account_for_wait(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        if self.is_captured_keyless_route(metadata) {
+            return Ok(None);
+        }
+        let mut scoped = metadata.clone();
+        scoped.account_alias = crate::worker::quota_wait_account_alias(metadata).map(str::to_owned);
+        self.quota_account(&scoped).await
+    }
+
+    async fn resolve_for_quota_resume(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        degrade: crate::worker::WebCapabilityDegrade,
+    ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
+        let mut admitted = self.clone();
+        admitted.quota_catalog_admitted = metadata.model_catalog_key.is_some();
+        admitted
+            .resolve_turn_tuned_in_scope(
+                metadata,
+                provider_tuning_with_web_degrade(metadata, degrade),
+                degrade,
+                true,
+            )
+            .await
+    }
+
+    async fn record_usage_park(
+        &self,
+        account: &str,
+        limit: &haider_provider::UsageLimitInfo,
+        quota_account: Option<&haider_core::UsageMeterAccount>,
+    ) -> Result<Option<CredentialStatus>, HaiderError> {
+        let stored = self
+            .snapshot
+            .lock()
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "account snapshot is unavailable",
+                    false,
+                )
+            })?
+            .iter()
+            .any(|descriptor| descriptor.alias.as_str() == account);
+        if !stored {
+            // A synthesized no-auth route has no account actor descriptor.
+            return Ok(None);
+        }
+        if let Some(broker) = &self.broker {
+            return broker
+                .mark_limited(
+                    &CredentialAlias::new(account),
+                    limit
+                        .resets_at_ms
+                        .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60))),
+                    Some(limit.window.clone()),
+                    limit.resets_at_ms.is_none(),
+                    quota_account.cloned(),
+                )
+                .await;
+        }
+        Ok(self.snapshot.lock().ok().and_then(|rows| {
+            rows.iter()
+                .find(|row| row.alias.as_str() == account)
+                .map(|row| row.status.clone())
+        }))
+    }
+
+    async fn parked_account_resume_cause(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        current_account: &str,
+        parked_limit: Option<&haider_provider::UsageLimitInfo>,
+        quota_account: Option<&haider_core::UsageMeterAccount>,
+        health_at_park: Option<&CredentialStatus>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        let mut descriptors = self.snapshot.lock().ok()?.clone();
+        // An unstored execution route has no saved account to repair or
+        // rotate. Explicit route selection is observed separately.
+        if current_account == metadata.provider
+            && !descriptors.iter().any(|row| {
+                row.provider == metadata.provider && row.alias.as_str() == current_account
+            })
+        {
+            return None;
+        }
+        let selection_changed = |rows: &[CredentialDescriptor]| {
+            crate::worker::quota_wait_account_alias(metadata)
+                .or_else(|| {
+                    rows.iter()
+                        .find(|row| row.provider == metadata.provider && row.active)
+                        .map(|row| row.alias.as_str())
+                })
+                .is_some_and(|selected| selected != current_account)
+        };
+        if selection_changed(&descriptors) {
+            return Some(haider_protocol::state::RunResumeCauseV1::Switch);
+        }
+        // A failed replacement can preserve the prior published descriptor.
+        // Health-based resumption needs the current intake, not that older view.
+        let quota_is_current = if self.broker.is_some() {
+            let resolved = self
+                .resolve_selected_account(&metadata.provider, current_account)
+                .await
+                .ok()?;
+            descriptors = self.snapshot.lock().ok()?.clone();
+            if selection_changed(&descriptors) {
+                return Some(haider_protocol::state::RunResumeCauseV1::Switch);
+            }
+            haider_core::UsageMeterAccount::same_context(
+                quota_account,
+                resolved.quota_account.as_ref(),
+            )
+        } else {
+            true
+        };
+        // A local re-authentication/status repair may clear the parked
+        // account without changing its alias. Unknown-reset cooldown expiry
+        // still belongs to the existing Reprobe timer, not this status path.
+        if quota_is_current
+            && descriptors.iter().any(|descriptor| {
+                quota_account.is_some_and(|context| context.matches_descriptor(descriptor))
+                    && health_at_park.is_none_or(|previous| previous != &descriptor.status)
+                    && descriptor.provider == metadata.provider
+                    && descriptor.alias.as_str() == current_account
+                    && descriptor.status == CredentialStatus::Ok
+            })
+        {
+            return Some(haider_protocol::state::RunResumeCauseV1::Reset);
+        }
+        if quota_is_current
+            && descriptors.iter().any(|descriptor| {
+                quota_account.is_some_and(|context| context.matches_descriptor(descriptor))
+                    && health_at_park.is_none_or(|previous| previous != &descriptor.status)
+                    && health_at_park
+                        .is_none_or(|previous| matches!(previous, CredentialStatus::Limited { .. }))
+                    && descriptor.provider == metadata.provider
+                    && descriptor.alias.as_str() == current_account
+                    && Self::current_quota_became_usable(
+                        &descriptor.status,
+                        &metadata.model,
+                        parked_limit,
+                        unix_ms_after(Duration::ZERO),
+                    )
+            })
+        {
+            return Some(haider_protocol::state::RunResumeCauseV1::Reset);
+        }
+        if metadata.account_alias.is_some() || metadata.provider_base_url.is_some() {
+            return None;
+        }
+        if !descriptors
+            .iter()
+            .any(|row| row.provider == metadata.provider && row.alias.as_str() == current_account)
+        {
+            return None;
+        }
+        let mut confirmed = Vec::new();
+        for descriptor in descriptors.iter().filter(|row| {
+            row.provider == metadata.provider && row.alias.as_str() != current_account
+        }) {
+            if let Ok(resolved) = self
+                .resolve_selected_account(&metadata.provider, descriptor.alias.as_str())
+                .await
+                && resolved.quota_account.is_some()
+            {
+                confirmed.push(resolved.descriptor);
+            }
+        }
+        let policy = AutomaticAlternate {
+            descriptors: &confirmed,
+            provider: &metadata.provider,
+            model: Some(&metadata.model),
+        };
+        matches!(
+            policy.on_limited(&CredentialAlias::new(current_account), u64::MAX),
+            RotationDecision::RotateTo(_)
+        )
+        .then_some(haider_protocol::state::RunResumeCauseV1::AccountRotated)
+    }
+
+    fn limited_usage_limit(
+        &self,
+        provider: &str,
+        alias: &str,
+        model: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        self.snapshot
+            .lock()
+            .ok()?
+            .iter()
+            .find(|descriptor| {
+                descriptor.provider == provider && descriptor.alias.as_str() == alias
+            })
+            .and_then(|descriptor| {
+                let now_ms = unix_ms_after(Duration::ZERO);
+                let (until_ms, window, reset_unknown) =
+                    haider_accounts::limited_usage_status_for_model(
+                        &descriptor.status,
+                        Some(model),
+                        now_ms,
+                    )?;
+                let reset = (!reset_unknown
+                    && until_ms.saturating_sub(now_ms) <= 31 * 24 * 60 * 60 * 1_000)
+                    .then_some(until_ms);
+                Some(haider_provider::UsageLimitInfo {
+                    window: window.unwrap_or("unknown").to_owned(),
+                    resets_at_ms: reset,
+                    source: haider_provider::UsageLimitSource::Unknown,
+                    credit_offer: false,
+                })
+            })
+    }
+
+    async fn resolve_for_usage_resume(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        degrade: crate::worker::WebCapabilityDegrade,
+        account: &str,
+        limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
+        let same_selection = self.snapshot.lock().ok().is_some_and(|rows| {
+            rows.iter().any(|row| {
+                row.provider == metadata.provider && row.active && row.alias.as_str() == account
+            })
+        });
+        if !same_selection
+            || self
+                .parked_account_resume_cause(metadata, account, Some(limit), None, None)
+                .await
+                != Some(haider_protocol::state::RunResumeCauseV1::AccountRotated)
+        {
+            return Err(unconfirmed_alternate_resume());
+        }
+        // Confirmation belongs to the alternate, regardless of whether the
+        // waiting account has a committed, legacy or pending quota context.
+        let Some(broker) = &self.broker else {
+            return Err(unconfirmed_alternate_resume());
+        };
+        let Some(rotation) = broker
+            .resolve_usage_alternate(metadata, account, limit)
+            .await?
+            .rotation
+        else {
+            return Err(unconfirmed_alternate_resume());
+        };
+        let mut resolved = self
+            .resolve_turn_tuned(
+                metadata,
+                provider_tuning_with_web_degrade(metadata, degrade),
+                degrade,
+            )
+            .await?;
+        resolved.initial_rotation = Some(rotation);
+        resolved.rotation_budget_consumed = true;
+        Ok(resolved)
+    }
+
     async fn resolve_for_turn(
         &self,
         metadata: &haider_protocol::session::SessionMetadataV1,
@@ -14591,7 +16446,7 @@ async fn durable_account_heads_from(
             Some(revision) => revision,
             None => {
                 store
-                    .ensure_committed_management_revision(
+                    .lifecycle_ensure_committed_management_revision(
                         row.command_id.clone(),
                         "account.login_api".to_owned(),
                     )
@@ -14627,7 +16482,7 @@ async fn durable_account_heads_from(
             Some(revision) => revision,
             None => {
                 store
-                    .ensure_committed_management_revision(
+                    .lifecycle_ensure_committed_management_revision(
                         row.command_id.clone(),
                         "account.add".to_owned(),
                     )
@@ -14800,11 +16655,11 @@ async fn reconcile_login_receipts_from(
                     // Self-heal without stealing active from a later login.
                     descriptor.active =
                         accounts.active_for_provider(&descriptor.provider).is_none();
-                    accounts.add(descriptor)?;
+                    accounts.lifecycle_add(descriptor)?;
                 }
                 if row.final_revision.is_none() {
                     store
-                        .ensure_committed_management_revision(
+                        .lifecycle_ensure_committed_management_revision(
                             row.command_id.clone(),
                             "account.login_api".to_owned(),
                         )
@@ -14829,7 +16684,7 @@ async fn reconcile_login_receipts_from(
                 };
                 if vault.resolve(&alias).is_ok() {
                     let descriptor = descriptor_for(&identity, &alias, None, None);
-                    accounts.add(descriptor)?;
+                    accounts.lifecycle_add(descriptor)?;
                     finalize_reconciled(store, accounts, &row.command_id, &alias).await?;
                 }
                 // Neither: leave pending for a fresh-stage retry.
@@ -14923,7 +16778,10 @@ async fn reconcile_oauth_add_receipts_from(
                 StagedOAuthAdd::NotStaged => continue,
             };
             store
-                .prepare_account_add_target(row.command_id.clone(), target.as_str().to_owned())
+                .lifecycle_prepare_account_add_target(
+                    row.command_id.clone(),
+                    target.as_str().to_owned(),
+                )
                 .await?;
             if reserved.contains(target.as_str()) {
                 continue;
@@ -14951,11 +16809,11 @@ async fn reconcile_oauth_add_receipts_from(
                     let mut descriptor = response.descriptor;
                     descriptor.active =
                         accounts.active_for_provider(&descriptor.provider).is_none();
-                    accounts.add(descriptor)?;
+                    accounts.lifecycle_add(descriptor)?;
                 }
                 if row.final_revision.is_none() {
                     store
-                        .ensure_committed_management_revision(
+                        .lifecycle_ensure_committed_management_revision(
                             row.command_id.clone(),
                             "account.add".to_owned(),
                         )
@@ -14986,7 +16844,7 @@ async fn reconcile_oauth_add_receipts_from(
                             }
                             finalize_oauth_reconciled(store, accounts, &row.command_id, &target)
                                 .await?;
-                            let _ = vault.delete(&oauth_staging_alias(&row.command_id));
+                            let _ = vault.lifecycle_delete(&oauth_staging_alias(&row.command_id));
                             continue;
                         }
                         StagedOAuthAdd::NotYetWritten => continue,
@@ -15031,7 +16889,7 @@ async fn reconcile_oauth_add_receipts_from(
                             }
                             finalize_oauth_reconciled(store, accounts, &row.command_id, &target)
                                 .await?;
-                            let _ = vault.delete(&oauth_staging_alias(&row.command_id));
+                            let _ = vault.lifecycle_delete(&oauth_staging_alias(&row.command_id));
                             continue;
                         }
                         StagedOAuthAdd::NotYetWritten => continue,
@@ -15066,9 +16924,9 @@ async fn reconcile_oauth_add_receipts_from(
                     // Observation-only scans preserve the existing durable
                     // descriptor and publish no new credential generation.
                     if accounts.get(&alias).is_some() {
-                        accounts.replace(descriptor)?;
+                        accounts.lifecycle_replace(descriptor)?;
                     } else {
-                        accounts.add(descriptor)?;
+                        accounts.lifecycle_add(descriptor)?;
                     }
                 }
                 finalize_oauth_reconciled(store, accounts, &row.command_id, &alias).await?;
@@ -15174,9 +17032,9 @@ fn restore_staged_oauth_target(
     if existing.is_some() {
         // The key may have reached disk before the old row's health/identity
         // projection. Replacement keeps its label, creation time and selection.
-        accounts.replace(descriptor)?;
+        accounts.lifecycle_replace(descriptor)?;
     } else {
-        accounts.add(descriptor)?;
+        accounts.lifecycle_add(descriptor)?;
     }
     Ok(true)
 }
@@ -15199,14 +17057,15 @@ async fn reconcile_remove_receipts(
                     false,
                 ));
             }
-            accounts.remove(&alias)?;
+            accounts.lifecycle_remove(&alias)?;
         }
         let VaultProvision::Available(vault) = vault else {
             continue;
         };
         let vault = Arc::clone(vault);
         let alias_for_delete = alias.clone();
-        let deleted = tokio::task::spawn_blocking(move || vault.delete(&alias_for_delete)).await;
+        let deleted =
+            tokio::task::spawn_blocking(move || vault.lifecycle_delete(&alias_for_delete)).await;
         if !matches!(deleted, Ok(Ok(()))) {
             // Keep both the pending receipt and durable reservation. Ready may
             // proceed, but add/login stays fenced and same-command remove
@@ -15217,7 +17076,7 @@ async fn reconcile_remove_receipts(
             .active_for_provider(&row.provider)
             .map(|descriptor| descriptor.alias.clone());
         store
-            .finalize_account_remove_receipt(
+            .lifecycle_finalize_account_remove_receipt(
                 row.receipt.command_id,
                 RemoveReceipt {
                     removed_alias: alias,
@@ -15234,7 +17093,7 @@ async fn reconcile_remove_receipts(
         if head.mutation == DurableAccountMutation::Remove {
             let alias = CredentialAlias::new(alias);
             if accounts.get(&alias).is_some() {
-                accounts.remove(&alias)?;
+                accounts.lifecycle_remove(&alias)?;
             }
         }
     }
@@ -15252,7 +17111,7 @@ async fn reconcile_set_active_receipts(
         if row.state == "committed" {
             if row.final_revision.is_none() {
                 store
-                    .ensure_committed_management_revision(
+                    .lifecycle_ensure_committed_management_revision(
                         row.command_id,
                         ACCOUNT_SET_ACTIVE_METHOD.to_owned(),
                     )
@@ -15290,7 +17149,7 @@ async fn reconcile_set_active_receipts(
                 false,
             ));
         }
-        accounts.select(&alias)?;
+        accounts.lifecycle_select(&alias)?;
         let descriptor = accounts.get(&alias).cloned().ok_or_else(|| {
             HaiderError::new(
                 ErrorCode::StoreCorrupt,
@@ -15299,7 +17158,7 @@ async fn reconcile_set_active_receipts(
             )
         })?;
         store
-            .finalize_management_receipt(
+            .lifecycle_finalize_management_receipt(
                 row.command_id,
                 ACCOUNT_SET_ACTIVE_METHOD.to_owned(),
                 SetActiveReceipt {
@@ -15364,7 +17223,7 @@ async fn reconcile_provider_receipts(
         if row.state == "committed" {
             if row.final_revision.is_none() {
                 store
-                    .ensure_committed_management_revision(
+                    .lifecycle_ensure_committed_management_revision(
                         row.command_id.clone(),
                         row.method.clone(),
                     )
@@ -15383,7 +17242,7 @@ async fn reconcile_provider_receipts(
                     .get(&identity.provider)
                     .is_none_or(|removed| *removed <= index)
                 {
-                    providers.publish_trust(&identity.provider, identity.trust);
+                    providers.lifecycle_publish_trust(&identity.provider, identity.trust);
                 }
             }
             if row.method == PROVIDER_REMOVE_METHOD {
@@ -15396,7 +17255,7 @@ async fn reconcile_provider_receipts(
                         )
                     })?;
                 if latest_existence_mutation.get(&identity.provider) == Some(&index) {
-                    providers.reconcile_remove(&identity.provider)?;
+                    providers.lifecycle_reconcile_remove(&identity.provider)?;
                 }
             }
             continue;
@@ -15423,15 +17282,17 @@ async fn reconcile_provider_receipts(
                             })?;
                         let current =
                             catalog_selection_scope(&identity.provider, accounts, providers);
-                        providers.restore_claimed_default_model(
+                        providers.lifecycle_restore_claimed_default_model(
                             &identity.provider,
                             &identity.model,
                             recovery.catalog_selection_key,
                             current,
                         )?
                     } else {
-                        providers
-                            .reconcile_set_default_model(&identity.provider, &identity.model)?
+                        providers.lifecycle_reconcile_set_default_model(
+                            &identity.provider,
+                            &identity.model,
+                        )?
                     };
                     (profile, false, None, None, None)
                 }
@@ -15565,16 +17426,20 @@ async fn reconcile_provider_receipts(
                                     .collect::<Vec<_>>()
                             })
                             .unwrap_or_default();
-                        providers.reconcile_discovered_configure(recovered_input, &slugs, false)?
+                        providers.lifecycle_reconcile_discovered_configure(
+                            recovered_input,
+                            &slugs,
+                            false,
+                        )?
                     } else if catalog_producer.is_some() {
                         let explicit = recovered_input.models.clone();
-                        providers.reconcile_discovered_configure(
+                        providers.lifecycle_reconcile_discovered_configure(
                             recovered_input,
                             &explicit,
                             true,
                         )?
                     } else {
-                        providers.reconcile_configure(recovered_input)?
+                        providers.lifecycle_reconcile_configure(recovered_input)?
                     };
                     (
                         profile,
@@ -15603,9 +17468,9 @@ async fn reconcile_provider_receipts(
                             false,
                         ));
                     }
-                    providers.reconcile_remove(&identity.provider)?;
+                    providers.lifecycle_reconcile_remove(&identity.provider)?;
                     store
-                        .finalize_provider_remove_receipt(
+                        .lifecycle_finalize_provider_remove_receipt(
                             row.command_id,
                             identity.provider.clone(),
                             ProviderRemoveReceipt {
@@ -15654,7 +17519,7 @@ async fn reconcile_provider_receipts(
                 haider_provider::ProviderCatalogDefinition::Public { .. }
             );
         if recovered_catalog.is_some() && !producer_is_current && !public_catalog {
-            providers.clear_discovered_models(&profile.provider_id);
+            providers.lifecycle_clear_discovered_models(&profile.provider_id);
         } else if (producer_is_current || public_catalog)
             && let Some(catalog) = recovered_catalog
         {
@@ -15670,10 +17535,15 @@ async fn reconcile_provider_receipts(
                 active_catalog_cache_key(&profile.provider_id, accounts, providers)
             {
                 store
-                    .put_provider_models(cache_key.into(), models_json, catalog.etag, fetched_at_ms)
+                    .lifecycle_put_provider_models(
+                        cache_key.into(),
+                        models_json,
+                        catalog.etag,
+                        fetched_at_ms,
+                    )
                     .await?;
             }
-            providers.replace_owned_discovered_models(
+            providers.lifecycle_replace_owned_discovered_models(
                 profile.provider_id.clone(),
                 catalog.models,
                 fetched_at_ms,
@@ -15689,7 +17559,7 @@ async fn reconcile_provider_receipts(
                 )
             })?;
         store
-            .finalize_management_receipt(
+            .lifecycle_finalize_management_receipt(
                 row.command_id,
                 row.method,
                 ProviderReceipt {
@@ -15712,7 +17582,7 @@ async fn finalize_oauth_reconciled(
         return Ok(());
     };
     store
-        .finalize_account_add_receipt(
+        .lifecycle_finalize_account_add_receipt(
             command_id.to_owned(),
             AccountAddReceiptResponse { descriptor },
         )
@@ -15730,7 +17600,10 @@ async fn finalize_reconciled(
         return Ok(());
     };
     store
-        .finalize_login_receipt(command_id.to_owned(), LoginReceiptResponse { descriptor })
+        .lifecycle_finalize_login_receipt(
+            command_id.to_owned(),
+            LoginReceiptResponse { descriptor },
+        )
         .await
         .map(|_| ())
 }
@@ -15856,7 +17729,7 @@ fn reconcile_credential_sources(
                 ) {
                     // Atomic replacement can race a restored/older auth.json.
                     // Keep the newest validated generation already published.
-                    registry.update(record)?;
+                    registry.lifecycle_update(record)?;
                     continue;
                 }
                 record.health = material.health.clone();
@@ -15904,10 +17777,11 @@ fn reconcile_credential_sources(
                     account_identity: material.identity,
                     created_at_ms: None,
                 };
+                accounts.prepare_source_replacement(&descriptor)?;
                 if accounts.get(&alias).is_some() {
-                    accounts.replace(descriptor)?;
+                    accounts.lifecycle_replace(descriptor)?;
                 } else {
-                    accounts.add(descriptor)?;
+                    accounts.lifecycle_add(descriptor)?;
                 }
             }
             Err(failure) => {
@@ -15922,13 +17796,13 @@ fn reconcile_credential_sources(
                 {
                     // Removal retires the source. A partial/unreadable write
                     // retains its proof until it can be compared on recovery.
-                    accounts.invalidate_incarnation(&alias)?;
+                    accounts.lifecycle_invalidate_incarnation(&alias)?;
                 }
                 record.health = source_failure_health(failure);
                 if let Some(alias) = record.account_alias.as_deref().map(CredentialAlias::new)
                     && accounts.get(&alias).is_some()
                 {
-                    accounts.set_status(
+                    accounts.lifecycle_set_status(
                         &alias,
                         CredentialStatus::NeedsAttention {
                             reason: source_attention(&record.health),
@@ -15937,7 +17811,7 @@ fn reconcile_credential_sources(
                 }
             }
         }
-        registry.update(record)?;
+        registry.lifecycle_update(record)?;
     }
     Ok(())
 }
@@ -16101,7 +17975,7 @@ impl SourceLinkedVault {
 
 impl Vault for SourceLinkedVault {
     fn put(&self, alias: &CredentialAlias, secret: &[u8]) -> Result<(), HaiderError> {
-        self.inner.put(alias, secret)
+        self.inner.lifecycle_put(alias, secret)
     }
 
     fn resolve(&self, alias: &CredentialAlias) -> Result<SecretHandle, HaiderError> {
@@ -16149,12 +18023,12 @@ impl Vault for SourceLinkedVault {
             ));
         };
         let temporary = MemoryVault::new();
-        temporary.put(alias, &encoded)?;
+        temporary.lifecycle_put(alias, &encoded)?;
         temporary.resolve(alias)
     }
 
     fn delete(&self, alias: &CredentialAlias) -> Result<(), HaiderError> {
-        self.inner.delete(alias)
+        self.inner.lifecycle_delete(alias)
     }
 
     fn list(&self) -> Result<Vec<CredentialAlias>, HaiderError> {
@@ -16215,7 +18089,11 @@ fn import_bedrock_env_bearer(
     let VaultProvision::Available(vault) = vault else {
         return;
     };
-    let Ok(alias) = haider_accounts::import_env(
+    let alias = CredentialAlias::new(format!("{BEDROCK_PROVIDER_NAME}-env"));
+    if accounts.get(&alias).is_some() {
+        return;
+    }
+    let Ok(alias) = lifecycle::import_env(
         vault.as_ref(),
         BEDROCK_PROVIDER_NAME,
         BEDROCK_ENV_BEARER_VAR,
@@ -16240,10 +18118,10 @@ fn import_bedrock_env_bearer(
         account_identity,
         created_at_ms: None,
     };
-    if accounts.add(descriptor).is_err() {
+    if accounts.lifecycle_add(descriptor).is_err() {
         // The descriptor store refused (never a duplicate — checked above);
         // drop the orphaned vault entry so the next boot retries cleanly.
-        let _ = vault.delete(&alias);
+        let _ = vault.lifecycle_delete(&alias);
     }
 }
 
@@ -16267,32 +18145,32 @@ impl AccountsRuntime {
             Some(injected) => Box::new(DescriptorStore::Injected(Arc::clone(injected))),
             None => Box::new(DescriptorStore::Json(JsonFileStore::new(store_dir))),
         };
-        let mut accounts = AccountStore::new(descriptor_store)?;
+        let mut accounts = lifecycle::load_accounts(descriptor_store)?;
         let mut source_registry = CredentialSourceRegistry::load(store_dir)?;
         if !crate::device_discovery::discovery_is_disabled(discovery_disabled) {
             if let Some(home) = crate::oauth::oauth_home_dir().map(std::path::PathBuf::from) {
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::CodexHome,
                     home.join(".codex"),
                     "Codex default",
                 )?;
                 #[cfg(not(target_os = "macos"))]
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::ClaudeFile,
                     home.join(".claude"),
                     "Claude Code default",
                 )?;
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::GrokHome,
                     home.join(".grok"),
                     "Grok CLI default",
                 )?;
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::KimiCodeHome,
                     home.join(".kimi-code"),
                     "Kimi Code default",
                 )?;
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::KimiCodeHome,
                     home.join(".kimi"),
                     "Kimi Code legacy default",
@@ -16326,7 +18204,7 @@ impl AccountsRuntime {
                 if let Some(root) = std::env::var_os(variable).filter(|root| !root.is_empty()) {
                     let root = std::path::PathBuf::from(root);
                     if root.is_absolute() {
-                        source_registry.ensure_default(kind, root, label)?;
+                        source_registry.lifecycle_ensure_default(kind, root, label)?;
                     }
                 }
             }
@@ -16336,7 +18214,7 @@ impl AccountsRuntime {
             {
                 let root = std::path::PathBuf::from(root);
                 if root.is_absolute() {
-                    source_registry.ensure_default(
+                    source_registry.lifecycle_ensure_default(
                         CredentialSourceKind::ClaudeFile,
                         root,
                         "Claude Code current environment",
@@ -16347,7 +18225,6 @@ impl AccountsRuntime {
         // Explicit enrollments are independent of ambient discovery. The
         // discovery switch suppresses only auto-enrollment of default roots.
         let startup_before = accounts.list().to_vec();
-        reconcile_credential_sources(&mut source_registry, &mut accounts)?;
         let source_registry = Arc::new(StdMutex::new(source_registry));
         let source_snapshot: AccountSourcesSnapshot = Arc::new(StdMutex::new(
             source_registry
@@ -16358,13 +18235,24 @@ impl AccountsRuntime {
         let provider_store: Box<dyn ProviderRegistryStoreLike> =
             Box::new(JsonProviderRegistryStore::new(store_dir));
         let model_source = Arc::new(CachedProviderModelSource::default());
-        let mut providers = ProviderRegistry::new(
+        let mut providers = lifecycle::load_providers(
             provider_store,
             initial_provider_profiles(provider_names, default_model),
             model_source.clone(),
         )?;
         if let Some(names) = injected_provider_names {
             providers = providers.with_injected_factory(names);
+        }
+        let (guarded_accounts, guarded_providers, startup_lifecycle) =
+            lifecycle::wrap(profile_id.to_owned(), store.clone(), accounts, providers);
+        accounts = guarded_accounts;
+        providers = guarded_providers;
+        {
+            let mut registry = source_registry
+                .lock()
+                .map_err(|_| lifecycle::pending_error())?;
+            reconcile_credential_sources(&mut registry, &mut accounts)?;
+            publish_source_snapshot(&source_snapshot, &registry, &accounts);
         }
         let mut startup_catalog_discoveries = HashSet::new();
         // R10: every daemon vault consumer funnels through this ONE wrap.
@@ -16394,10 +18282,10 @@ impl AccountsRuntime {
             Some(inner) => {
                 let scoped = Arc::new(crate::profile_vault::ProfileVault::new(inner, profile_id))
                     as Arc<dyn Vault>;
-                VaultProvision::Available(Arc::new(SourceLinkedVault::new(
-                    scoped,
-                    Arc::clone(&source_registry),
-                )) as Arc<dyn Vault>)
+                VaultProvision::Available(startup_lifecycle.guard_vault(Arc::new(
+                    SourceLinkedVault::new(scoped, Arc::clone(&source_registry)),
+                )
+                    as Arc<dyn Vault>))
             }
             None => VaultProvision::Unsupported,
         };
@@ -16463,8 +18351,10 @@ impl AccountsRuntime {
                 if boundary {
                     let provider = profile.provider_id.clone();
                     mint_provider_incarnations(&mut accounts, &provider)?;
-                    providers.clear_discovered_models(&provider);
-                    store.delete_provider_models(provider.clone()).await?;
+                    providers.lifecycle_clear_discovered_models(&provider);
+                    store
+                        .lifecycle_delete_provider_models(provider.clone())
+                        .await?;
                     startup_catalog_discoveries.insert(provider);
                 }
             }
@@ -16497,6 +18387,28 @@ impl AccountsRuntime {
                 startup_catalog_discoveries.insert(provider.to_owned());
             }
         }
+        // Restore pending scopes before any positive catalog can be hydrated.
+        // Include inactive exact accounts; a provider-wide refresh could choose
+        // another account and leave this producer permanently unproven.
+        let pending = store.pending_account_catalog_updates().await?;
+        for scope in &pending {
+            providers.lifecycle_begin_catalog_update(scope);
+        }
+        let catalog_refreshes = store.pending_account_catalog_refreshes().await?;
+        let mut pending_catalog_discoveries = std::collections::BTreeMap::new();
+        for profile in providers.catalog_profiles().into_values() {
+            for descriptor in std::iter::once(None).chain(accounts.list().iter().map(Some)) {
+                if let Some(producer) =
+                    catalog_producer_for_profile(profile_id, &profile, descriptor)
+                    && catalog_refreshes.contains(&catalog_evidence_scope(&producer))
+                {
+                    pending_catalog_discoveries.insert(
+                        catalog_evidence_scope(&producer),
+                        (producer.provider, producer.alias),
+                    );
+                }
+            }
+        }
         let startup_catalog_discoveries = if discovery_disabled {
             Vec::new()
         } else {
@@ -16525,7 +18437,7 @@ impl AccountsRuntime {
                             false,
                         )
                     })?;
-                    model_source.replace(
+                    model_source.lifecycle_replace(
                         provider.clone(),
                         ProviderInventory::Fetched {
                             owner: Some(cache_key),
@@ -16543,12 +18455,14 @@ impl AccountsRuntime {
         {
             if catalog_source(&provider, &providers).is_some() {
                 let key = catalog_selection_scope(&provider, &accounts, &providers);
-                providers.reconcile_startup_catalog_scope(&provider, key)?;
+                providers.lifecycle_reconcile_startup_catalog_scope(&provider, key)?;
                 if let Some(producer) =
                     catalog_producer(profile_id, &provider, &accounts, &providers)
                 {
-                    providers
-                        .restore_catalog_evidence(&provider, &catalog_evidence_scope(&producer))?;
+                    providers.lifecycle_restore_catalog_evidence(
+                        &provider,
+                        &catalog_evidence_scope(&producer),
+                    )?;
                 }
             }
         }
@@ -16557,7 +18471,7 @@ impl AccountsRuntime {
         let management_revision = if schema_bootstrapped_from_zero {
             0
         } else if startup_backfilled_identity {
-            store.advance_management_revision().await?
+            store.lifecycle_advance_management_revision().await?
         } else {
             store.management_revision().await?
         };
@@ -16573,6 +18487,14 @@ impl AccountsRuntime {
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+        *management
+            .catalog_evidence
+            .lock()
+            .map_err(|_| lifecycle::pending_error())? = Some(CatalogEvidenceContext {
+            profile: profile_id.to_owned(),
+            cache: providers.catalog_evidence_cache(),
+            lifecycle: Some(startup_lifecycle),
+        });
         let device_discovery = DeviceDiscoverySnapshot::new(discovery_disabled);
         let promotion_targets = management
             .read()
@@ -16647,11 +18569,15 @@ impl AccountsRuntime {
                     Arc::new(StrictNoNativeCredentialStore),
                 )?;
                 let commands = actor.commands();
-                for provider in startup_catalog_discoveries {
+                for (provider, account_alias) in startup_catalog_discoveries
+                    .into_iter()
+                    .map(|provider| (provider, None))
+                    .chain(pending_catalog_discoveries.into_values())
+                {
                     let _ = commands
                         .send(AccountCommand::RefreshProviderModels {
                             provider,
-                            account_alias: None,
+                            account_alias,
                             completed: ProviderModelsRefreshCompletion::Automatic,
                         })
                         .await;
@@ -16681,11 +18607,15 @@ impl AccountsRuntime {
             VaultProvision::Unsupported => {
                 let actor = start_account_actor(actor_config);
                 let commands = actor.commands();
-                for provider in startup_catalog_discoveries {
+                for (provider, account_alias) in startup_catalog_discoveries
+                    .into_iter()
+                    .map(|provider| (provider, None))
+                    .chain(pending_catalog_discoveries.into_values())
+                {
                     let _ = commands
                         .send(AccountCommand::RefreshProviderModels {
                             provider,
-                            account_alias: None,
+                            account_alias,
                             completed: ProviderModelsRefreshCompletion::Automatic,
                         })
                         .await;
@@ -16722,8 +18652,20 @@ mod persisted_model_tests;
 mod accounts_tests;
 
 #[cfg(test)]
+#[path = "account_wait_consistency_tests.rs"]
+mod account_wait_consistency_tests;
+
+#[cfg(test)]
+#[path = "account_receipt_publication_tests.rs"]
+mod account_receipt_publication_tests;
+
+#[cfg(test)]
 #[path = "accounts_catalog_ownership_tests.rs"]
 mod catalog_ownership;
+
+#[cfg(test)]
+#[path = "quota_catalog_freshness/mod.rs"]
+mod quota_catalog_freshness;
 
 #[cfg(test)]
 #[path = "accounts_partial_write_tests.rs"]

@@ -1,0 +1,10 @@
+{
+  "type": "run_parked",
+  "until_ms": 1700000300000,
+  "window": "weekly_opus",
+  "provider": "anthropic-oauth",
+  "account": "work-alias",
+  "model": "claude-opus-4-1",
+  "source": "header",
+  "credit_offer": true
+}

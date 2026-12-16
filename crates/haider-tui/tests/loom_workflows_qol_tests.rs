@@ -1429,6 +1429,7 @@ fn fleet_node(task: &str) -> FleetNodeWire {
         parent_session_id: sid(),
         parent_agent_id: None,
         state: FleetAgentStateWire::Live,
+        limit_wait: None,
         metrics: None,
         activity: None,
         activities: Vec::new(),

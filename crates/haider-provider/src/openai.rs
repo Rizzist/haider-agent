@@ -2171,13 +2171,47 @@ async fn http_error_from_response(response: reqwest::Response) -> ProviderError 
         .get(RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let limit_headers = response.headers().clone();
+    let received_at_ms = crate::unix_time_ms();
     let error = match read_body_bounded(response, crate::HTTP_ERROR_BODY_LIMIT, "OpenAI HTTP error")
         .await
     {
-        Ok(body) => replay_openai_http_error(status, retry_after.as_deref(), &body),
+        Ok(body) => {
+            let mut error = replay_openai_http_error(status, retry_after.as_deref(), &body);
+            if matches!(
+                error.kind,
+                ProviderErrorKind::RateLimited
+                    | ProviderErrorKind::Overloaded
+                    | ProviderErrorKind::Transport
+            ) && let Some(delay_ms) =
+                crate::limit_signal::retry_after_ms(&limit_headers, received_at_ms)
+            {
+                error = error.with_retry_after_ms(Some(delay_ms));
+            }
+            if error.kind == ProviderErrorKind::RateLimited {
+                let value = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default();
+                error = error.with_usage_limit(crate::limit_signal::codex(
+                    Some(&limit_headers),
+                    &value,
+                    received_at_ms,
+                ));
+            }
+            error
+        }
         Err(error) => classify_http_body_read_error(status, retry_after.as_deref(), error),
     };
-    error.with_http_metadata(status, request_id.as_deref())
+    let header_limit = crate::limit_signal::codex(
+        Some(&limit_headers),
+        &serde_json::Value::Null,
+        received_at_ms,
+    );
+    crate::limit_signal::with_message_fallback(
+        crate::limit_signal::with_header_fallback(error, header_limit.as_ref()),
+        &limit_headers,
+        received_at_ms,
+        received_at_ms,
+    )
+    .with_http_metadata(status, request_id.as_deref())
 }
 
 fn classify_http_body_read_error(
@@ -2288,6 +2322,10 @@ async fn stream_response(
 }
 
 trait SseChunkSource {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        None
+    }
+
     async fn next_chunk(
         &mut self,
         route_gating: crate::RouteGating,
@@ -2295,6 +2333,10 @@ trait SseChunkSource {
 }
 
 impl SseChunkSource for reqwest::Response {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        Some(self.headers())
+    }
+
     async fn next_chunk(
         &mut self,
         route_gating: crate::RouteGating,
@@ -2319,12 +2361,29 @@ async fn stream_sse_source<S: SseChunkSource>(
         turn_trace,
         idle_deadline,
     } = context;
+    let received_at_ms = crate::unix_time_ms();
+    let limit_context =
+        source
+            .limit_headers()
+            .map(|headers| crate::limit_signal::CodexStreamContext {
+                headers: headers.clone(),
+                received_at_ms,
+            });
+    let header_limit = crate::limit_signal::codex(
+        source.limit_headers(),
+        &serde_json::Value::Null,
+        received_at_ms,
+    );
     let mut decoder = match kind {
         DecoderKind::Responses(computer_kind) => {
             OpenAiDecoder::Responses(ResponsesDecoder::new(account, computer_kind))
         }
         DecoderKind::Chat(dialect) => OpenAiDecoder::Chat(ChatDecoder::new(account, dialect)),
     };
+    match &mut decoder {
+        OpenAiDecoder::Responses(decoder) => decoder.limit_context = limit_context,
+        OpenAiDecoder::Chat(decoder) => decoder.limit_context = limit_context,
+    }
     let mut progress = crate::ProviderProgressClock::new(
         chunk_idle_timeout,
         semantic_progress_timeout,
@@ -2355,7 +2414,7 @@ async fn stream_sse_source<S: SseChunkSource>(
                         trace.now_us_from_accept(),
                     );
                 }
-                let _ = send_items(&sender, items).await;
+                let _ = send_items(&sender, items, header_limit.as_ref()).await;
                 return;
             }
             Ok(Some(Err(error))) => {
@@ -2407,7 +2466,7 @@ async fn stream_sse_source<S: SseChunkSource>(
         if crate::has_semantic_progress(&items) {
             progress.observe_semantic_progress();
         }
-        if !send_items(&sender, items).await || decoder.is_terminal() {
+        if !send_items(&sender, items, header_limit.as_ref()).await || decoder.is_terminal() {
             return;
         }
     }
@@ -2416,8 +2475,11 @@ async fn stream_sse_source<S: SseChunkSource>(
 async fn send_items(
     sender: &mpsc::Sender<ProviderStreamItem>,
     items: Vec<ProviderStreamItem>,
+    header_limit: Option<&crate::UsageLimitInfo>,
 ) -> bool {
     for item in items {
+        let item =
+            item.map_err(|error| crate::limit_signal::with_header_fallback(error, header_limit));
         if sender.send(item).await.is_err() {
             return false;
         }
@@ -2544,6 +2606,7 @@ impl SseFramer {
 #[derive(Debug)]
 struct ResponsesDecoder {
     framer: SseFramer,
+    limit_context: Option<crate::limit_signal::CodexStreamContext>,
     account: Option<CredentialAlias>,
     computer_kind: OpenAiComputerToolKind,
     open_calls: BTreeMap<usize, ResponseFunctionCall>,
@@ -2566,6 +2629,7 @@ impl ResponsesDecoder {
     fn new(account: Option<CredentialAlias>, computer_kind: OpenAiComputerToolKind) -> Self {
         Self {
             framer: SseFramer::default(),
+            limit_context: None,
             account,
             computer_kind,
             open_calls: BTreeMap::new(),
@@ -2650,7 +2714,7 @@ impl ResponsesDecoder {
         if matches!(frame.event.as_deref(), Some("response.failed" | "error"))
             && value.get("type").is_none()
         {
-            return Err(openai_stream_error(&value));
+            return Err(openai_stream_error(&value, self.limit_context.as_ref()));
         }
         let event_type = value
             .get("type")
@@ -2699,7 +2763,9 @@ impl ResponsesDecoder {
             "response.output_item.done" => self.output_item_done(&mut value),
             "response.completed" => self.response_terminal(&value, false),
             "response.incomplete" => self.response_terminal(&value, true),
-            "response.failed" | "error" => Err(openai_stream_error(&value)),
+            "response.failed" | "error" => {
+                Err(openai_stream_error(&value, self.limit_context.as_ref()))
+            }
             _ => Ok(Vec::new()),
         }
     }
@@ -3475,6 +3541,7 @@ pub fn codex_alpha_search_response_text(body: &[u8]) -> String {
 #[derive(Debug)]
 struct ChatDecoder {
     framer: SseFramer,
+    limit_context: Option<crate::limit_signal::CodexStreamContext>,
     account: Option<CredentialAlias>,
     dialect: CompatibleDialect,
     open_calls: BTreeMap<usize, ChatFunctionCall>,
@@ -3501,6 +3568,7 @@ impl ChatDecoder {
     fn new(account: Option<CredentialAlias>, dialect: CompatibleDialect) -> Self {
         Self {
             framer: SseFramer::default(),
+            limit_context: None,
             account,
             dialect,
             open_calls: BTreeMap::new(),
@@ -3585,10 +3653,10 @@ impl ChatDecoder {
             }
         };
         if frame.event.as_deref() == Some("error") && value.get("error").is_none() {
-            return Err(openai_stream_error(&value));
+            return Err(openai_stream_error(&value, self.limit_context.as_ref()));
         }
         if value.get("error").is_some() {
-            return Err(openai_stream_error(&value));
+            return Err(openai_stream_error(&value, self.limit_context.as_ref()));
         }
         let mut events = Vec::new();
         if let Some(usage) = value.get("usage").filter(|usage| !usage.is_null()) {
@@ -4024,12 +4092,22 @@ pub fn replay_openai_http_error(
     let error_code = parsed
         .as_ref()
         .and_then(|envelope| envelope.error.code.as_deref());
-    let safe_type = error_type.and_then(crate::error_detail::safe_error_type);
-    let safe_code = error_code.and_then(crate::error_detail::safe_error_type);
+    let safe_type = error_type.and_then(|value| {
+        crate::error_detail::safe_error_type(value).or_else(|| canonical_usage_error_code(value))
+    });
+    let safe_code = error_code.and_then(|value| {
+        crate::error_detail::safe_error_type(value).or_else(|| canonical_usage_error_code(value))
+    });
     // An allowlisted code is the most specific classifier. Unknown codes are
     // ignored, then an allowlisted type can classify the response. The public
     // identity below instead prefers type, matching the provider's type field.
-    let error_tag = safe_code.or(safe_type);
+    let error_tag = if [safe_code, safe_type].contains(&Some("usage_not_included")) {
+        Some("usage_not_included")
+    } else if safe_type == Some("usage_limit_reached") && safe_code == Some("rate_limit_exceeded") {
+        Some("usage_limit_reached")
+    } else {
+        safe_code.or(safe_type)
+    };
     let context_exceeded = matches!(
         error_tag,
         Some(
@@ -4045,7 +4123,9 @@ pub fn replay_openai_http_error(
         Some("insufficient_quota" | "billing_hard_limit_reached" | "credit_balance_too_low")
     );
     let kind = match status {
-        _ if quota_exhausted => ProviderErrorKind::QuotaExhausted,
+        _ if quota_exhausted || error_tag == Some("usage_not_included") => {
+            ProviderErrorKind::QuotaExhausted
+        }
         401 => ProviderErrorKind::Authentication,
         403 => ProviderErrorKind::PermissionDenied,
         429 => ProviderErrorKind::RateLimited,
@@ -4055,7 +4135,9 @@ pub fn replay_openai_http_error(
         _ => match error_tag {
             Some("invalid_api_key" | "authentication_error") => ProviderErrorKind::Authentication,
             Some("permission_denied") => ProviderErrorKind::PermissionDenied,
-            Some("rate_limit_exceeded" | "rate_limit_error") => ProviderErrorKind::RateLimited,
+            Some("rate_limit_exceeded" | "rate_limit_error" | "usage_limit_reached") => {
+                ProviderErrorKind::RateLimited
+            }
             Some("server_error" | "timeout") => ProviderErrorKind::Transport,
             _ if raw_detail
                 .as_deref()
@@ -4106,7 +4188,13 @@ pub fn replay_openai_http_error(
         None => error,
     };
     error
-        .with_provider_error_type(safe_type.or(safe_code))
+        // Entitlement absence is definitive even when a generic type is also
+        // present. Preserve it so a cached quota meter cannot invent a reset.
+        .with_provider_error_type(if error_tag == Some("usage_not_included") {
+            error_tag
+        } else {
+            safe_type.or(safe_code)
+        })
         .with_retry_after_ms(retry_after_ms)
         .with_http_metadata(status, None)
 }
@@ -4124,6 +4212,17 @@ struct OpenAiApiError {
     code: Option<String>,
 }
 
+fn canonical_usage_error_code(value: &str) -> Option<&'static str> {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("usage_limit_reached") {
+        Some("usage_limit_reached")
+    } else if value.eq_ignore_ascii_case("usage_not_included") {
+        Some("usage_not_included")
+    } else {
+        None
+    }
+}
+
 fn openai_error_message_is_overload(message: &str) -> bool {
     message.to_ascii_lowercase().contains("overloaded")
 }
@@ -4137,7 +4236,10 @@ fn openai_error_message_is_authentication(message: &str) -> bool {
         || message.contains("please log in again")
 }
 
-fn openai_stream_error(value: &serde_json::Value) -> ProviderError {
+fn openai_stream_error(
+    value: &serde_json::Value,
+    limit_context: Option<&crate::limit_signal::CodexStreamContext>,
+) -> ProviderError {
     let error = value
         .get("error")
         .or_else(|| {
@@ -4148,19 +4250,34 @@ fn openai_stream_error(value: &serde_json::Value) -> ProviderError {
         .unwrap_or(value);
     let code = error.get("code").and_then(serde_json::Value::as_str);
     let error_type = error.get("type").and_then(serde_json::Value::as_str);
-    let safe_code = code.and_then(crate::error_detail::safe_error_type);
-    let safe_type = error_type.and_then(crate::error_detail::safe_error_type);
+    let safe_code = code.and_then(|value| {
+        crate::error_detail::safe_error_type(value).or_else(|| canonical_usage_error_code(value))
+    });
+    let safe_type = error_type.and_then(|value| {
+        crate::error_detail::safe_error_type(value).or_else(|| canonical_usage_error_code(value))
+    });
     // Match HTTP precedence: safe code, then safe type. Raw values never
     // classify or enter the public presentation.
-    let kind = safe_code.or(safe_type);
+    let kind = if [safe_code, safe_type].contains(&Some("usage_not_included")) {
+        Some("usage_not_included")
+    } else if safe_type == Some("usage_limit_reached") && safe_code == Some("rate_limit_exceeded") {
+        Some("usage_limit_reached")
+    } else {
+        safe_code.or(safe_type)
+    };
     let raw_detail = crate::error_detail::provider_error_message(error);
     let provider_kind = match kind {
         Some("invalid_api_key" | "authentication_error") => ProviderErrorKind::Authentication,
         Some("permission_denied") => ProviderErrorKind::PermissionDenied,
-        Some("insufficient_quota" | "billing_hard_limit_reached" | "credit_balance_too_low") => {
-            ProviderErrorKind::QuotaExhausted
+        Some(
+            "insufficient_quota"
+            | "billing_hard_limit_reached"
+            | "credit_balance_too_low"
+            | "usage_not_included",
+        ) => ProviderErrorKind::QuotaExhausted,
+        Some("rate_limit_exceeded" | "rate_limit_error" | "usage_limit_reached") => {
+            ProviderErrorKind::RateLimited
         }
-        Some("rate_limit_exceeded" | "rate_limit_error") => ProviderErrorKind::RateLimited,
         Some("overloaded_error") => ProviderErrorKind::Overloaded,
         Some(
             "context_length_exceeded"
@@ -4182,7 +4299,7 @@ fn openai_stream_error(value: &serde_json::Value) -> ProviderError {
         }
         _ => ProviderErrorKind::InvalidRequest,
     };
-    let provider_error = ProviderError::new(
+    let mut provider_error = ProviderError::new(
         provider_kind,
         format!(
             "OpenAI stream returned {}",
@@ -4190,9 +4307,25 @@ fn openai_stream_error(value: &serde_json::Value) -> ProviderError {
         ),
     )
     .with_provider_error_type(kind);
-    match raw_detail {
+    if provider_kind == ProviderErrorKind::RateLimited {
+        let now_ms = crate::unix_time_ms();
+        provider_error = provider_error.with_usage_limit(match limit_context {
+            Some(context) => context.classify(value, now_ms),
+            None => crate::limit_signal::codex(None, value, now_ms),
+        });
+    }
+    let error = match raw_detail {
         Some(detail) => provider_error.with_provider_detail(detail),
         None => provider_error,
+    };
+    match limit_context {
+        Some(context) => crate::limit_signal::with_message_fallback(
+            error,
+            &context.headers,
+            context.received_at_ms,
+            crate::unix_time_ms(),
+        ),
+        None => error,
     }
 }
 

@@ -313,6 +313,8 @@ private fun StatePill(
                 stringResource(R.string.state_pill_error) to colors.stateErrored
             SessionVisualState.WaitingForNetwork ->
                 stringResource(R.string.state_pill_waiting) to colors.amber
+            SessionVisualState.WaitingForReset ->
+                stringResource(R.string.state_pill_waiting) to colors.amber
             else -> stringResource(R.string.state_pill_idle) to colors.green
         }
     }

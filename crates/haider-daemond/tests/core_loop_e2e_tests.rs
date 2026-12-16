@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."
+)]
 //! v0.0.967 core-loop gate: production daemon + real IPC, with only the
 //! provider boundary scripted. Tools, delegation, store, projection, and RPC
 //! framing are the production implementations.
@@ -328,12 +333,14 @@ impl ProviderFactory for RoutingFactory {
             )
         })?;
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(provider),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: Some(format!("{}-fixture-account", metadata.provider)),
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

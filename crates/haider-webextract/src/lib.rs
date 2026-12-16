@@ -11,6 +11,7 @@
 //! fetches); the parser is single-pass, depth- and node-capped, and never
 //! recurses on input nesting during parsing.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod dom;
 mod markdown;
 mod score;

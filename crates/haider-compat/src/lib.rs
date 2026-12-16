@@ -1,4 +1,5 @@
 //! Compatibility with updaters that only accept haider + haiderd archives.
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};

@@ -140,6 +140,108 @@ impl ToolDispatcher for DeferredDispatcher {
     }
 }
 
+#[tokio::test]
+async fn usage_continuation_settles_every_deferred_result_without_redispatch() {
+    let provider = Arc::new(FakeProvider::new(vec![
+        FakeStep::EmitToolCall {
+            call_id: "call-a".into(),
+            name: "spawn_subagent".into(),
+            args: serde_json::json!({"task":"a","prompt":"first"}),
+        },
+        FakeStep::EmitToolCall {
+            call_id: "call-b".into(),
+            name: "spawn_subagent".into(),
+            args: serde_json::json!({"task":"b","prompt":"second"}),
+        },
+        FakeStep::ReplayHttpError {
+            family: "openai".into(),
+            status: 429,
+            body: r#"{"error":{"type":"usage_limit_reached","resets_in_seconds":0}}"#.into(),
+        },
+        FakeStep::ExpectToolResult {
+            call_id: "call-a".into(),
+        },
+        FakeStep::ExpectToolResult {
+            call_id: "call-b".into(),
+        },
+        FakeStep::EmitText {
+            text: "merged after quota recovery".into(),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        },
+    ]));
+    let store = Arc::new(MemoryStore::new());
+    let dispatcher = Arc::new(DeferredDispatcher::two());
+    let config = HarnessConfig::for_session(
+        SessionId::new("quota-parent"),
+        DeviceId::new("test-device"),
+        1,
+        1,
+    );
+    let (actor, handle) = HarnessActor::new_with_dispatcher(
+        config,
+        provider.clone(),
+        store.clone(),
+        Some(dispatcher.clone()),
+    );
+    let actor_task = tokio::spawn(actor.run());
+    let turn = handle
+        .submit_turn(SubmitTurn::new("delegate and recover quota"))
+        .await
+        .expect("turn");
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while !store
+            .events(&SessionId::new("quota-parent"))
+            .await
+            .iter()
+            .any(|event| {
+                matches!(
+                    typed(event),
+                    EventPayload::RunState(RunState::Waiting {
+                        reason: WaitReason::LocalChild
+                    })
+                )
+            })
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("deferred results are awaited");
+    dispatcher.release("call-b");
+    dispatcher.release("call-a");
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(20), turn.wait())
+        .await
+        .expect("continuation finishes")
+        .expect("outcome");
+    assert_eq!(outcome.state, RunState::Done, "{outcome:?}");
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    for call_id in ["call-a", "call-b"] {
+        assert_eq!(requests[1].messages.iter().flat_map(|message| &message.blocks).filter(|block| matches!(block, Block::ToolResult { call_id: actual, .. } if actual == call_id)).count(), 1);
+    }
+    let events = store.events(&SessionId::new("quota-parent")).await;
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(typed(event), EventPayload::AgentReport(_)))
+            .count(),
+        2
+    );
+    assert_eq!(dispatcher.acknowledged.lock().expect("ack lock").len(), 2);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(typed(event), EventPayload::RunParked(_)))
+            .count(),
+        1
+    );
+    assert_eq!(events.iter().filter(|event| matches!(typed(event), EventPayload::Item(ItemEvent::Completed { item: TurnItem::Extension { kind, .. }, .. }) if kind == haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND)).count(), 1);
+    handle.stop().await.expect("stop");
+    actor_task.await.expect("actor joined");
+}
+
 /// MUTATION CHECK: resume after the first of two deferred reports, or route
 /// Waiting through Idle. Expected runtime failure: the second provider
 /// request appears after `call-a`, or an Idle envelope exists between

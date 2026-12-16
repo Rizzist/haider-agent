@@ -208,7 +208,12 @@ fn a18_action_feedback_and_focus_are_visible_in_the_first_frame() {
                     reason: CredentialAttentionReason::KeychainMissing,
                 },
                 CredentialStatus::Ok,
-                CredentialStatus::Limited { until_ms: u64::MAX },
+                CredentialStatus::Limited {
+                    until_ms: u64::MAX,
+                    window: None,
+                    reset_unknown: false,
+                    additional_windows: Vec::new(),
+                },
             ] {
                 for mouse in [false, true] {
                     let mut model = launcher_model();

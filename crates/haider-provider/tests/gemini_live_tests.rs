@@ -1,3 +1,8 @@
+#![cfg(test)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures exercise raw account persistence and synthetic provider setup."
+)]
 //! Explicitly gated Gemini smoke and sanitized capture-promotion harness.
 
 #![allow(clippy::expect_used)]

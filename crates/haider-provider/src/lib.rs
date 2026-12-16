@@ -10,6 +10,15 @@
 //! - [`FakeProvider`] is fixture-driven and deterministic — the same script
 //!   yields the same event sequence (`Delay` only adds wall time).
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "Test-only provider fixtures create synthetic credential handles through raw persistence ports."
+    )
+)]
+
 mod tool_delivery;
 pub use tool_delivery::{PendingToolResult, open_with_tool_results};
 
@@ -31,6 +40,9 @@ mod error_detail;
 mod error_templates;
 mod gemini;
 mod idle;
+mod limit_signal;
+#[cfg(test)]
+mod limit_signal_tests;
 mod model_limits;
 mod output_budget;
 pub use idle::{ProviderIdleDeadline, ProviderIdleTimeout};
@@ -90,6 +102,17 @@ use tokio::time::{Duration, Instant, sleep};
 /// reveal fresher state. The absolute run deadline is owned outside these
 /// clocks and is never sampled, moved, or suspended here.
 pub const ROUTE_STATE_POLL_INTERVAL: Duration = haider_platform::ROUTE_STATUS_CACHE_TTL;
+
+/// Wire family permitted to replay a provider's signed/native continuation.
+#[must_use]
+pub fn opaque_provider_family(provider: &str) -> &'static str {
+    match provider {
+        ANTHROPIC_PROVIDER_NAME | ANTHROPIC_OAUTH_PROVIDER_NAME => ANTHROPIC_PROVIDER_NAME,
+        OPENAI_PROVIDER_NAME | OPENAI_OAUTH_PROVIDER_NAME => OPENAI_PROVIDER_NAME,
+        GEMINI_PROVIDER_NAME => GEMINI_PROVIDER_NAME,
+        _ => OPENAI_COMPATIBLE_PROVIDER_NAME,
+    }
+}
 
 /// Locked AHRB request-correlation header names.
 pub const HAIDER_TURN_HEADER: &str = "X-Haider-Turn";
@@ -1296,7 +1319,8 @@ pub use usage::{
     ANTHROPIC_OAUTH_USAGE_URL, ANTHROPIC_OAUTH_USAGE_USER_AGENT, KIMI_OAUTH_USAGE_URL,
     MeterReading, MeterUnavailable, OPENAI_OAUTH_ACCOUNT_ID_HEADER, OPENAI_OAUTH_RESET_CONSUME_URL,
     OPENAI_OAUTH_RESET_CREDITS_URL, OPENAI_OAUTH_USAGE_ORIGINATOR, OPENAI_OAUTH_USAGE_URL,
-    OPENAI_OAUTH_USAGE_USER_AGENT, UsageMeterEndpoint, normalize_utilization,
+    OPENAI_OAUTH_USAGE_USER_AGENT, UsageMeterEndpoint, canonical_anthropic_limit_window,
+    canonical_codex_limit_window, canonical_limit_window, normalize_utilization,
     parse_anthropic_oauth_usage, parse_grok_billing, parse_haider_code_account, parse_kimi_usages,
     parse_openai_reset_credits, parse_openai_wham_usage, parse_retry_after_at_ms,
     parse_rfc3339_to_unix_ms,
@@ -3036,6 +3060,27 @@ pub enum ProviderErrorKind {
     ConnectionConfiguration,
 }
 
+/// A provider-declared usage window, rather than an ordinary request-rate 429.
+/// The account alias is supplied by the daemon at the event boundary; provider
+/// adapters must not copy account identity or raw response text into this type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageLimitInfo {
+    pub window: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<u64>,
+    pub source: UsageLimitSource,
+    #[serde(default)]
+    pub credit_offer: bool,
+}
+
+pub use haider_protocol::state::LimitResetSource as UsageLimitSource;
+
+/// Parses an explicitly stated reset from local-only provider prose after a
+/// typed usage-window classification. Never uses this to classify a 429.
+pub fn usage_limit_message_reset_ms(message: &str, received_at_ms: u64) -> Option<u64> {
+    limit_signal::message_reset_ms(message, received_at_ms)
+}
+
 /// Typed failure yielded by a provider stream. Equality compares the
 /// serialized (wire/journal) fields only; the owner-local raw detail and the
 /// untrusted-message marker are process-local metadata.
@@ -3046,6 +3091,8 @@ pub struct ProviderError {
     pub retryable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_after_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_limit: Option<UsageLimitInfo>,
     /// Elapsed transport-phase wait when a local timeout budget fired.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened_within_ms: Option<u64>,
@@ -3079,6 +3126,19 @@ pub struct ProviderError {
     /// between a template rendering and "details withheld". Never serialized.
     #[serde(skip)]
     prose_state: Option<Box<ProseState>>,
+    /// Process-local strict-prose fallback, adjusted at receipt. Its state
+    /// distinguishes an interpreted unknown from a fixture without
+    /// response-clock context. It never overrides a typed reset or meter.
+    #[serde(skip)]
+    message_reset_at_ms: MessageResetFallback,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+enum MessageResetFallback {
+    #[default]
+    Uninterpreted,
+    Unknown,
+    Known(u64),
 }
 
 /// What Haider itself sent for a failed provider request; see
@@ -3126,6 +3186,7 @@ impl PartialEq for ProviderError {
             && self.message == other.message
             && self.retryable == other.retryable
             && self.retry_after_ms == other.retry_after_ms
+            && self.usage_limit == other.usage_limit
             && self.opened_within_ms == other.opened_within_ms
             && self.budget_ms == other.budget_ms
             && self.presentation == other.presentation
@@ -3193,6 +3254,24 @@ impl ProviderError {
         self.provider_raw_detail.clone()
     }
 
+    #[must_use]
+    pub fn usage_limit_message_reset_ms(&self, now_ms: u64) -> Option<u64> {
+        match self.message_reset_at_ms {
+            MessageResetFallback::Known(at) => Some(at.max(now_ms)),
+            MessageResetFallback::Unknown => None,
+            MessageResetFallback::Uninterpreted => self
+                .provider_prose()
+                .or(self.provider_raw_detail.as_deref())
+                .and_then(|message| crate::limit_signal::message_reset_ms(message, now_ms)),
+        }
+    }
+
+    pub(crate) fn with_message_reset_at_ms(mut self, reset: Option<u64>) -> Self {
+        self.message_reset_at_ms =
+            reset.map_or(MessageResetFallback::Unknown, MessageResetFallback::Known);
+        self
+    }
+
     /// A copy safe for serialization into journal extensions and other
     /// shareable projections: the message is [`Self::public_message`]'s text
     /// and no owner-local field survives.
@@ -3204,6 +3283,7 @@ impl ProviderError {
         }
         shareable.message_untrusted = false;
         shareable.provider_raw_detail = None;
+        shareable.message_reset_at_ms = MessageResetFallback::Unknown;
         shareable.presentation.strip_local_only();
         shareable.idle_timeout = self
             .idle_timeout
@@ -3222,6 +3302,7 @@ impl ProviderError {
             message: message.into(),
             retryable: kind.default_retryable(),
             retry_after_ms: None,
+            usage_limit: None,
             opened_within_ms: None,
             budget_ms: None,
             presentation,
@@ -3230,6 +3311,7 @@ impl ProviderError {
             provider_raw_detail: None,
             message_untrusted: false,
             prose_state: None,
+            message_reset_at_ms: MessageResetFallback::Uninterpreted,
         }
     }
 
@@ -3239,6 +3321,24 @@ impl ProviderError {
         self.presentation = self
             .presentation
             .with_retry_after(retry_after_ms, unix_time_ms());
+        self
+    }
+
+    #[must_use]
+    pub fn with_usage_limit(mut self, limit: Option<UsageLimitInfo>) -> Self {
+        if let Some(limit) = limit {
+            self.presentation.reset_at_ms = limit.resets_at_ms;
+            if !self
+                .presentation
+                .allowed_actions
+                .contains(&haider_protocol::error::ErrorAction::Wait)
+            {
+                self.presentation
+                    .allowed_actions
+                    .push(haider_protocol::error::ErrorAction::Wait);
+            }
+            self.usage_limit = Some(limit);
+        }
         self
     }
 
@@ -4642,6 +4742,23 @@ async fn play_script(
                     "anthropic" => replay_anthropic_http_error(status, None, body.as_bytes()),
                     "gemini" => replay_gemini_http_error(status, None, body.as_bytes()),
                     _ => replay_openai_http_error(status, None, body.as_bytes()),
+                };
+                // The pre-existing fake HTTP replay has no response headers.
+                // In debug builds it can still exercise the exact typed body
+                // decoder used by the live Codex adapter. Release builds have
+                // no extra limit-wait test interpretation.
+                #[cfg(debug_assertions)]
+                let error = if family == "openai"
+                    && error.kind == ProviderErrorKind::RateLimited
+                    && let Ok(value) = serde_json::from_str::<serde_json::Value>(&body)
+                {
+                    error.with_usage_limit(crate::limit_signal::codex(
+                        None,
+                        &value,
+                        crate::unix_time_ms(),
+                    ))
+                } else {
+                    error
                 };
                 let _ = sender.send(Err(error)).await;
                 return;

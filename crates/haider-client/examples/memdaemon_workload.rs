@@ -4,6 +4,7 @@
 //! readiness/liveness path: that is the path used by a spawned CLI daemon and
 //! therefore the path whose settled footprint the guard must cover.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use haider_client::{ClientConfig, ConnectionUsage, connect, endpoint_path_for};
 use haider_platform::{DaemonSpawn, spawn_daemon_with_readiness_and_liveness};
 use haider_protocol::{

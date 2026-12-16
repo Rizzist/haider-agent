@@ -67,7 +67,7 @@ data class DaemonInfo(
 
 // ---------- session roster ----------
 
-enum class SessionVisualState { Running, NeedsInput, WaitingForNetwork, Idle, Errored, Unknown }
+enum class SessionVisualState { Running, NeedsInput, WaitingForNetwork, WaitingForReset, Idle, Errored, Unknown }
 
 data class ForkProvenance(val sessionId: String, val seq: Long)
 
@@ -161,7 +161,7 @@ data class SessionRow(
 ) {
     val hasActiveRun: Boolean
         get() = runId != null && when (runState) {
-            "running", "waiting_for_route", "parked_permission", "parked_input", "effect_unknown" -> true
+            "running", "waiting_for_route", "waiting_for_reset", "parked_permission", "parked_input", "effect_unknown" -> true
             else -> false
         }
 
@@ -259,6 +259,7 @@ object SessionVisualStateFold {
             "parked_input", "parked_permission" -> SessionVisualState.NeedsInput
             "running" -> SessionVisualState.Running
             "waiting_for_route" -> SessionVisualState.WaitingForNetwork
+            "waiting_for_reset" -> SessionVisualState.WaitingForReset
             "idle", "cancelled" -> SessionVisualState.Idle
             "errored" -> SessionVisualState.Errored
             else -> SessionVisualState.Unknown
@@ -270,6 +271,7 @@ object SessionVisualStateFold {
         SessionVisualState.Running,
         SessionVisualState.NeedsInput,
         SessionVisualState.WaitingForNetwork,
+        SessionVisualState.WaitingForReset,
         SessionVisualState.Errored,
         -> true
         SessionVisualState.Idle, SessionVisualState.Unknown -> false

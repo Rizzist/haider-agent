@@ -124,7 +124,9 @@ mod actor;
 mod android_shell;
 mod close;
 mod descendant_stream;
+mod limit_wait;
 pub(crate) mod lockdown_save;
+mod quota_wait_choice;
 mod replay;
 pub(crate) mod rpc;
 mod shutdown;
@@ -347,6 +349,10 @@ fn profile_store_fault_frame(fault: &ProfileStoreFault) -> WireFrame {
 /// Bounds for session-actor, attachment-admission, and catch-up traffic.
 #[derive(Debug, Clone, Copy)]
 pub struct SessionHubConfig {
+    /// Profile setting inherited by every session; a run may also opt out.
+    pub limit_wait_enabled: bool,
+    /// Optional profile-selected maximum for one usage-window wait.
+    pub limit_wait_max_ms: Option<u64>,
     /// Commands waiting at one live session actor.
     pub actor_command_capacity: usize,
     /// Commits after `H` retained while one attachment replays (frame count;
@@ -387,6 +393,8 @@ pub struct SessionHubConfig {
 impl Default for SessionHubConfig {
     fn default() -> Self {
         Self {
+            limit_wait_enabled: true,
+            limit_wait_max_ms: None,
             actor_command_capacity: 64,
             catch_up_capacity: 64,
             catch_up_byte_budget: 8 * 1024 * 1024,
@@ -399,6 +407,9 @@ impl Default for SessionHubConfig {
 
 impl SessionHubConfig {
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.limit_wait_max_ms == Some(0) {
+            return Err("limit_wait_max_ms must be greater than zero".into());
+        }
         if self.actor_command_capacity == 0
             || self.catch_up_capacity == 0
             || self.catch_up_byte_budget == 0
@@ -1001,6 +1012,28 @@ pub(crate) struct ResolvedRouteCommitProbe {
     pub pair_switch_release: tokio::sync::Notify,
 }
 
+/// Rebuildable selection state owned by one run's resolver. The journal seal
+/// and every new suffix are checked before this state is used again.
+pub(crate) struct RunOutputPairReader {
+    session_id: SessionId,
+    run_id: RunId,
+    fold: Option<provider_selection::ProviderSelectionFold>,
+}
+
+impl RunOutputPairReader {
+    pub(crate) fn new(session_id: SessionId, run_id: RunId) -> Self {
+        Self {
+            session_id,
+            run_id,
+            fold: None,
+        }
+    }
+
+    pub(crate) fn belongs_to(&self, session_id: &SessionId, run_id: &RunId) -> bool {
+        self.session_id == *session_id && self.run_id == *run_id
+    }
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ActiveRunOutputPairSnapshot {
     pub resolved_model: Option<String>,
@@ -1009,6 +1042,13 @@ pub(crate) struct ActiveRunOutputPairSnapshot {
     pub durably_pinned: bool,
     pub complete_pin: bool,
     pub latest_rebind_seq: u64,
+    pub quota_budget_owned: bool,
+    pub quota_resume_pending: bool,
+    /// Producer of the last resolved adapter. This observation belongs to
+    /// the run, even when an explicit budget left the session unscoped.
+    #[serde(default)]
+    pub served_catalog_key: Option<String>,
+    quota_budget_ceiling: Option<u64>,
     pub run_id: RunId,
     pub provider: String,
     pub model: String,
@@ -1018,6 +1058,20 @@ pub(crate) struct ActiveRunOutputPairSnapshot {
 }
 
 impl ActiveRunOutputPairSnapshot {
+    pub(crate) fn budget_ceiling(&self) -> u64 {
+        match haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+            self.source,
+            self.max_tokens,
+        ) {
+            haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet { requested } => {
+                requested
+            }
+            haider_protocol::output_budget::SessionOutputBudgetSourceV1::Derived => {
+                self.quota_budget_ceiling.unwrap_or(self.max_tokens)
+            }
+        }
+    }
+
     pub(crate) fn model_coordinate(&self) -> &str {
         self.resolved_model.as_deref().unwrap_or(&self.model)
     }
@@ -1080,6 +1134,9 @@ enum RunOutputPairChange {
         provider: Option<String>,
         model: Option<String>,
         route: haider_protocol::session::RunOutputRouteSnapshotV1,
+        #[serde(default)]
+        served_catalog_key: Option<String>,
+        quota_selection: Option<haider_protocol::session::RunOutputQuotaSelectionV1>,
     },
 }
 
@@ -1325,7 +1382,7 @@ struct ResidentBindingState {
     revision: u64,
 }
 
-pub(super) struct CommitProjection {
+pub(crate) struct CommitProjection {
     lockdown_saves: Arc<lockdown_save::SaveOwners>,
     hooks: Arc<Mutex<Option<crate::hooks::WeakHookService>>>,
     observe_digests: Arc<rpc::ObserveDigestCache>,
@@ -1336,7 +1393,7 @@ pub(super) struct CommitProjection {
 }
 
 impl CommitProjection {
-    pub(super) fn observe_committed(&self, envelopes: &[RawEnvelope]) {
+    pub(crate) fn observe_committed(&self, envelopes: &[RawEnvelope]) {
         for envelope in envelopes {
             if let Some(run_id) = envelope.run_id.as_ref()
                 && let Ok(EventPayload::RunState(state)) = envelope.payload.decode_event()
@@ -2518,6 +2575,11 @@ impl From<SessionHubError> for DaemonError {
 
 // ──────────── hub: append seam, attachment lifecycle, shutdown ──────────────
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static QUOTA_RESUME_TASK: ();
+}
+
 impl SessionHub {
     pub(crate) fn delivered_reads(&self, scope: &ReadScope) -> DeliveredReads {
         self.inner
@@ -2541,6 +2603,13 @@ impl SessionHub {
             .entry(scope)
             .or_default()
             .insert(record.path.clone(), record);
+    }
+
+    pub(crate) fn limit_wait_settings(&self) -> (bool, Option<u64>) {
+        (
+            self.inner.config.limit_wait_enabled,
+            self.inner.config.limit_wait_max_ms,
+        )
     }
 
     pub(crate) async fn turn_ordinal(
@@ -3590,6 +3659,11 @@ impl SessionHub {
         session_id: &SessionId,
     ) -> Result<Option<(String, crate::auto_hermetic::ProviderLockdownPolicy)>, SessionHubError>
     {
+        #[cfg(test)]
+        assert!(
+            QUOTA_RESUME_TASK.try_with(|_| ()).is_err(),
+            "quota resume must read lockdown on the blocking pool"
+        );
         match crate::lockdown::global() {
             Ok(manager) => {
                 let profile_id = self.inner.store.cached_profile_installation_id();
@@ -4064,15 +4138,22 @@ impl SessionHub {
         Ok(lock(&self.inner.usage_report)?.clone())
     }
 
-    pub(crate) async fn capture_haider_code_plan_status(
+    pub(crate) async fn capture_haider_code_plan_for_account(
         &self,
         account_alias: CredentialAlias,
         snapshot: haider_protocol::usage::HaiderCodePlanSnapshotV1,
         meter: crate::haider_code_plan::PlanMeterValues,
+        identity: crate::usage_report::MeterAccountIdentity,
     ) -> Result<(), SessionHubError> {
         if let Some(service) = self.usage_report_service()? {
             service
-                .capture_haider_code_plan_status(&self.inner.store, account_alias, snapshot, meter)
+                .capture_haider_code_plan_for_account(
+                    &self.inner.store,
+                    account_alias,
+                    snapshot,
+                    meter,
+                    identity,
+                )
                 .await?;
         }
         Ok(())
@@ -7378,8 +7459,17 @@ impl SessionHub {
         &self,
         session_id: &SessionId,
     ) -> Result<bool, HaiderError> {
+        self.session_has_run_state_matching(session_id, |state, _| !state.is_terminal())
+            .await
+    }
+
+    async fn session_has_run_state_matching(
+        &self,
+        session_id: &SessionId,
+        matches: fn(&RunState, bool) -> bool,
+    ) -> Result<bool, HaiderError> {
         let mut cursor = 0;
-        let mut states = HashMap::<RunId, RunState>::new();
+        let mut states = HashMap::<RunId, (RunState, bool)>::new();
         loop {
             let page = self
                 .inner
@@ -7392,15 +7482,31 @@ impl SessionHub {
                 )
                 .await?;
             if page.is_empty() {
-                return Ok(states.values().any(|state| !state.is_terminal()));
+                return Ok(states
+                    .values()
+                    .any(|(state, limit_wait_seen)| matches(state, *limit_wait_seen)));
             }
             cursor = page.last().map_or(cursor, |event| event.seq);
             for event in page {
                 let Some(run_id) = event.run_id else {
                     continue;
                 };
-                if let Ok(EventPayload::RunState(state)) = event.payload.decode_event() {
-                    states.insert(run_id, state);
+                match event.payload.decode_event() {
+                    Ok(EventPayload::RunState(state)) => {
+                        states
+                            .entry(run_id)
+                            .or_insert((RunState::Thinking, false))
+                            .0 = state;
+                    }
+                    Ok(EventPayload::RunParked(_)) => {
+                        // Retain quota ownership through resume/probe/offline
+                        // until this run reaches a terminal state.
+                        states
+                            .entry(run_id)
+                            .or_insert((RunState::Thinking, false))
+                            .1 = true;
+                    }
+                    _ => {}
                 }
             }
         }
@@ -8571,7 +8677,7 @@ impl SessionHub {
     }
 }
 
-pub(super) fn peer_event_allowed(subscribers: &HashSet<String>, connection_id: &str) -> bool {
+pub(crate) fn peer_event_allowed(subscribers: &HashSet<String>, connection_id: &str) -> bool {
     subscribers.contains(connection_id)
 }
 
@@ -9238,6 +9344,64 @@ impl HubStoreHandle {
         metadata: &haider_protocol::session::SessionMetadataV1,
         alias: Option<&str>,
     ) -> Result<u64, HaiderError> {
+        self.commit_run_resolved_route(run_id, metadata, alias, None, None)
+            .await
+    }
+
+    pub(crate) async fn commit_turn_provider_route(
+        &self,
+        run_id: &RunId,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        resolved: &crate::worker::ResolvedTurnProvider,
+    ) -> Result<u64, HaiderError> {
+        self.commit_run_resolved_route(
+            run_id,
+            metadata,
+            resolved.account_alias.as_deref(),
+            resolved.model_catalog_key.clone(),
+            None,
+        )
+        .await
+    }
+
+    pub(crate) async fn commit_quota_resolved_route(
+        &self,
+        run_id: &RunId,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        alias: Option<&str>,
+        source_rebind_seq: u64,
+        ceiling: u64,
+    ) -> Result<u64, HaiderError> {
+        self.commit_run_resolved_route(
+            run_id,
+            metadata,
+            alias,
+            None,
+            Some(haider_protocol::session::RunOutputQuotaSelectionV1 {
+                resolved_model: metadata.resolved_model.clone(),
+                model_catalog_key: metadata.model_catalog_key.clone(),
+                source_rebind_seq,
+                ceiling: Some(ceiling),
+                // Legacy readers require this field. It is the admitted run
+                // ceiling, never an effective budget for a future request.
+                max_tokens: ceiling,
+                source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+                    metadata.max_tokens_source,
+                    metadata.max_tokens,
+                ),
+            }),
+        )
+        .await
+    }
+
+    async fn commit_run_resolved_route(
+        &self,
+        run_id: &RunId,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        alias: Option<&str>,
+        served_catalog_key: Option<String>,
+        quota_selection: Option<haider_protocol::session::RunOutputQuotaSelectionV1>,
+    ) -> Result<u64, HaiderError> {
         let mut route = haider_protocol::session::RunOutputRouteSnapshotV1::capture(metadata);
         let current = metadata.selection_epoch.unwrap_or(0);
         let session = self.session_metadata().await?.ok_or_else(|| {
@@ -9259,14 +9423,18 @@ impl HubStoreHandle {
         } else {
             None
         };
-        if route.resolved_seen && route.resolved_alias.as_deref() == alias {
+        let same_account = route.resolved_seen && route.resolved_alias.as_deref() == alias;
+        // A session observation cannot stand in for this run's producer.
+        if quota_selection.is_none() && served_catalog_key.is_none() && same_account {
             return Ok(session_epoch.unwrap_or(current));
         }
         // An accepted session commit owns its epoch, and a run's first
         // resolution keeps its current epoch. Any other served-account change
         // (a refused or diverged session commit) takes a fresh epoch that the
         // session actor allocates atomically with the append below.
-        let fixed_epoch = session_epoch.or((!route.resolved_seen).then_some(current));
+        let fixed_epoch = session_epoch.or((!route.resolved_seen
+            || (quota_selection.is_none() && same_account))
+            .then_some(current));
         route.resolved_alias = alias.map(str::to_owned);
         route.resolved_seen = true;
         let branch_id = self
@@ -9312,6 +9480,19 @@ impl HubStoreHandle {
                             })?;
                             data["provider"] = serde_json::Value::String(route_provider);
                             data["model"] = serde_json::Value::String(route_model);
+                            if let Some(key) = served_catalog_key {
+                                data["served_catalog_key"] = serde_json::Value::String(key);
+                            }
+                            if let Some(quota) = quota_selection {
+                                data["quota_selection"] =
+                                    serde_json::to_value(quota).map_err(|error| {
+                                        HaiderError::new(
+                                            ErrorCode::Internal,
+                                            error.to_string(),
+                                            false,
+                                        )
+                                    })?;
+                            }
                             data
                         },
                     },

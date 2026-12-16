@@ -1,5 +1,38 @@
 # Haider client contract — revision 1
 
+## Additive usage-limit wait projection (v0.0.973)
+
+`RunState::Waiting` may now carry `reason: {reason: "usage_limit", until_ms,
+window, provider, account, source, credit_offer}`. This is live work, not a
+terminal error. The account is a credential alias. A client should show the
+local reset time and update its relative countdown from wall time; when
+`until_ms` is absent it should say that the reset time is unknown. The
+`run_parked` and `run_resumed` journal events are the durable lifecycle
+facts, while the state is the current projection. Cancellation still uses
+the existing turn and agent cancel methods. Credit offers are display-only.
+Both lifecycle events carry the reset time, window, source, provider, and
+account alias; `run_resumed` also names its resume cause.
+Clients that do not recognize the new reason must preserve the raw envelope
+and render a generic waiting state.
+`session.fleet` adds an optional `limit_wait` on each child node. When present
+it is the same typed `usage_limit` reason from that child's active run, so
+fleet views can show its alias, window and countdown. Absence means the child
+has no known usage reset; it does not change the existing fleet state enum.
+`CredentialStatus::Limited` may include `additional_windows` when one alias
+has simultaneous quota windows. Old descriptors omit it; a model is usable
+only when every window covering that model has cleared.
+Selecting a model inside the exhausted window takes effect at reset and
+cannot bypass that account's limit. Selecting another account/provider or a
+model outside a scoped weekly window wakes the park immediately. Quota
+waiting does not consume the resumed request's transport idle budget.
+A descriptor cooldown with no classified window retains its credential retry
+behavior; it does not create a quota park on a later run. Typed unknown windows
+remain quota waits, and `usage_not_included` never gains a reset from a cached meter.
+Esc/turn cancellation leaves a parked child live; headless `run --stop`
+explicitly stops the selected run's descendant tree. Frozen direct run-state
+receipts use the existing `waiting/rate_limit` projection; journal events and
+the optional fleet metadata carry the detailed usage-window reason.
+
 Status: authoritative for wire protocol `v = 1`  
 Source snapshot: package `0.0.965` \
 N-1 compatibility baseline: `0.0.964` \
@@ -1598,6 +1631,7 @@ surface tables above.
 | fleet node `callsign` | no persisted callsign; a UI fallback is display-only |
 | fleet node `parent_agent_id` | no parent-agent coordinate (the required `parent_session_id` still owns ancestry) |
 | fleet node `metrics` | no direct metric snapshot; `FleetMetricsTotalsWire.usage=None` means at least one returned node lacks durable usage truth |
+| fleet node `limit_wait` | no typed usage reset for this child; a generic `waiting` fleet state remains valid |
 | fleet `children=[]`, `folded_children=0` | a real leaf. A positive `folded_children` says bounded children were omitted; the rollup covers only returned nodes |
 | fleet node `activity` | the agent is quiet (no call active or recent), terminal, or the daemon predates 973-activity-icons; never "idle" as a state claim. Values: `computer`, `mobile`, `web`, `remote`, `edit`, `run`, `read`, `orchestrate`; an unknown future value renders nothing |
 | fleet node `activities=[]` | no typed activity was observed (or not reported); otherwise every activity used so far, highest priority first |
@@ -3956,3 +3990,176 @@ are restored from the receipt/fact; transcript and provider-history projections
 omit the referenced original prompt. Raw events are never deleted.
 The [JSONL contract](jsonl-run-contract-v1.md#prompt-retraction-before-response-v00970)
 specifies the additive facts, race, terminal, replay and budget behavior.
+
+## Account change lint policy
+
+The guard test stops ordinary code changes from writing account data outside the
+lifecycle wrapper. Compiler lint inheritance protects every module below a
+production forbid marker, whether introduced by an ordinary module,
+`#[path]`, include, macro invocation, or a local module inside a function or
+expression. Lowering that lint there fails real Clippy with E0453.
+
+The daemon crate root accepts only inner attributes, module declarations,
+imports/re-exports, and a cfg-gated `compile_error!` with one string literal.
+Every daemon root module carries the production forbid marker except the
+`account_changes` tree; existing test-only declarations keep their markers.
+Includes, other macro invocations/definitions, functions, constants, types and
+implementations belong inside modules. The three defining crate roots
+(haider-accounts, haider-core and haider-store) accept the same item kinds;
+their implementation modules need the existing reviewed allowances and remain
+under source tripwires. The synthetic `limit_wait_accounts` example also needs its existing reviewed
+`main` allowance. All other production crate roots carry a forbid.
+
+Source-input tripwires apply only where compiler inheritance does not protect
+code. The source walk starts from every root in the compiler forbid exemption
+table: the three defining libraries, the daemon library, and the synthetic
+`limit_wait_accounts` example. A guard assertion keeps the walked roots equal to
+that exempt set. Every descendant without an inherited forbid receives the same
+tripwires, including example helpers; the fixture's reviewed `main` allowance
+does not approve helper allowances. Their source set is git-tracked workspace files, excluding `target`
+and `.git`. Every ordinary out-of-line module must resolve to one tracked
+`name.rs` or `name/mod.rs` input, including raw module identifiers. Child modules
+of ordinary files use the module's subdirectory; children of `#[path]` inputs
+and included files use the input file's directory. Literal module paths and
+code/string/byte includes must also resolve into that set. Absolute paths,
+conditional paths and paths inside inline modules
+require review; that list is empty. Attributes in function blocks and macro
+arguments are checked too. A path attribute in opaque macro input requires review
+because the module directory depends on the expansion. Module declarations in
+opaque macro arguments also require review. Code includes in expression position are parsed as
+expressions; item includes are parsed as items. Includes in opaque macro
+arguments or statements accept valid item or expression source without expanding
+the macro, and still receive the same tracked-path and source checks. Untracked inputs within a
+forbid-protected tree cannot grant a working allowance because the compiler
+rejects that allowance with E0453.
+
+Every `macro_rules!` definition in workspace non-test source needs an exact
+review, regardless of what it emits or where it is defined. This includes matcher-only,
+expression and block macros, unused definitions, cfg-gated definitions, private,
+exported and re-exported definitions, and definitions in functions, blocks,
+constants and nested modules. Lint inheritance does not grant a macro review.
+The pass starts from tracked Rust source and Cargo target roots of any extension,
+then follows literal code include and module paths. Included item and expression
+source both receive definition checks. One shared source loader strips a leading
+UTF-8 BOM, removes a first-line shebang only when rustc treats it as one, and
+normalizes CRLF. Interpreter text never reaches the Rust token scanner. Shebangs
+in expression inputs remain errors, matching rustc. All scanners compare byte
+offsets into the loaded text; preserved newlines map diagnostics to original
+source lines. A repeated leading BOM remains invalid and fails closed before
+parsing, so parser libraries cannot strip an extra prefix. Loader errors make
+the guard fail closed with a clear message.
+
+Test-only code is an item or module whose own parsed attributes include exactly
+`#[cfg(test)]`, or a file compiled only as a Cargo test, bench or example target
+(under `tests/` or `benches/`, or declared as such in Cargo.toml). Compound cfg
+forms such as `cfg(any(test, feature = "fixture"))` and `cfg(all(test, unix))`
+do not grant this exemption. The review guard parses flags (including true and
+false), string-valued predicates, all/any/not groups, and optional trailing
+commas without evaluating them. Only a bare parsed `test` flag, without an
+outer comma, is test-only. Every other cfg predicate is treated as production,
+including cfg(false). The inventory counts allowances under every cfg_attr
+predicate, including nested and inactive allowances.
+
+Each lint that can lower the account mutation check needs its own
+[allowance review row](../crates/haider-verify/tests/fixtures/account_mutation_allows.txt).
+This includes repeated lints, every relevant lint in `allow(a, b)`, and every
+allowance inside a `cfg_attr`, even when inactive or nested. Each lowering
+attribute needs its own reason. The row contains, in order, the file, the
+outermost item's SHA-256, the attribute's byte offset, the complete attribute's
+SHA-256 and the lint's byte offset. Both offsets start at the beginning of
+the item. The attribute includes its enclosing `cfg_attr`, if any.
+
+An allowance scope must stay in the same file. The guard refuses
+out-of-line modules (`mod child;`, including `#[path]`) and calls to the
+`include` and `include_str` macros anywhere inside the item carrying the
+allowance. An inner attribute at the top of a file covers the entire file.
+The guard checks the first file boundary, including inputs nested in macro
+arguments, without trying to decide whether the included text is code.
+A review row cannot authorize that boundary. Restructure inline, or move
+the allowance onto the items in the other file and review them there.
+
+The same restriction applies to the output of every non-test workspace
+macro definition, even when the macro is unused or defined in another crate.
+The guard checks each arm after the matcher. It refuses calls to `include`
+or `include_str`, out-of-line modules with fixed or variable names, and
+`path` attributes. It checks nested definitions and every helper in a chain
+of macro calls. A macro review cannot grant an exception. Write the code
+inline in a reviewed file. Byte data embedded with `include_bytes` is allowed.
+
+Macro arguments and repetitions can supply a name separately from its
+punctuation. The guard therefore also refuses bare include names and module
+keywords without a clear inline body in macro output and allowance scopes.
+Comments, strings and the outer arm's matcher supply no output.
+
+The five test-only allowances in the library roots of `haider-accounts`,
+`haider-core`, `haider-daemon`, `haider-provider` and `haider-store` may
+cover child modules. Each is a single inner `cfg_attr(test, allow(…))`
+for the account mutation lint. Only the exact `test` predicate enables
+this exception, so the allowance cannot apply in a production build.
+Each still needs its own review row. Other allowances in those files
+and in module files follow the same-file rule.
+
+Hashes cover exact source bytes from the shared loader, before removing test
+code. The item extends from its first attribute or token through its final
+delimiter or semicolon. For a method this covers the whole top-level impl or
+trait; for an inline module it covers the whole outermost `mod` block. An
+inner attribute on the crate covers the entire loaded file. Even a comment or
+spacing edit inside that span requires re-review. Changes outside it do not.
+On `re-review required`, inspect the item at the reported file and line before
+replacing its review rows. Duplicate, ambiguous, unmatched and stale rows fail.
+Identical top-level items with indistinguishable allowances must be made
+distinct. Review keys reserve `|` as a separator. Rename paths with that
+character, line breaks or literal backslashes. Native Windows path separators
+are normalized for review rows.
+Unsupported or malformed syntax fails closed with the source file, line,
+construct and an instruction to restructure as `#[cfg(test)]` or add a review
+row using supported syntax. A `*_tests.rs` filename alone grants no exemption;
+a non-test module or include of that file needs review. Production inputs are
+scanned even when a test declaration also uses the file. Only parsed syntax
+establishes a test boundary; opaque macro input needs review. Definitions inside
+an exact test boundary are exempt without analyzing calls, imports or aliases.
+
+Test regions use syntax-tree spans converted from character columns to checked
+UTF-8 byte offsets. Unicode outside a reviewed span does not change its hash
+or relative offsets. A parse, span or removal error makes the guard fail closed
+with a source diagnostic.
+
+Cargo roots own their directory for ordinary child modules. File-relative
+`#[path]` inputs use the source file directory; inline modules extend or select
+their child directory. Literal module items in opaque macro arguments are
+visited, including blocks with trailing expressions. Tracked file aliases are
+rejected by the source-set rule. An untracked input alias retains its declared
+source directory for relative inputs, while its canonical file path identifies
+the definition. These choices follow the
+[Rust module path rules](https://doc.rust-lang.org/reference/items/modules.html#the-path-attribute).
+Nonliteral code includes and include aliases require review even in protected
+trees, since they can select an unseen definition. Include aliases are recognized
+in use items, including grouped imports; a value cast with the same spelling
+selects no input. Only parsed macro definitions can omit matcher tokens from
+input inspection. Definition-like text in opaque invocation arguments retains
+include, import and module checks. Data includes retain their existing scoped
+input rules.
+
+The review table is
+[`account_mutation_macro_reviews.txt`](../crates/haider-verify/tests/fixtures/account_mutation_macro_reviews.txt).
+Each row records the file, macro name, definition hash and review reason. The
+hash is SHA-256 of the definition's exact source bytes from the shared loader,
+including its name, attached outer attributes, comments and spacing within
+the definition. An unreviewed definition,
+changed definition hash, duplicate definition or review row, or stale review row
+fails the guard. Identical names in different files need separate reviews.
+Synthetic regression controls have a separate fixture table and are never
+counted as deployed definitions. A review does not exempt callers or emitted
+text from the lint and source-input checks.
+
+Local procedural macros are rejected. Cargo metadata with all features must show every local
+path dependency as a workspace member, using package IDs even for renamed
+dependencies. The existing reviewed build scripts remain checked by the guard.
+
+External procedural macros that emit allowances within the defining or lifecycle
+scopes remain an accepted residual. The guard is not a sandbox against deliberately
+constructed evasion beyond these tripwires, such as code generated at build time
+outside the reviewed build scripts or source supplied by external tooling.
+Code review covers calls, allowances or attributes generated by macros (including
+macros that bring in files), files brought in through the `include` or `include_str`
+macros or `#[path]`, `cfg_attr` indirection, build scripts and procedural macros.
