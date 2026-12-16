@@ -237,6 +237,14 @@ fn colliding_skill_names_stay_distinct_in_both_renderers_and_tool_changes_rebuil
         assert_eq!(labels(&text), labels(&plain), "{text}");
         assert!(text.contains("2 expected rebuilds (inferred)"), "{text}");
     }
+
+    // The tenth origin puts the cache heading on the bottom scroll marker.
+    let mut ten = parts.to_vec();
+    for i in 0..8 {
+        ten.push(group("p", Origin::Workflow { id: i.to_string() }, 0));
+    }
+    let narrow = screen(&model("/usage origins", ten), 80, 24);
+    assert!(narrow.contains("PROMPT CACHE"), "{narrow}");
 }
 
 #[test]

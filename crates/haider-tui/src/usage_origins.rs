@@ -46,9 +46,10 @@ pub(crate) fn rows(
             Some(summary)
         });
     }
+    // The usage screen paints a scroll marker in column zero on edge rows.
     let mut lines = vec![row(
         Tone::Heading,
-        "TOKEN ORIGINS · this device · provider reports only",
+        "  TOKEN ORIGINS · this device · provider reports only",
     )];
     if origins.is_empty() {
         lines.push(row(
@@ -140,7 +141,7 @@ pub(crate) fn rows(
             ),
         ));
     }
-    lines.push(row(Tone::Heading, "PROMPT CACHE"));
+    lines.push(row(Tone::Heading, "  PROMPT CACHE"));
     cache_lines(&mut lines, cache.as_ref());
     lines
 }
