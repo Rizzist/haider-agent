@@ -1484,7 +1484,8 @@ fn refusal_keeps_the_complete_ordinary_page_at_the_model_boundary() {
         "水".repeat(12_000)
     );
     let reason = r#"{"error":{"kind":"unread_file"},"status":"rejected"}"#;
-    let mut refusal = result(format!("{reason}{}{page}", super::REFUSAL_PAGE));
+    let attachment = format!("{}{page}", super::REFUSAL_PAGE);
+    let mut refusal = result(format!("{reason}{attachment}"));
     refusal.status = ToolResultStatus::Rejected;
     for name in ["fs_edit", "fs_write", "edit", "write"] {
         let (model, truncated) = model_tool_result_preview(name, &refusal);
@@ -1492,7 +1493,7 @@ fn refusal_keeps_the_complete_ordinary_page_at_the_model_boundary() {
         assert_eq!(model, refusal.preview);
         assert_eq!(
             super::refusal_parts(name, &refusal),
-            (reason, page.as_str())
+            (reason, attachment.as_str())
         );
     }
     assert!(super::refusal_parts("process_exec", &refusal).1.is_empty());
