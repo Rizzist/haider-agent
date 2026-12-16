@@ -16,6 +16,10 @@ use crate::{AccountsResult, Vault, accounts_error};
 ///
 /// The alias is deterministic (`<provider>-env`) so callers can persist a
 /// matching descriptor. Resolution never consults the environment again.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+)]
 pub fn import_env(
     vault: &dyn Vault,
     provider: &str,

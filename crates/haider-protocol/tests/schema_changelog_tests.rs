@@ -28,6 +28,8 @@ payload_kinds! {
         EventPayload::HarnessStatus(_) => "harness_status",
         EventPayload::SessionState(_) => "session_state",
         EventPayload::RunState(_) => "run_state",
+        EventPayload::RunParked(_) => "run_parked",
+        EventPayload::RunResumed(_) => "run_resumed",
         EventPayload::RunFailed { .. } => "run_failed",
         EventPayload::ClientDiagnostic { .. } => "client_diagnostic",
         EventPayload::IdleDecayed => "idle_decayed",

@@ -5,6 +5,7 @@
 //! four effect phases. Filesystem write attribution is retained in
 //! [`ChangeLedger`] for the later verification gate.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod broker;
 mod checkpoint;
 #[cfg(test)]

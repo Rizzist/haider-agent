@@ -8,6 +8,22 @@ use haider_protocol::provider::{CapabilityDoc, UsageSource};
 use haider_provider::{FakeProvider, FakeStep, OpenAiProvider, ProviderStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+#[test]
+fn unknown_usage_reset_reprobes_without_a_total_attempt_cap() {
+    for (attempt, expected_ms) in [
+        (0, 60_000),
+        (1, 120_000),
+        (2, 240_000),
+        (3, 480_000),
+        (4, 960_000),
+        (5, 1_800_000),
+        (100, 1_800_000),
+        (u32::MAX, 1_800_000),
+    ] {
+        assert_eq!(usage_limit_reprobe_delay_ms(attempt), expected_ms);
+    }
+}
+
 struct AppendRecordingStore {
     inner: MemoryStore,
     append_calls: AtomicUsize,
@@ -407,6 +423,27 @@ fn automatic_rate_limit_retry_preserves_the_terminal_deadline_margin() {
         "the accepted run exhausted its retry budget"
     );
     assert_eq!(short.presentation.allowed_actions, vec![ErrorAction::None]);
+}
+
+#[test]
+fn usage_window_rotates_before_parking_but_plain_short_429_keeps_transient_policy() {
+    let short =
+        ProviderError::new(ProviderErrorKind::RateLimited, "429").with_retry_after_ms(Some(60_000));
+    assert!(provider_error_allows_rotation(&short));
+    assert!(short.usage_limit.is_none());
+    let plain = ProviderError::new(ProviderErrorKind::RateLimited, "429");
+    assert!(!provider_error_allows_rotation(&plain));
+
+    let typed = ProviderError::new(ProviderErrorKind::RateLimited, "usage limit").with_usage_limit(
+        Some(UsageLimitInfo {
+            window: "weekly".into(),
+            resets_at_ms: Some(1_700_000_300_000),
+            source: UsageLimitSource::BodyTyped,
+            credit_offer: false,
+        }),
+    );
+    assert!(provider_error_allows_rotation(&typed));
+    assert_eq!(typed.presentation.reset_at_ms, Some(1_700_000_300_000));
 }
 
 #[test]

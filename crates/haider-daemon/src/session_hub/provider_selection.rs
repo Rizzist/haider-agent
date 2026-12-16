@@ -7,13 +7,46 @@ use super::*;
 
 const PROJECTION: &str = "provider-selection-v1";
 // Bump when retained fields or their reduction semantics change.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
+const READER_CHECKPOINT_ROWS: u64 = 256;
+// This list affects only the fast path. Every suffix row must be present;
+// unknown or excluded kinds always use the complete journal replay below.
+const TURN_PAYLOAD_KINDS: &[&str] = &[
+    "response_started",
+    "agent_metrics",
+    "run_state",
+    "item",
+    "item_tool_call",
+    "node_committed",
+    "tool_result",
+    "effect",
+    "user_message",
+    "agent_spawned",
+    "agent_report",
+    "agent_chip_state",
+    "session_state",
+    "run_resumed",
+    "model_selected",
+    "session_provider_rebound",
+    "headless_run_configured",
+    "run_parked",
+];
 
 #[derive(Default)]
 pub(super) struct SelectionReaders {
     operations: tokio::sync::Mutex<HashMap<SessionId, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     #[cfg(test)]
     pub history_reads: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub automatic_reads: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub checkpoint_reads: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub checkpoint_writes: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub boundary_reads: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub suffix_reads: std::sync::atomic::AtomicU64,
 }
 
 impl SelectionReaders {
@@ -43,6 +76,9 @@ pub(super) struct ProviderSelectionFold {
     #[cfg(test)]
     #[serde(skip)]
     pub suffix_rows: usize,
+    // Last durable cursor; never part of the stored projection payload.
+    #[serde(skip)]
+    pub checkpoint_seq: u64,
     pub version: u32,
     pub head_seq: u64,
     pub boundary: Option<EventId>,
@@ -55,10 +91,71 @@ pub(super) struct ProviderSelectionFold {
     pub pairs: HashMap<RunId, ActiveRunOutputPairSnapshot>,
     pub pinned_at: HashMap<RunId, u64>,
     pub terminal_at: HashMap<RunId, u64>,
+    pub usage_wait_at: HashMap<RunId, u64>,
     pub first_pin_at: HashMap<RunId, u64>,
     pub epoch_origins: HashMap<u64, (u64, bool)>,
     pub changes: Vec<(u64, RunOutputPairChange)>,
     pub historical: ProviderSelectionHistory,
+}
+
+impl ProviderSelectionFold {
+    fn record_run_state(&mut self, event: &RawEnvelope) {
+        let Some(run_id) = event.run_id.as_ref() else {
+            return;
+        };
+        if event
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            == Some("run_state")
+            && let Ok(EventPayload::RunState(state)) = event.payload.decode_event()
+        {
+            if matches!(
+                state,
+                RunState::Waiting {
+                    reason: haider_protocol::state::WaitReason::UsageLimit { .. }
+                }
+            ) {
+                self.usage_wait_at.insert(run_id.clone(), event.seq);
+            }
+            self.branches
+                .entry(run_id.clone())
+                .or_insert_with(|| event.branch_id.clone());
+            if matches!(state, RunState::Queued) {
+                self.admitted.entry(run_id.clone()).or_insert(event.seq);
+            } else {
+                self.started.entry(run_id.clone()).or_insert(event.seq);
+            }
+            if state.is_terminal() {
+                self.terminal_at.insert(run_id.clone(), event.seq);
+            }
+            self.states.insert(run_id.clone(), state);
+        }
+    }
+}
+
+fn ordinary_selection_page(page: &haider_core::ReducerPage, after: u64, through: u64) -> bool {
+    // The row count and exact sequence check also detect unknown kinds,
+    // incomplete indexes, byte truncation and holes in the suffix.
+    let complete =
+        through >= after && u64::try_from(page.envelopes.len()).ok() == Some(through - after);
+    complete
+        && page.envelopes.iter().enumerate().all(|(index, event)| {
+            event.seq == after.saturating_add(index as u64).saturating_add(1)
+                && !matches!(
+                    event
+                        .payload
+                        .get("type")
+                        .and_then(serde_json::Value::as_str),
+                    Some(
+                        "model_selected"
+                            | "session_provider_rebound"
+                            | "headless_run_configured"
+                            | "run_parked"
+                    )
+                )
+                && !selection_item(event)
+        })
 }
 
 pub(super) fn selection_item(event: &RawEnvelope) -> bool {
@@ -79,7 +176,21 @@ impl SessionHub {
         &self,
         session_id: &SessionId,
     ) -> Result<ProviderSelectionFold, HaiderError> {
+        let fold = self.load_provider_selection_fold(session_id).await?;
+        self.refresh_provider_selection_fold(session_id, fold, true)
+            .await
+    }
+
+    async fn load_provider_selection_fold(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<ProviderSelectionFold, HaiderError> {
         let store = &self.inner.store;
+        #[cfg(test)]
+        self.inner
+            .selection_readers
+            .checkpoint_reads
+            .fetch_add(1, Ordering::Relaxed);
         let checkpoint = match store
             .projection_checkpoint(session_id, PROJECTION.into(), "session".into())
             .await
@@ -100,19 +211,77 @@ impl SessionHub {
                     })
             })
             .unwrap_or_default();
+        fold.checkpoint_seq = fold.head_seq;
+        Ok(fold)
+    }
+
+    async fn selection_boundary_page(
+        &self,
+        session_id: &SessionId,
+        cursor: haider_core::ReducerPageCursor,
+        read_suffix: bool,
+    ) -> Result<haider_core::ReducerPage, HaiderError> {
+        #[cfg(test)]
+        self.inner
+            .selection_readers
+            .boundary_reads
+            .fetch_add(1, Ordering::Relaxed);
+        self.inner
+            .store
+            .read_reducer_page_with_boundary_for(
+                haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+                session_id,
+                cursor,
+                if read_suffix { 256 } else { 1 },
+                if read_suffix { 1024 * 1024 } else { 1 },
+                if read_suffix {
+                    TURN_PAYLOAD_KINDS
+                } else {
+                    &["run_state"]
+                },
+            )
+            .await
+    }
+
+    async fn refresh_provider_selection_fold(
+        &self,
+        session_id: &SessionId,
+        mut fold: ProviderSelectionFold,
+        persist: bool,
+    ) -> Result<ProviderSelectionFold, HaiderError> {
         loop {
-            // A metadata-only page validates the retained prefix without
-            // decoding it. Mutation generation also catches edits before it.
-            let boundary = store
-                .read_reducer_page_with_boundary_for(
-                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+            // A warm turn can validate its prefix and read ordinary updates
+            // in the same journal transaction. Other readers need only metadata.
+            let read_suffix = !persist && fold.head_seq > 0;
+            let boundary = self
+                .selection_boundary_page(
                     session_id,
-                    haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
-                    1,
-                    1,
-                    &["run_state"],
+                    haider_core::ReducerPageCursor::fenced(
+                        if read_suffix {
+                            fold.head_seq
+                        } else {
+                            i64::MAX as u64
+                        },
+                        fold.head_seq,
+                    ),
+                    read_suffix,
                 )
                 .await?;
+            // A filtered-read fallback may lack a transactional seal. Recover
+            // the authoritative metadata before using the ordinary replay.
+            let boundary = if read_suffix
+                && boundary.observed_head.is_none()
+                && boundary.observed_mutation_generation.is_none()
+            {
+                self.selection_boundary_page(
+                    session_id,
+                    haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
+                    false,
+                )
+                .await?
+            } else {
+                boundary
+            };
             let Some((through_seq, event_id)) = boundary.observed_head.clone() else {
                 return Ok(ProviderSelectionFold::default());
             };
@@ -130,16 +299,30 @@ impl SessionHub {
             if fold.head_seq == through_seq {
                 return Ok(fold);
             }
+            if read_suffix
+                && fold.head_seq > 0
+                && ordinary_selection_page(&boundary, fold.head_seq, through_seq)
+            {
+                for event in &boundary.envelopes {
+                    fold.record_run_state(event);
+                }
+                fold.version = VERSION;
+                fold.head_seq = through_seq;
+                fold.boundary = Some(event_id);
+                fold.generation = boundary.observed_mutation_generation;
+                #[cfg(test)]
+                {
+                    fold.suffix_rows = boundary.envelopes.len();
+                }
+                return Ok(fold);
+            }
             self.advance_provider_selection(session_id, &mut fold, through_seq)
                 .await?;
-            let final_boundary = store
-                .read_reducer_page_with_boundary_for(
-                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+            let final_boundary = self
+                .selection_boundary_page(
                     session_id,
                     haider_core::ReducerPageCursor::fenced(i64::MAX as u64, through_seq),
-                    1,
-                    1,
-                    &["run_state"],
+                    false,
                 )
                 .await?;
             if !boundary
@@ -154,10 +337,41 @@ impl SessionHub {
             fold.version = VERSION;
             fold.boundary = Some(event_id.clone());
             fold.generation = boundary.observed_mutation_generation;
-            self.persist_provider_selection_fold(session_id, &fold)
-                .await?;
+            if persist {
+                self.persist_provider_selection_fold(session_id, &fold)
+                    .await?;
+                fold.checkpoint_seq = fold.head_seq;
+            }
             return Ok(fold);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selection_checkpoint_io_counts(&self) -> (u64, u64) {
+        (
+            self.inner
+                .selection_readers
+                .checkpoint_reads
+                .load(Ordering::Relaxed),
+            self.inner
+                .selection_readers
+                .checkpoint_writes
+                .load(Ordering::Relaxed),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selection_journal_io_counts(&self) -> (u64, u64) {
+        (
+            self.inner
+                .selection_readers
+                .boundary_reads
+                .load(Ordering::Relaxed),
+            self.inner
+                .selection_readers
+                .suffix_reads
+                .load(Ordering::Relaxed),
+        )
     }
 
     async fn persist_provider_selection_fold(
@@ -179,6 +393,11 @@ impl SessionHub {
                 false,
             )
         })?;
+        #[cfg(test)]
+        self.inner
+            .selection_readers
+            .checkpoint_writes
+            .fetch_add(1, Ordering::Relaxed);
         self.inner
             .store
             .put_projection_checkpoint(haider_core::SessionProjectionCheckpoint {
@@ -216,46 +435,131 @@ impl SessionHub {
         session_id: &SessionId,
         requested_run: Option<&RunId>,
     ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
+        self.read_run_output_pair_state(session_id, requested_run)
+            .await
+            .map(|(pair, _)| pair)
+    }
+
+    /// Carry the setup read into this run's resolver. Its next use still
+    /// validates the journal seal and folds every newly committed event.
+    pub(crate) async fn open_run_output_pair_reader(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> Result<(Option<ActiveRunOutputPairSnapshot>, RunOutputPairReader), HaiderError> {
+        let (pair, fold) = self
+            .read_run_output_pair_state(session_id, Some(run_id))
+            .await?;
+        Ok((
+            pair,
+            RunOutputPairReader {
+                session_id: session_id.clone(),
+                run_id: run_id.clone(),
+                fold: Some(fold),
+            },
+        ))
+    }
+
+    async fn read_run_output_pair_state(
+        &self,
+        session_id: &SessionId,
+        requested_run: Option<&RunId>,
+    ) -> Result<(Option<ActiveRunOutputPairSnapshot>, ProviderSelectionFold), HaiderError> {
         haider_platform::phase_trace::measure_active(
             haider_platform::phase_trace::Phase::ProviderSelection,
             async {
                 let _reader = self.inner.selection_readers.lock(session_id).await;
-                loop {
-                    let mut fold = self.provider_selection_fold(session_id).await?;
-                    let cached_boundaries = fold.historical.snapshots.len();
-                    let result = self
-                        .reduce_run_output_pair(session_id, requested_run, &mut fold)
-                        .await;
-                    if fold.historical.snapshots.len() == cached_boundaries {
-                        return result;
-                    }
-                    // Historical receipt witnesses are immutable under the same
-                    // journal seal as the suffix fold. Never retain one read
-                    // across a concurrent edit of that prefix.
-                    let boundary = self
-                        .inner
-                        .store
-                        .read_reducer_page_with_boundary_for(
-                            haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
-                            session_id,
-                            haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
-                            1,
-                            1,
-                            &["run_state"],
-                        )
-                        .await?;
-                    if !fold.boundary.as_ref().zip(fold.generation).is_some_and(
-                        |(id, generation)| boundary.confirms_fence(fold.head_seq, id, generation),
-                    ) {
-                        continue;
-                    }
-                    self.persist_provider_selection_fold(session_id, &fold)
-                        .await?;
-                    return result;
-                }
+                self.read_run_output_pair_fold(session_id, requested_run, None, true)
+                    .await
             },
         )
         .await
+    }
+
+    pub(crate) async fn run_output_pair_with_reader(
+        &self,
+        reader: &mut RunOutputPairReader,
+    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderSelection,
+            async {
+                let _operation = self.inner.selection_readers.lock(&reader.session_id).await;
+                let (pair, mut fold) = self
+                    .read_run_output_pair_fold(
+                        &reader.session_id,
+                        Some(&reader.run_id),
+                        reader.fold.take(),
+                        false,
+                    )
+                    .await?;
+                // Long turns keep a durable cursor within one journal page.
+                // Reusing a current checkpoint does not rewrite it.
+                if fold.head_seq.saturating_sub(fold.checkpoint_seq) >= READER_CHECKPOINT_ROWS {
+                    self.persist_provider_selection_fold(&reader.session_id, &fold)
+                        .await?;
+                    fold.checkpoint_seq = fold.head_seq;
+                }
+                reader.fold = Some(fold);
+                Ok(pair)
+            },
+        )
+        .await
+    }
+
+    async fn read_run_output_pair_fold(
+        &self,
+        session_id: &SessionId,
+        requested_run: Option<&RunId>,
+        mut cached_fold: Option<ProviderSelectionFold>,
+        persist: bool,
+    ) -> Result<(Option<ActiveRunOutputPairSnapshot>, ProviderSelectionFold), HaiderError> {
+        loop {
+            let mut fold = match cached_fold.take() {
+                Some(fold) => {
+                    self.refresh_provider_selection_fold(session_id, fold, persist)
+                        .await?
+                }
+                None if persist => self.provider_selection_fold(session_id).await?,
+                None => {
+                    let fold = self.load_provider_selection_fold(session_id).await?;
+                    self.refresh_provider_selection_fold(session_id, fold, persist)
+                        .await?
+                }
+            };
+            let cached_boundaries = fold.historical.snapshots.len();
+            let result = self
+                .reduce_run_output_pair(session_id, requested_run, &mut fold)
+                .await;
+            if fold.historical.snapshots.len() == cached_boundaries {
+                return result.map(|pair| (pair, fold));
+            }
+            // Historical receipt witnesses are immutable under the same
+            // journal seal as the suffix fold. Never retain one read
+            // across a concurrent edit of that prefix.
+            let boundary = self
+                .selection_boundary_page(
+                    session_id,
+                    haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
+                    false,
+                )
+                .await?;
+            if !fold
+                .boundary
+                .as_ref()
+                .zip(fold.generation)
+                .is_some_and(|(id, generation)| {
+                    boundary.confirms_fence(fold.head_seq, id, generation)
+                })
+            {
+                continue;
+            }
+            if persist {
+                self.persist_provider_selection_fold(session_id, &fold)
+                    .await?;
+                fold.checkpoint_seq = fold.head_seq;
+            }
+            return result.map(|pair| (pair, fold));
+        }
     }
 
     async fn selection_history_snapshot(
@@ -296,6 +600,7 @@ impl SessionHub {
             pairs,
             pinned_at,
             terminal_at,
+            usage_wait_at,
             first_pin_at,
             epoch_origins,
             changes,
@@ -386,6 +691,10 @@ impl SessionHub {
                 pairs.insert(
                     run_id.clone(),
                     ActiveRunOutputPairSnapshot {
+                        quota_budget_owned: false,
+                        quota_resume_pending: false,
+                        served_catalog_key: None,
+                        quota_budget_ceiling: None,
                         branch_id: branches.get(run_id).cloned().flatten(),
                         durably_pinned: false,
                         complete_pin: false,
@@ -440,6 +749,7 @@ impl SessionHub {
                         pair.provider.clone_from(&provider);
                         pair.model.clone_from(&model);
                         pair.resolved_model = None;
+                        pair.served_catalog_key = None;
                         pair.model_catalog_key = model_catalog_key;
                         if let Some(budget) = output_budget {
                             pair.max_tokens = budget.max_tokens;
@@ -495,12 +805,19 @@ impl SessionHub {
                         continue;
                     }
                     if let Some(pair) = pairs.get_mut(&run_id) {
+                        // Prepared selections already install the active pair
+                        // and served alias. Once quota adopts that state,
+                        // completion facts cannot reinstate an older target.
+                        if pair.quota_budget_owned {
+                            continue;
+                        }
                         if pair.provider != provider {
                             pair.route_snapshot.clear_selectors();
                         }
                         pair.provider = provider;
                         pair.model = model;
                         pair.resolved_model = None;
+                        pair.served_catalog_key = None;
                         pair.model_catalog_key = model_catalog_key;
                         if let Some(budget) = output_budget {
                             pair.max_tokens = budget.max_tokens;
@@ -515,7 +832,59 @@ impl SessionHub {
                     provider,
                     model,
                     route,
+                    served_catalog_key,
+                    quota_selection,
                 } => {
+                    if let Some(quota) = quota_selection {
+                        // Worker lease/generation validation owns the append.
+                        // A delayed quota resolution cannot undo a newer rebind.
+                        if quota.source_rebind_seq == latest_rebind_seq
+                            && route_boundary.is_some_and(|boundary| seq > boundary)
+                            && terminal_at.get(&run_id).is_none_or(|end| *end >= seq)
+                            && let (Some(pair), Some(provider), Some(model)) =
+                                (pairs.get_mut(&run_id), provider, model)
+                        {
+                            // Replay the admitted quota transition and later
+                            // rebinds when the first complete pin is a migration
+                            // checkpoint. Its tuning cannot replace this owner.
+                            pair.quota_budget_owned = true;
+                            // A crash between adoption and RunResumed must
+                            // finish this admission, rather than adopt a newer
+                            // next-turn choice. A later wait starts a new cycle.
+                            pair.quota_resume_pending =
+                                usage_wait_at.get(&run_id).is_some_and(|wait| seq > *wait);
+                            // Old quota records saved a model clamp without a
+                            // ceiling. Recover admission from the preceding run
+                            // pair, never promote that saved clamp to authority.
+                            let ceiling = quota.ceiling.unwrap_or_else(|| pair.budget_ceiling());
+                            let source = if quota.ceiling.is_none() {
+                                haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens)
+                            } else {
+                                quota.source
+                            };
+                            pair.quota_budget_ceiling = Some(ceiling);
+                            if let Some(pin) = pinned_at.get_mut(&run_id)
+                                && *pin >= seq
+                            {
+                                *pin = route_boundary.unwrap_or(*pin);
+                            }
+                            if pinned_at.get(&run_id).is_some_and(|pin| *pin < seq) {
+                                pair.provider = provider;
+                                pair.model = model;
+                                pair.resolved_model = quota.resolved_model;
+                                pair.served_catalog_key = None;
+                                pair.model_catalog_key = quota.model_catalog_key;
+                                // Legacy max_tokens is only a compatibility field.
+                                // Recovery retains the admitted ceiling, never a saved clamp.
+                                pair.max_tokens = ceiling;
+                                pair.source = Some(source);
+                                pair.route_snapshot =
+                                    haider_store::RunOutputRouteHistory::known(route);
+                                legacy_checkpoint_tainted = false;
+                            }
+                        }
+                        continue;
+                    }
                     if pinned_at.get(&run_id).is_none_or(|pin| *pin >= seq)
                         || terminal_at.get(&run_id).is_some_and(|end| *end < seq)
                     {
@@ -545,6 +914,7 @@ impl SessionHub {
                             && !pair.route_snapshot.epoch_matches(route.selection_epoch);
                         if !borrowed_epoch {
                             let unscoped_legacy = provider.is_none() || model.is_none();
+                            pair.served_catalog_key = served_catalog_key;
                             pair.route_snapshot.record_resolution(
                                 route,
                                 legacy_checkpoint_tainted && unscoped_legacy,
@@ -580,6 +950,7 @@ impl SessionHub {
                             continue;
                         }
                         last_active_rebind = seq;
+                        pair.served_catalog_key = None;
                         pair.provider.clone_from(&rebound.provider);
                         pair.route_snapshot = route.clone();
                         legacy_checkpoint_tainted = false;
@@ -588,10 +959,31 @@ impl SessionHub {
                             .as_ref()
                             .filter(|active| active.run_id == *run_id && active.model == pair.model)
                         {
-                            pair.max_tokens = active.budget.max_tokens;
-                            pair.source = Some(active.budget.source);
-                        } else if pair.durably_pinned || specs.contains_key(run_id) {
+                            // The explicit rebind admits this producer. Keeping
+                            // the previous quota account's key would reject the
+                            // authorized replacement before dispatch. Older
+                            // private facts without a key still fail closed.
+                            pair.model_catalog_key.clone_from(&active.model_catalog_key);
+                            let budget = if pair.quota_budget_owned {
+                                // Older facts may carry a saved clamp. Neither
+                                // that clamp nor a queued next-turn budget can
+                                // replace this quota run's original ceiling.
+                                haider_protocol::output_budget::SessionOutputBudgetV1 {
+                                    max_tokens: pair.budget_ceiling(),
+                                    source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens),
+                                    clamped: None,
+                                }
+                            } else {
+                                active.budget
+                            };
+                            pair.max_tokens = budget.max_tokens;
+                            pair.source = Some(budget.source);
+                        } else if pair.durably_pinned
+                            || specs.contains_key(run_id)
+                            || pair.quota_budget_owned
+                        {
                             if !pair.durably_pinned
+                                && !pair.quota_budget_owned
                                 && specs.contains_key(run_id)
                                 && started.get(run_id).is_some_and(|start| *start < seq)
                             {
@@ -641,7 +1033,7 @@ impl SessionHub {
                                     .validate_selection_with_status(
                                         &pair.provider,
                                         Some(&pair.provider),
-                                        &pair.model,
+                                        pair.model_coordinate(),
                                     )
                                     .map_err(|refusal| {
                                         HaiderError::new(
@@ -653,8 +1045,19 @@ impl SessionHub {
                                             false,
                                         )
                                     })?;
-                                let budget = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens)
-                                    .apply(selection.max_output_tokens, selection.explicit_max_output_tokens);
+                                let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens);
+                                let budget = if pair.quota_budget_owned {
+                                    source.apply_to_active(
+                                        pair.budget_ceiling(),
+                                        selection.max_output_tokens,
+                                        selection.explicit_max_output_tokens,
+                                    )
+                                } else {
+                                    source.apply(
+                                        selection.max_output_tokens,
+                                        selection.explicit_max_output_tokens,
+                                    )
+                                };
                                 pair.max_tokens = budget.max_tokens;
                                 pair.source = Some(budget.source);
                             }
@@ -685,34 +1088,18 @@ impl SessionHub {
         through_seq: u64,
     ) -> Result<(), HaiderError> {
         use haider_protocol::session::RunOutputPairPinnedV1;
-        let automatic_runs = if fold.head_seq == 0 {
-            self.inner
-                .store
-                .automatic_run_switches(session_id.clone())
-                .await?
-        } else {
-            self.inner
-                .store
-                .automatic_run_switches_after(session_id.clone(), fold.head_seq)
-                .await?
-        };
+        // Only old unowned model selections need their receipt to prove
+        // which run switched. Ordinary turn traffic never uses that lookup.
+        let legacy_after_seq = fold.head_seq;
+        let mut automatic_runs = None;
         let mut cursor = fold.head_seq;
         let mut rows_read = 0;
-        let ProviderSelectionFold {
-            states,
-            branches,
-            admitted,
-            started,
-            specs,
-            pairs,
-            pinned_at,
-            terminal_at,
-            first_pin_at,
-            epoch_origins,
-            changes,
-            ..
-        } = fold;
         while cursor < through_seq {
+            #[cfg(test)]
+            self.inner
+                .selection_readers
+                .suffix_reads
+                .fetch_add(1, Ordering::Relaxed);
             let page = self
                 .inner
                 .store
@@ -736,6 +1123,18 @@ impl SessionHub {
                     ));
                 }
                 cursor = event.seq;
+                fold.record_run_state(&event);
+                let ProviderSelectionFold {
+                    started,
+                    specs,
+                    pairs,
+                    pinned_at,
+                    usage_wait_at,
+                    first_pin_at,
+                    epoch_origins,
+                    changes,
+                    ..
+                } = fold;
                 let payload_kind = event
                     .payload
                     .get("type")
@@ -782,22 +1181,47 @@ impl SessionHub {
                 // Legacy automatic receipts prove the run owner. Ordinary
                 // selections with equal coordinates do not enter this map.
                 if event.run_id.is_none()
-                    && let Some(run_id) = automatic_runs.get(&event.seq)
                     && let Some(selected) =
                         haider_protocol::session::ModelSelected::from_payload_value(&event.payload)
                 {
-                    changes.push((
-                        event.seq,
-                        RunOutputPairChange::SwitchPrepared {
-                            run_id: run_id.clone(),
-                            model_catalog_key: selected.model_catalog_key,
-                            output_budget: None,
-                            provider: selected.provider,
-                            model: selected.model,
-                            rebind_seq: None,
-                            resolved_alias: None,
-                        },
-                    ));
+                    let automatic_runs = match &mut automatic_runs {
+                        Some(runs) => runs,
+                        empty @ None => {
+                            #[cfg(test)]
+                            self.inner
+                                .selection_readers
+                                .automatic_reads
+                                .fetch_add(1, Ordering::Relaxed);
+                            empty.insert(if legacy_after_seq == 0 {
+                                self.inner
+                                    .store
+                                    .automatic_run_switches(session_id.clone())
+                                    .await?
+                            } else {
+                                self.inner
+                                    .store
+                                    .automatic_run_switches_after(
+                                        session_id.clone(),
+                                        legacy_after_seq,
+                                    )
+                                    .await?
+                            })
+                        }
+                    };
+                    if let Some(run_id) = automatic_runs.get(&event.seq) {
+                        changes.push((
+                            event.seq,
+                            RunOutputPairChange::SwitchPrepared {
+                                run_id: run_id.clone(),
+                                model_catalog_key: selected.model_catalog_key,
+                                output_budget: None,
+                                provider: selected.provider,
+                                model: selected.model,
+                                rebind_seq: None,
+                                resolved_alias: None,
+                            },
+                        ));
+                    }
                 }
                 if let Some(run_id) = event.run_id.as_ref()
                     && let Some(rebind_seq) = event
@@ -850,25 +1274,10 @@ impl SessionHub {
                 {
                     specs.entry(run_id.clone()).or_insert(spec);
                 }
-                if event
-                    .payload
-                    .get("type")
-                    .and_then(serde_json::Value::as_str)
-                    == Some("run_state")
-                    && let Ok(EventPayload::RunState(state)) = event.payload.decode_event()
+                if payload_kind == Some("run_parked")
+                    && matches!(event.payload.decode_event(), Ok(EventPayload::RunParked(_)))
                 {
-                    branches
-                        .entry(run_id.clone())
-                        .or_insert_with(|| event.branch_id.clone());
-                    if matches!(state, RunState::Queued) {
-                        admitted.entry(run_id.clone()).or_insert(event.seq);
-                    } else {
-                        started.entry(run_id.clone()).or_insert(event.seq);
-                    }
-                    if state.is_terminal() {
-                        terminal_at.insert(run_id.clone(), event.seq);
-                    }
-                    states.insert(run_id.clone(), state);
+                    usage_wait_at.insert(run_id.clone(), event.seq);
                 }
                 if selection_item(&event)
                     && let Ok(EventPayload::Item(ItemEvent::Completed {
@@ -913,6 +1322,10 @@ impl SessionHub {
                             pairs.insert(
                                 run_id.clone(),
                                 ActiveRunOutputPairSnapshot {
+                                    quota_budget_owned: false,
+                                    quota_resume_pending: false,
+                                    served_catalog_key: None,
+                                    quota_budget_ceiling: None,
                                     branch_id: event.branch_id.clone(),
                                     durably_pinned: true,
                                     complete_pin,
@@ -942,6 +1355,22 @@ impl SessionHub {
                         == haider_protocol::session::RunOutputProviderRouteV1::RESOLVED_KIND
                         || kind == haider_protocol::session::RunOutputRouteSnapshotV1::RESOLVED_KIND
                     {
+                        let served_catalog_key = data
+                            .get("served_catalog_key")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned);
+                        let quota_selection = data
+                            .get("quota_selection")
+                            .cloned()
+                            .map(serde_json::from_value)
+                            .transpose()
+                            .map_err(|error| {
+                                HaiderError::new(
+                                    ErrorCode::StoreCorrupt,
+                                    format!("invalid quota selection: {error}"),
+                                    false,
+                                )
+                            })?;
                         let provider = data
                             .get("provider")
                             .and_then(serde_json::Value::as_str)
@@ -977,6 +1406,8 @@ impl SessionHub {
                                 provider,
                                 model,
                                 route,
+                                served_catalog_key,
+                                quota_selection,
                             },
                         ));
                     } else if kind == "run_worker_pickup_v1" {

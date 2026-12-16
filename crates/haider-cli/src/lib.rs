@@ -1,4 +1,5 @@
 //! Headless/control client; interactive code lives in the sibling payload.
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use std::process::ExitCode;
 pub(crate) mod account;
 pub(crate) mod agent;

@@ -1057,3 +1057,186 @@ async fn gemini_prepared_arena_prefix_is_created_exactly_and_reused_by_content()
         .expect("save resources");
     }
 }
+
+#[test]
+fn structured_renewing_quotas_precede_billing_prose_and_keep_throttle_controls() {
+    for (id, dimension, quota_value, expected) in [
+        (
+            "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+            "",
+            "50",
+            Some("daily"),
+        ),
+        (
+            "GenerateContentInputTokensPerModelPerDay",
+            "",
+            "50",
+            Some("daily"),
+        ),
+        (
+            "GenerateRequestsPerMonthPerProject",
+            "",
+            "50",
+            Some("monthly"),
+        ),
+        ("GenerateRequestsPer-DayPerProject", "", "50", Some("daily")),
+        ("GenerateRequestsPER_DAYPerProject", "", "50", Some("daily")),
+        ("opaque-renewing-quota", "Per_Day", "50", Some("daily")),
+        ("opaque-renewing-quota", "monthly", "50", Some("monthly")),
+        ("GenerateRequestsPerMinutePerProject", "", "50", None),
+        ("GenerateRequestsPerSecondPerProject", "", "50", None),
+        ("GenerateRequestsPerDayPerProject", "", "0", None),
+        ("GenerateRequestsPerDayPerProject", "", " 00 ", None),
+        ("GenerateRequestsPerDayPerProject", "", "0.0", None),
+        ("GenerateRequestsPerDayPerProject", "", "0e3", None),
+        ("GenerateRequestsPerDayPerProject", "", "-1", None),
+        ("GenerateRequestsPerDayPerProject", "", "NaN", None),
+        ("GenerateRequestsPerDayPerProject", "", "Infinity", None),
+        ("GenerateRequestsPerDayPerProject", "", "1.5", None),
+        ("GenerateRequestsPerDayPerProject", "", "invalid", None),
+        ("GenerateRequestsPerDayPerProject", "", "5e1", Some("daily")),
+        (
+            "GenerateRequestsPerDayPerProject",
+            "",
+            "50.0",
+            Some("daily"),
+        ),
+        ("opaque-quota", "", "50", None),
+    ] {
+        for prose in [
+            "Synthetic quota reached",
+            "Please check your plan and billing details.",
+        ] {
+            for retry in [None, Some("2s"), Some("99999999999s"), Some("bad")] {
+                let mut details = vec![
+                    serde_json::json!({"@type":"type.googleapis.com/google.rpc.QuotaFailure", "violations":[{
+                        "quotaId":id, "quotaDimensions":{"period":dimension}, "quotaValue":quota_value
+                    }]}),
+                ];
+                if let Some(retry) = retry {
+                    details.push(serde_json::json!({"@type":"type.googleapis.com/google.rpc.RetryInfo", "retryDelay":retry}));
+                }
+                let body = serde_json::json!({"error":{"status":"RESOURCE_EXHAUSTED", "message":prose, "details":details}}).to_string();
+                let error = super::replay_gemini_http_error(429, None, body.as_bytes());
+                assert_eq!(
+                    error
+                        .usage_limit
+                        .as_ref()
+                        .map(|limit| limit.window.as_str()),
+                    expected,
+                    "{body}"
+                );
+                if id.contains("PerMinute") || id.contains("PerSecond") {
+                    assert_eq!(
+                        error.kind,
+                        ProviderErrorKind::RateLimited,
+                        "short structured quotas retain bounded retry even with billing prose: {body}"
+                    );
+                }
+                if let Some(limit) = error.usage_limit {
+                    assert_eq!(limit.resets_at_ms.is_some(), retry == Some("2s"));
+                    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+                }
+            }
+        }
+    }
+    for snake_case in [false, true] {
+        for (value, expected) in [
+            (serde_json::json!(50), true),
+            (serde_json::json!(50.0), true),
+            (serde_json::json!(0), false),
+            (serde_json::json!(0.0), false),
+            (serde_json::json!(-1), false),
+            (serde_json::json!(true), false),
+            (serde_json::json!(18446744073709551615_u64), false),
+        ] {
+            let violation = if snake_case {
+                serde_json::json!({"quota_id":"opaque-quota", "quota_dimensions":{"window":"daily"}, "quota_value":value})
+            } else {
+                serde_json::json!({"quotaId":"opaque-quota", "quotaDimensions":{"window":"daily"}, "quotaValue":value})
+            };
+            let body = serde_json::json!({"error":{"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[violation]}]}}).to_string();
+            assert_eq!(
+                super::replay_gemini_http_error(429, Some("2"), body.as_bytes())
+                    .usage_limit
+                    .is_some(),
+                expected,
+                "{body}"
+            );
+        }
+    }
+    let duplicate = br#"{"error":{"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"PerDay","quota_id":"PerMinute","quotaValue":"50"}]}]}}"#;
+    assert!(
+        super::replay_gemini_http_error(429, Some("2"), duplicate)
+            .usage_limit
+            .is_none()
+    );
+    let body = br#"{"error":{"status":"RESOURCE_EXHAUSTED","message":"Billing account has been disabled","details":[]}}"#;
+    let error = super::replay_gemini_http_error(429, None, body);
+    assert_eq!(error.kind, ProviderErrorKind::QuotaExhausted);
+    assert!(error.usage_limit.is_none());
+    for status in [401, 403] {
+        let body = br#"{"error":{"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDay","quotaValue":"50"}]}]}}"#;
+        let error = super::replay_gemini_http_error(status, Some("2"), body);
+        assert_eq!(
+            error.kind,
+            if status == 401 {
+                ProviderErrorKind::Authentication
+            } else {
+                ProviderErrorKind::PermissionDenied
+            }
+        );
+        assert!(error.usage_limit.is_none());
+    }
+    for id in ["GenerateRequestsPerMinute", "GenerateRequestsPerDay"] {
+        let body = serde_json::json!({"error":{"status":"RESOURCE_EXHAUSTED","details":[
+            {"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":id,"quotaValue":"50"}]},
+            {"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"BILLING_DISABLED"}
+        ]}}).to_string();
+        let error = super::replay_gemini_http_error(429, None, body.as_bytes());
+        assert_eq!(error.kind, ProviderErrorKind::QuotaExhausted);
+        assert!(error.usage_limit.is_none());
+    }
+    let body = br#"{"error":{"status":"RESOURCE_EXHAUSTED","details":[{"@type":"fakegoogle.rpc.QuotaFailure","violations":[{"quotaId":"PerDay"}]}]}}"#;
+    assert!(
+        super::replay_gemini_http_error(429, None, body)
+            .usage_limit
+            .is_none()
+    );
+}
+
+#[test]
+fn structured_quota_value_keeps_exact_protojson_integer_boundaries() {
+    for (literal, expected) in [
+        ("50.0", true),
+        ("5e1", true),
+        ("100e-1", true),
+        ("9223372036854775807", true),
+        ("9223372036854775807.0", true),
+        ("9.223372036854775807e18", true),
+        (r#""9223372036854775807e0""#, true),
+        ("9223372036854775808", false),
+        ("9.223372036854775808e18", false),
+        ("50.00000000000000001", false),
+        (r#""50.00000000000000001""#, false),
+        ("0.99999999999999999", false),
+        (r#""0.99999999999999999""#, false),
+        ("0e100", false),
+        ("-1e0", false),
+        ("1e-1", false),
+        ("1e400", false),
+        (r#""1e-400""#, false),
+        (r#""1e99999999999999999999""#, false),
+        (r#""1.2.3""#, false),
+        (r#""1.""#, false),
+        (r#""1.e2""#, false),
+        ("true", false),
+        ("{}", false),
+    ] {
+        let body = format!(
+            r#"{{"error":{{"status":"RESOURCE_EXHAUSTED","details":[{{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{{"quotaId":"GenerateRequestsPerDay","quotaValue":{literal}}}]}}]}}}}"#
+        );
+        let error = super::replay_gemini_http_error(429, Some("2"), body.as_bytes());
+        assert_eq!(error.usage_limit.is_some(), expected, "{body}");
+    }
+}

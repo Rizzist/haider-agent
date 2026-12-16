@@ -5,6 +5,7 @@
 //! daemon detachment, descriptor hygiene, process signalling, and shutdown
 //! delivery preserve the pre-abstraction implementations exactly.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod native_temp;
 pub use native_temp::native_temp_directory;
 #[cfg(target_os = "android")]
@@ -79,8 +80,8 @@ pub use ipc::{
     validate_unix_socket_path, write_immediate,
 };
 pub use local_date::{
-    CivilDateError, CivilDateSample, civil_from_unix_days, local_utc_offset_seconds,
-    sample_local_civil_date, sample_utc_civil_date, sample_with_offset,
+    CivilDateError, CivilDateSample, civil_from_unix_days, local_offset_at_seconds,
+    local_utc_offset_seconds, sample_local_civil_date, sample_utc_civil_date, sample_with_offset,
 };
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub use process::process_group_has_live_member;

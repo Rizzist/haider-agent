@@ -1,5 +1,6 @@
 //! Replay a caller-supplied, sanitized journal through the shipping live loop.
 //! No daemon, provider or credential storage is opened by this probe.
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use haider_protocol::envelope::RawEnvelope;
 use haider_protocol::ids::SessionId;
 use haider_rpc::AttachmentId;

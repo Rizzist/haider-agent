@@ -328,6 +328,19 @@ fn accepted_and_envelopes(stdout: &[u8]) -> (serde_json::Value, Vec<serde_json::
     assert!(!records.is_empty(), "JSONL stream has no records");
     let accepted = records.remove(0);
     assert_eq!(accepted["event"], "accepted");
+    let final_result = records.pop().expect("final run object");
+    assert_eq!(final_result["schema"], "haider.run.v1");
+    assert_eq!(final_result["session_id"], accepted["session_id"]);
+    assert_eq!(
+        final_result["run_id"].as_str(),
+        records.iter().find_map(|record| record["run_id"].as_str())
+    );
+    assert_eq!(final_result["limit_waits"], serde_json::json!([]));
+    assert!(
+        records
+            .iter()
+            .all(|record| record["seq"].as_u64().is_some())
+    );
     assert_eq!(accepted["head_seq"], records[0]["seq"]);
     assert!(
         records
@@ -434,6 +447,23 @@ fn normalize_jsonl(stdout: &[u8], workspace: &Path, replacements: &[(&str, &str)
         normalized.push('\n');
     }
     normalized
+}
+
+/// Existing event goldens pin the acceptance record and every journal envelope.
+/// Validate the additive final summary separately without rewriting those pins.
+fn normalize_completed_run_jsonl(
+    stdout: &[u8],
+    workspace: &Path,
+    replacements: &[(&str, &str)],
+) -> String {
+    accepted_and_envelopes(stdout);
+    let text = std::str::from_utf8(stdout).expect("UTF-8 JSONL");
+    let final_record_start = text
+        .trim_end_matches('\n')
+        .rfind('\n')
+        .expect("acceptance and envelope records before the final summary")
+        + 1;
+    normalize_jsonl(&stdout[..final_record_start], workspace, replacements)
 }
 
 fn fixture_path(name: &str) -> PathBuf {
@@ -798,7 +828,7 @@ fn run_jsonl_text_turn_matches_the_normalized_golden() {
 
     assert_golden(
         "run_jsonl_text_turn.jsonl",
-        &normalize_jsonl(&output.stdout, &profile.workspace, &[]),
+        &normalize_completed_run_jsonl(&output.stdout, &profile.workspace, &[]),
     );
 }
 
@@ -870,7 +900,7 @@ fn run_jsonl_tool_turn_matches_the_normalized_golden() {
 
     assert_golden(
         "run_jsonl_tool_turn.jsonl",
-        &normalize_jsonl(
+        &normalize_completed_run_jsonl(
             &output.stdout,
             &profile.workspace,
             &[(GOLDEN_EXEC_COMMAND, "<CMD>")],

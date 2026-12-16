@@ -21,6 +21,32 @@ them and because the changelog pin needs a complete current kind set.
 
 `SCHEMA_VERSION` remains 1 (`crates/haider-protocol/src/envelope.rs:14-16`).
 
+### v0.0.973 — provider usage-window parking
+
+`model_selected` may carry `quota_wait: {run_id, parked_seq, source_rebind_seq}`. The daemon
+captures this binding when it admits the command, before catalog refresh or
+other asynchronous work. A null or absent binding remains next-turn intent;
+a binding for an earlier park cannot select the route for a later quota wait.
+The captured provider-switch generation also prevents a delayed choice from
+overriding a newer explicit provider switch. A choice newly bound after that
+switch remains eligible for the current wait.
+Previous same-schema readers ignore this additive field. Older choices without
+it remain valid next-turn settings, but commit order supplies no wait ownership.
+
+Additive `payload:run_parked` and `payload:run_resumed` kinds describe a live run
+waiting for a provider quota reset. `RunState::Waiting` gains the
+`usage_limit` reason with `until_ms`, `window`, `provider`, local `account`
+alias, `source`, and informational `credit_offer`. `run_resumed.cause` is
+`reset`, `reprobe`, `switch`, `account_rotated`, or `user_resume`.
+The resume event also repeats `until_ms`, `window`, `source`, `provider`, and
+the local account alias so event-only readers have typed reset coordinates.
+`haider.run.v1` gains `limit_waits`, and JSONL gains an optional final
+`haider.run.v1` trailer after its terminal envelope. Old readers preserve
+unknown raw payloads and ignore unknown summary fields; no RPC method or
+schema-version bump is needed.
+`run_parked` may carry the selected `model`; direct account snapshots may
+carry `limited.window` and `limited.reset_unknown` alongside `until_ms`.
+
 ### v0.0.973 — subagent handles and stop semantics
 
 Owner decision 2026-09-25 (973-LANES.md, "subagent stop semantics"). All
@@ -146,6 +172,7 @@ no-progress detection. This part adds or removes no field or kind;
 - Subagent depth is unbounded by default. The `recursion_depth_limit` tool
   rejection appears only when the operator sets `HAIDER_SUBAGENT_MAX_DEPTH`
   to a positive integer; its `limit` field reports that configured value.
+
 ### v0.0.973 — durable run output pair
 
 Additive, UI-hidden and prompt-omitted extension `run_output_pair_pinned_v1` records
@@ -161,8 +188,18 @@ a missing snapshot requires historical reconstruction. `provider_route` remains
 the explicit-rebind compatibility projection. These contain no credentials.
 The hidden, prompt-omitted `run_output_route_snapshot_v1` records owned route
 observations even without a rebind id; `run_output_route_resolved_v1` retains
-the older explicit-rebind shape. These update only the run's route. They never
-borrow later session selectors or epochs. Legacy history that cannot prove the
+the older explicit-rebind shape. Ordinary observations update only the run's
+route. They never borrow later session selectors or epochs. An admitted quota
+choice adds optional `quota_selection` metadata (`source_rebind_seq`,
+`max_tokens`, `source`, `ceiling`, `resolved_model`, and `model_catalog_key`) to
+the same route extension. The last two fields default to absent and are omitted
+when absent. It adopts the run's provider/model, admitted model coordinate,
+catalog producer, served alias and active budget together, behind the
+existing generation and rebind fences. Later ordinary choices remain next-turn
+intent. The original budget ceiling permits restoration after a model clamp
+without expanding a derived active budget. Previous readers ignore this
+additive metadata; no new extension kind or schema version is introduced.
+Legacy history that cannot prove the
 boundary fails with `StoreCorrupt` and `run-route-history-unavailable` rather
 than borrowing the current session. Later turns resolve their own selections.
 These remain existing Extension items with additive JSON fields, decodable
@@ -1083,3 +1120,68 @@ The automatic selection fact also carries an optional `automatic_output_budget`
 when its target has an effective budget. Run recovery consumes it at the prepared
 switch boundary, before the later Core completion fact, under the same route
 ownership fence. Older readers ignore the additive key.
+
+
+### Schema 34 (unreleased): account catalog and lifecycle changes pending
+
+`account_catalog_updates` records exact producer scopes in SQLite. An IMMEDIATE
+transaction commits the pending record before any catalog or negative-evidence
+write. Failed writes, failed publication and restart retain it. Only a completed
+durable update and publication retire it. Startup restores refusal and schedules
+a fresh refresh for each still-current account; conditional revalidation cannot
+reuse an unproven catalog. Old catalog rows and admission ceilings are unchanged.
+
+Schema 33 profiles migrate additively through migration 34. Schema 33 daemons
+refuse schema 34 profiles through the existing newer-schema check; they cannot
+safely enforce the durable pending rule. No automatic downgrade is supported.
+
+Schema 34 also distinguishes `catalog` and `lifecycle` records in the same
+`account_catalog_updates` table. The primary key is `(scope, kind)`. A lifecycle
+record includes the management revision preceding the change and commits in an
+IMMEDIATE transaction before descriptor, vault or provider configuration writes.
+Catalog completion cannot clear it. Dispatch reads current membership and identity
+from the persistence authority, independently of management publication. Removal,
+changed identity/source, unusable credentials and provider changes refuse pending
+completion. Default selection, display labels and proven same-identity refreshes
+do not create lifecycle records. Startup rolls forward receipts; records remain
+until pruning, revision finalization and management publication succeed.
+
+This extends the unreleased migration 34 and fresh schema together; migration 33
+data is preserved. Released daemons use an older schema and refuse these profiles
+through the newer-schema check. No persisted session enum or effective request
+budget is added.
+
+Lifecycle records fence both retired and incoming scopes before persistence.
+The existing opaque catalog coordinate also binds the serving API family and,
+when a public or offline catalog is shared, the serving account incarnation.
+Shared catalog facts stay shared. These are admission coordinates, with no
+effective budget stored. Earlier unreleased coordinates that cannot prove this
+source require model reselection. Existing providers reject an API-family change;
+remove-and-recreate source changes receive distinct admission coordinates.
+
+A stored serving account remains bound when the provider permits requests
+without credentials. Credential-free adapters have no account incarnation.
+Startup schedules discovery for the `catalog` kind and reconciles the `lifecycle`
+kind through checked pruning and a successful management publication. Changes
+without a management receipt advance that recovery publication before clearing.
+
+Provider catalog scopes add optional `source_key` and `target_incarnation`
+fields. The existing `key` remains the opaque admission coordinate. Fact-owner
+`account_alias` and `account_incarnation` retain their previous meaning: shared
+public or maintained facts have no account owner. `source_key` independently
+identifies those facts' configured source; switching the serving default cannot
+relabel their source. `target_incarnation` binds an actual serving credential
+without making it the owner of shared facts. Legacy scope JSON still decodes;
+older clients ignore the additive fields. No SQLite migration is needed for
+these optional RPC fields.
+
+The unreleased schema-34 pending row also keeps optional `account_state` and
+`provider_state` witnesses. They contain target coordinates and hashes of the
+intended dispatch state, with no credential material or effective budget.
+Account and provider obligations remain independent within the same row.
+Every new attempt records the current management revision before persistence.
+Startup clears a current target's record only after its intended state, receipts,
+pruning and a later publication all agree. An unchanged old target after a failed
+write remains refused; an unrelated default, label or provider publication cannot
+complete that account change. A retired target can finish reconciliation because
+its admission coordinate no longer names a usable account or source.

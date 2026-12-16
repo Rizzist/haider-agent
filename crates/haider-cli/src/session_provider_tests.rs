@@ -5,6 +5,7 @@ fn active_rebind_notice_reports_only_the_active_clamp() {
         OutputBudgetClampV1, SessionOutputBudgetSourceV1, SessionOutputBudgetV1,
     };
     let mut active = haider_protocol::session::ActiveRunOutputBudgetV1 {
+        model_catalog_key: None,
         run_id: haider_protocol::ids::RunId::new("run-b"),
         model: "small".into(),
         budget: SessionOutputBudgetV1 {

@@ -86,6 +86,8 @@ fn provider_summary(
 fn private_summary(incarnation: u64, model: &str) -> haider_rpc::ProviderSummaryWire {
     let mut summary = provider_summary("custom", &[model], model);
     summary.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: format!("synthetic-producer-{incarnation}"),
         account_alias: Some("work".into()),
         account_incarnation: Some(incarnation),
@@ -1083,6 +1085,8 @@ fn anonymous_catalog_is_not_owned_by_the_account_row_waiting_to_be_removed() {
     let mut anonymous = private_summary(2, "anonymous-current");
     anonymous.auth_methods.clear();
     anonymous.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "synthetic-anonymous-origin".into(),
         account_alias: None,
         account_incarnation: None,
@@ -1999,7 +2003,7 @@ fn tui_ages_configured_absence_with_shared_policy_and_matching_account_proof() {
                 for anonymous in [false, true] {
                     for status in [
                         CredentialStatus::Ok,
-                        CredentialStatus::Limited { until_ms: u64::MAX },
+                        CredentialStatus::Limited { until_ms: u64::MAX, window: None, reset_unknown: false, additional_windows: vec![] },
                         CredentialStatus::Expired,
                         CredentialStatus::Revoked,
                         CredentialStatus::NeedsAttention {
@@ -2333,7 +2337,7 @@ fn tui_ages_configured_absence_with_shared_policy_and_matching_account_proof() {
                             ("ok", Some(CredentialStatus::Ok), true),
                             (
                                 "limited",
-                                Some(CredentialStatus::Limited { until_ms: u64::MAX }),
+                                Some(CredentialStatus::Limited { until_ms: u64::MAX, window: None, reset_unknown: false, additional_windows: vec![] }),
                                 true,
                             ),
                             ("expired", Some(CredentialStatus::Expired), true),
@@ -2385,6 +2389,8 @@ fn tui_ages_configured_absence_with_shared_policy_and_matching_account_proof() {
                             } else {
                                 summary.auth_methods = vec![AuthMethod::ApiKey];
                                 summary.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+                                    target_incarnation: None,
+                                    source_key: None,
                                     key: "synthetic-producer-1".into(),
                                     account_alias: Some("work".into()),
                                     account_incarnation: Some(1),

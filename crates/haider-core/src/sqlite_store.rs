@@ -16,7 +16,7 @@ use haider_protocol::checkpoint::{CheckpointCursor, CheckpointListPage, Checkpoi
 use haider_protocol::envelope::RawEnvelope;
 use haider_protocol::error::{ErrorAction, ErrorCode, ErrorPresentation, ErrorScope, HaiderError};
 use haider_protocol::ids::{
-    AgentId, ArtifactRef, BranchId, CheckpointId, GraphId, RunId, SessionId,
+    AgentId, ArtifactRef, BranchId, CheckpointId, CredentialAlias, GraphId, RunId, SessionId,
 };
 use haider_protocol::session::SessionMetadataV1;
 use haider_store::{
@@ -67,6 +67,7 @@ struct StoreOwner {
     store: Mutex<Option<Store>>,
     fault: tokio::sync::watch::Sender<Option<ProfileStoreFault>>,
     hook_dispatch_decode_count: AtomicU64,
+    account_revision_epoch: AtomicU64,
     #[cfg(test)]
     injected_append_error: Mutex<Option<HaiderError>>,
     #[cfg(test)]
@@ -171,6 +172,7 @@ impl SqliteStoreHandle {
                 store: Mutex::new(Some(store)),
                 fault,
                 hook_dispatch_decode_count: AtomicU64::new(0),
+                account_revision_epoch: AtomicU64::new(0),
                 #[cfg(test)]
                 injected_append_error: Mutex::new(None),
                 #[cfg(test)]
@@ -1278,6 +1280,28 @@ impl SqliteStoreHandle {
         .await
     }
 
+    /// Recover an admitted provider command without deriving a new default.
+    pub async fn provider_command_selection(
+        &self,
+        command_id: String,
+        session_id: SessionId,
+        provider: String,
+        confirm_new_epoch: bool,
+    ) -> Result<Option<haider_store::AdmittedModelChoice>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.provider_command_selection(
+                    &command_id,
+                    &session_id,
+                    &provider,
+                    confirm_new_epoch,
+                )
+            })
+        })
+        .await
+    }
+
     /// Preflights a durable `session.select_model` receipt (R2 replay).
     pub async fn session_select_model_receipt(
         &self,
@@ -1289,6 +1313,32 @@ impl SqliteStoreHandle {
         run_blocking(move || {
             owner.with_store(|store| {
                 store.session_select_model_receipt(&command_id, &request_digest, &request_json)
+            })
+        })
+        .await
+    }
+
+    /// Persists the first admission before asynchronous model validation.
+    pub async fn admit_session_model_choice(
+        &self,
+        command_id: String,
+        request_digest: String,
+        request_json: String,
+        session_id: SessionId,
+        worker_generation: u64,
+        quota_wait: Option<haider_protocol::session::QuotaWaitChoiceV1>,
+    ) -> Result<Option<haider_protocol::session::QuotaWaitChoiceV1>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.admit_session_model_choice(
+                    &command_id,
+                    &request_digest,
+                    &request_json,
+                    &session_id,
+                    worker_generation,
+                    quota_wait,
+                )
             })
         })
         .await
@@ -1824,6 +1874,10 @@ impl SqliteStoreHandle {
 
     /// Blocking-pool adapter for `Store::login_claim_receipt` (transaction A
     /// of the R10 two-transaction login shape).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn login_claim_receipt(
         &self,
         command_id: String,
@@ -1832,7 +1886,7 @@ impl SqliteStoreHandle {
     ) -> Result<haider_store::LoginClaim, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| {
+            owner.with_account_revision_write(|store| {
                 store.login_claim_receipt(&command_id, &request_digest, &request_json)
             })
         })
@@ -1841,6 +1895,10 @@ impl SqliteStoreHandle {
 
     /// Blocking-pool adapter for `Store::finalize_login_receipt`
     /// (transaction B: committed).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_login_receipt(
         &self,
         command_id: String,
@@ -1848,13 +1906,19 @@ impl SqliteStoreHandle {
     ) -> Result<u64, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| store.finalize_login_receipt(&command_id, &response))
+            owner.with_account_revision_write(|store| {
+                store.finalize_login_receipt(&command_id, &response)
+            })
         })
         .await
     }
 
     /// Blocking-pool adapter for `Store::fail_login_receipt` (definitive
     /// 401/403 outcomes).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn fail_login_receipt(
         &self,
         command_id: String,
@@ -1862,7 +1926,9 @@ impl SqliteStoreHandle {
     ) -> Result<(), HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| store.fail_login_receipt(&command_id, &failure))
+            owner.with_account_revision_write(|store| {
+                store.fail_login_receipt(&command_id, &failure)
+            })
         })
         .await
     }
@@ -1874,6 +1940,10 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(|store| store.login_receipts())).await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn account_add_claim_receipt(
         &self,
         command_id: String,
@@ -1882,13 +1952,17 @@ impl SqliteStoreHandle {
     ) -> Result<haider_store::AccountAddClaim, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| {
+            owner.with_account_revision_write(|store| {
                 store.account_add_claim_receipt(&command_id, &request_digest, &request_json)
             })
         })
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn prepare_account_add_target(
         &self,
         command_id: String,
@@ -1901,6 +1975,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_account_add_receipt(
         &self,
         command_id: String,
@@ -1908,9 +1986,58 @@ impl SqliteStoreHandle {
     ) -> Result<u64, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| store.finalize_account_add_receipt(&command_id, &response))
+            owner.with_account_revision_write(|store| {
+                store.finalize_account_add_receipt(&command_id, &response)
+            })
         })
         .await
+    }
+
+    pub async fn account_incarnation_revision(
+        &self,
+        alias: &CredentialAlias,
+    ) -> Result<Option<u64>, HaiderError> {
+        self.read_account_incarnation(alias, Store::account_incarnation_revision)
+            .await
+    }
+
+    /// Pending external intakes have no usable meter incarnation. The same
+    /// completed-read fence covers claim, failure and finalization boundaries.
+    pub async fn account_meter_incarnation(
+        &self,
+        alias: &CredentialAlias,
+    ) -> Result<Option<haider_store::AccountMeterIncarnation>, HaiderError> {
+        self.read_account_incarnation(alias, Store::account_meter_incarnation)
+            .await
+    }
+
+    async fn read_account_incarnation<T: Send + 'static>(
+        &self,
+        alias: &CredentialAlias,
+        read: fn(&Store, &CredentialAlias) -> Result<T, HaiderError>,
+    ) -> Result<T, HaiderError> {
+        let owner = self.owner.clone();
+        let alias = alias.clone();
+        loop {
+            let owner = owner.clone();
+            let alias = alias.clone();
+            let (revision, epoch) = run_blocking(move || {
+                owner.with_store(|store| {
+                    let revision = read(store, &alias)?;
+                    Ok((
+                        revision,
+                        owner.account_revision_epoch.load(Ordering::Relaxed),
+                    ))
+                })
+            })
+            .await?;
+            // An account revision may change after the blocking read completes but
+            // before this future is polled. Repeat that retired read without
+            // taking a SQLite lock on the runtime thread.
+            if self.owner.account_revision_epoch.load(Ordering::Acquire) == epoch {
+                return Ok(revision);
+            }
+        }
     }
 
     pub async fn account_add_receipts(
@@ -1921,6 +2048,10 @@ impl SqliteStoreHandle {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn management_claim_receipt<T>(
         &self,
         command_id: String,
@@ -1974,6 +2105,10 @@ impl SqliteStoreHandle {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn account_remove_claim_receipt<T>(
         &self,
         command_id: String,
@@ -2006,6 +2141,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_management_receipt<T>(
         &self,
         command_id: String,
@@ -2025,6 +2164,10 @@ impl SqliteStoreHandle {
     }
 
     /// Commit provider trust and all of its session journal entries together.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_provider_trust_receipt<T>(
         &self,
         command_id: String,
@@ -2051,6 +2194,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_account_remove_receipt<T>(
         &self,
         command_id: String,
@@ -2066,6 +2213,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_provider_remove_receipt<T>(
         &self,
         command_id: String,
@@ -2119,6 +2270,10 @@ impl SqliteStoreHandle {
 
     /// Advances the revision for an actor-owned transition without a command
     /// receipt. Durable management commands use their atomic finalizers.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn advance_management_revision(&self) -> Result<u64, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
@@ -2410,6 +2565,95 @@ impl SqliteStoreHandle {
         .await
     }
 
+    pub async fn pending_account_catalog_updates(&self) -> Result<Vec<String>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || owner.with_store(Store::pending_account_catalog_updates)).await
+    }
+
+    pub async fn pending_account_catalog_refreshes(&self) -> Result<Vec<String>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || owner.with_store(Store::pending_account_catalog_refreshes)).await
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
+    pub async fn set_account_catalog_update_pending(
+        &self,
+        scope: String,
+        pending: bool,
+    ) -> Result<(), HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.set_account_catalog_update_pending(&scope, pending))
+        })
+        .await
+    }
+
+    /// Synchronous persistence port for the account actor's synchronous
+    /// descriptor/registry stores. The fence commits before either file changes.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
+    pub fn begin_account_lifecycle_change_blocking(&self, scope: &str) -> Result<(), HaiderError> {
+        self.owner
+            .with_store(|store| store.begin_account_lifecycle_change(scope))
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
+    pub fn begin_account_lifecycle_change_with_state_blocking(
+        &self,
+        scope: &str,
+        account_state: Option<&str>,
+        provider_state: Option<&str>,
+    ) -> Result<(), HaiderError> {
+        self.owner.with_store(|store| {
+            store.begin_account_lifecycle_change_with_state(scope, account_state, provider_state)
+        })
+    }
+
+    /// Synchronous account persistence port for an explicit intake retry.
+    pub fn pending_account_lifecycle_change_states_blocking(
+        &self,
+    ) -> Result<Vec<haider_store::AccountLifecycleChangeState>, HaiderError> {
+        self.owner
+            .with_store(Store::pending_account_lifecycle_change_states)
+    }
+
+    pub async fn pending_account_lifecycle_change_states(
+        &self,
+    ) -> Result<Vec<haider_store::AccountLifecycleChangeState>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || owner.with_store(Store::pending_account_lifecycle_change_states)).await
+    }
+
+    pub async fn pending_account_lifecycle_changes(
+        &self,
+    ) -> Result<Vec<(String, u64)>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || owner.with_store(Store::pending_account_lifecycle_changes)).await
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
+    pub async fn complete_account_lifecycle_change(
+        &self,
+        scope: String,
+    ) -> Result<(), HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.complete_account_lifecycle_change(&scope))
+        })
+        .await
+    }
+
     pub async fn provider_models(
         &self,
         provider: String,
@@ -2418,6 +2662,10 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(|store| store.provider_models(&provider))).await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn prune_provider_model_caches(
         &self,
         keep_account_keys: Vec<String>,
@@ -2432,6 +2680,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn delete_provider_models(&self, provider: String) -> Result<(), HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || owner.with_store(|store| store.delete_provider_models(&provider)))
@@ -2439,6 +2691,10 @@ impl SqliteStoreHandle {
     }
 
     /// Replaces a provider's durable last-known model catalog.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn put_provider_models(
         &self,
         provider: String,
@@ -2457,6 +2713,10 @@ impl SqliteStoreHandle {
 
     /// Atomically replaces a provider catalog and advances the management
     /// revision for publication.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn put_provider_models_and_advance_management_revision(
         &self,
         provider: String,
@@ -2480,6 +2740,10 @@ impl SqliteStoreHandle {
 
     /// Idempotently repairs a committed pre-v6 management receipt that has no
     /// final revision yet.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn ensure_committed_management_revision(
         &self,
         command_id: String,
@@ -2487,7 +2751,7 @@ impl SqliteStoreHandle {
     ) -> Result<u64, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| {
+            owner.with_account_revision_write(|store| {
                 store.ensure_committed_management_revision(&command_id, &method)
             })
         })
@@ -3770,6 +4034,18 @@ impl CasSink for SqliteStoreHandle {
 }
 
 impl StoreOwner {
+    fn with_account_revision_write<T>(
+        &self,
+        operation: impl FnOnce(&Store) -> Result<T, HaiderError>,
+    ) -> Result<T, HaiderError> {
+        self.with_store(|store| {
+            // Advance under the same lock as revision reads, before the
+            // operation, so failed attempts also refresh completed reads.
+            self.account_revision_epoch.fetch_add(1, Ordering::Release);
+            operation(store)
+        })
+    }
+
     fn with_store<T>(
         &self,
         operation: impl FnOnce(&Store) -> Result<T, HaiderError>,
@@ -4076,5 +4352,503 @@ mod error_wave_tests {
             "healthy write clears latch"
         );
         handle.close().await.expect("close");
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod account_read_completion_tests {
+    use super::*;
+    use std::future::Future;
+    use std::sync::Condvar;
+    use std::task::{Context, Waker};
+
+    #[derive(Clone, Copy)]
+    enum Change {
+        AddReplacement,
+        LoginReplacement,
+        AddReplay,
+        LoginReplay,
+        OtherAlias,
+        RejectedIntake,
+        Unchanged,
+        LegacyAddRepair,
+        LegacyLoginRepair,
+        OtherAliasRepair,
+        RepairReplay,
+        RejectedRepair,
+    }
+
+    struct ReleaseWorker(Arc<(Mutex<bool>, Condvar)>);
+
+    impl Drop for ReleaseWorker {
+        fn drop(&mut self) {
+            let mut release = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+            *release = true;
+            self.0.1.notify_one();
+        }
+    }
+
+    fn completed_meter_read_observes_intake(login: bool, other_alias: bool, reject: bool) {
+        let root = tempfile::tempdir().expect("profile");
+        tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(async {
+                let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+                let alias = CredentialAlias::new("completed-read-alias");
+                let first = add(&store, "original", alias.as_str()).await;
+                if reject {
+                    store
+                        .login_claim_receipt(
+                            "pending".into(),
+                            "pending".into(),
+                            serde_json::json!({"physical_alias": alias}).to_string(),
+                        )
+                        .await
+                        .expect("claim before pending read");
+                }
+                let gate = Arc::new((Mutex::new(false), Condvar::new()));
+                let release = ReleaseWorker(gate.clone());
+                let (entered, occupying) = tokio::sync::oneshot::channel();
+                let worker = tokio::task::spawn_blocking(move || {
+                    entered.send(()).expect("worker entered");
+                    let mut ready = gate.0.lock().expect("gate");
+                    while !*ready {
+                        ready = gate.1.wait(ready).expect("wait");
+                    }
+                });
+                occupying.await.expect("occupied");
+                let mut read = Box::pin(store.account_meter_incarnation(&alias));
+                let mut context = Context::from_waker(Waker::noop());
+                assert!(read.as_mut().poll(&mut context).is_pending());
+                let sentinel = tokio::task::spawn_blocking(|| ());
+                drop(release);
+                sentinel.await.expect("read completed");
+                worker.await.expect("released");
+                let target = if other_alias {
+                    "other-alias"
+                } else {
+                    alias.as_str()
+                };
+                let request = if login {
+                    serde_json::json!({"physical_alias": target})
+                } else {
+                    serde_json::json!({"alias": target})
+                }
+                .to_string();
+                if login && !reject {
+                    store
+                        .login_claim_receipt("pending".into(), "pending".into(), request)
+                        .await
+                        .expect("claim login");
+                } else if !reject {
+                    store
+                        .account_add_claim_receipt("pending".into(), "pending".into(), request)
+                        .await
+                        .expect("claim OAuth");
+                }
+                if reject {
+                    store
+                        .fail_login_receipt(
+                            "pending".into(),
+                            haider_store::LoginReceiptFailure {
+                                code: "UNAUTHORIZED".into(),
+                                message: "synthetic rejection".into(),
+                            },
+                        )
+                        .await
+                        .expect("reject");
+                }
+                let current = read.await.expect("completed read");
+                if other_alias || reject {
+                    assert_eq!(
+                        current.expect("original incarnation remains").revision,
+                        Some(first)
+                    );
+                } else {
+                    assert!(
+                        current.is_none(),
+                        "completed stable read must observe the new pending intake"
+                    );
+                }
+                store.close().await.expect("close");
+            });
+    }
+
+    #[test]
+    fn intake_meter_completed_read_observes_api_claim() {
+        completed_meter_read_observes_intake(true, false, false);
+    }
+
+    #[test]
+    fn intake_meter_completed_read_observes_oauth_claim() {
+        completed_meter_read_observes_intake(false, false, false);
+    }
+
+    #[test]
+    fn intake_meter_completed_read_preserves_other_alias() {
+        completed_meter_read_observes_intake(false, true, false);
+    }
+
+    #[test]
+    fn intake_meter_completed_read_preserves_rejected_login() {
+        completed_meter_read_observes_intake(true, false, true);
+    }
+
+    fn descriptor(alias: &str) -> haider_protocol::credential::CredentialDescriptor {
+        use haider_protocol::credential::{AuthMethod, CredentialDescriptor, CredentialStatus};
+        CredentialDescriptor {
+            credential_digest: None,
+            incarnation: 0,
+            alias: CredentialAlias::new(alias),
+            provider: "fake-provider".into(),
+            base_url: None,
+            auth_method: AuthMethod::ApiKey,
+            identity: "synthetic@example.invalid".into(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        }
+    }
+
+    async fn add(store: &SqliteStoreHandle, command: &str, alias: &str) -> u64 {
+        store
+            .account_add_claim_receipt(command.into(), command.into(), "{}".into())
+            .await
+            .expect("claim synthetic add");
+        store
+            .finalize_account_add_receipt(
+                command.into(),
+                haider_store::AccountAddReceiptResponse {
+                    descriptor: descriptor(alias),
+                },
+            )
+            .await
+            .expect("commit synthetic add")
+    }
+
+    async fn login(store: &SqliteStoreHandle, command: &str, alias: &str) -> u64 {
+        store
+            .login_claim_receipt(command.into(), command.into(), "{}".into())
+            .await
+            .expect("claim synthetic login");
+        store
+            .finalize_login_receipt(
+                command.into(),
+                haider_store::LoginReceiptResponse {
+                    descriptor: descriptor(alias),
+                },
+            )
+            .await
+            .expect("commit synthetic login")
+    }
+
+    fn seed_legacy_profile(root: &Path, change: Change) -> u64 {
+        let store = Store::open(root).expect("seed legacy fixture");
+        let mut first = 0;
+        if matches!(change, Change::OtherAliasRepair) {
+            store
+                .account_add_claim_receipt("original", "original", "{}")
+                .expect("claim original");
+            first = store
+                .finalize_account_add_receipt(
+                    "original",
+                    &haider_store::AccountAddReceiptResponse {
+                        descriptor: descriptor("completed-read-alias"),
+                    },
+                )
+                .expect("commit original");
+        }
+        let alias = if matches!(change, Change::OtherAliasRepair) {
+            "other-alias"
+        } else {
+            "completed-read-alias"
+        };
+        if matches!(change, Change::LegacyLoginRepair) {
+            store
+                .login_claim_receipt("legacy", "legacy", "{}")
+                .expect("claim legacy login");
+            store
+                .finalize_login_receipt(
+                    "legacy",
+                    &haider_store::LoginReceiptResponse {
+                        descriptor: descriptor(alias),
+                    },
+                )
+                .expect("commit legacy login");
+        } else {
+            store
+                .account_add_claim_receipt("legacy", "legacy", "{}")
+                .expect("claim legacy add");
+            store
+                .finalize_account_add_receipt(
+                    "legacy",
+                    &haider_store::AccountAddReceiptResponse {
+                        descriptor: descriptor(alias),
+                    },
+                )
+                .expect("commit legacy add");
+        }
+        // Seed the documented pre-v6 receipt shape before opening the async
+        // owner. Only this isolated synthetic profile is modified.
+        let connection =
+            rusqlite::Connection::open(store.database_path()).expect("fixture database");
+        assert_eq!(
+            connection
+                .execute(
+                    "UPDATE command_receipts SET final_revision = NULL WHERE command_id = 'legacy'",
+                    [],
+                )
+                .expect("seed missing revision"),
+            1
+        );
+        first
+    }
+
+    fn completed_read_observes(change: Change) {
+        let root = tempfile::tempdir().expect("profile");
+        let legacy = matches!(
+            change,
+            Change::LegacyAddRepair | Change::LegacyLoginRepair | Change::OtherAliasRepair
+        );
+        let seeded = legacy.then(|| seed_legacy_profile(root.path(), change));
+        tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(async {
+                let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+                let alias = CredentialAlias::new("completed-read-alias");
+                let first = if let Some(revision) = seeded {
+                    revision
+                } else if matches!(change, Change::LoginReplay) {
+                    login(&store, "initial-login", alias.as_str()).await
+                } else {
+                    add(&store, "initial-add", alias.as_str()).await
+                };
+                let initial =
+                    if matches!(change, Change::LegacyAddRepair | Change::LegacyLoginRepair) {
+                        None
+                    } else {
+                        Some(first)
+                    };
+                assert_eq!(
+                    store
+                        .account_incarnation_revision(&alias)
+                        .await
+                        .expect("initial revision"),
+                    initial
+                );
+
+                // A single blocking worker and a FIFO sentinel complete the
+                // real SQLite read without polling its waiting caller.
+                let gate = Arc::new((Mutex::new(false), Condvar::new()));
+                let release = ReleaseWorker(gate.clone());
+                let (entered, occupying) = tokio::sync::oneshot::channel();
+                let worker_gate = gate.clone();
+                let worker = tokio::task::spawn_blocking(move || {
+                    entered.send(()).expect("worker entered");
+                    let mut release = worker_gate.0.lock().expect("gate");
+                    while !*release {
+                        release = worker_gate.1.wait(release).expect("wait");
+                    }
+                });
+                occupying.await.expect("worker occupied");
+                let mut read = Box::pin(store.account_incarnation_revision(&alias));
+                let mut context = Context::from_waker(Waker::noop());
+                assert!(read.as_mut().poll(&mut context).is_pending());
+                let sentinel = tokio::task::spawn_blocking(|| ());
+                drop(release);
+                sentinel.await.expect("read completed before sentinel");
+                worker.await.expect("worker released");
+
+                let expected = match change {
+                    Change::AddReplacement => add(&store, "replacement-add", alias.as_str()).await,
+                    Change::LoginReplacement => {
+                        login(&store, "replacement-login", alias.as_str()).await
+                    }
+                    Change::AddReplay => {
+                        let replay = store
+                            .account_add_claim_receipt(
+                                "initial-add".into(),
+                                "initial-add".into(),
+                                "{}".into(),
+                            )
+                            .await
+                            .expect("replay add");
+                        assert_eq!(
+                            replay,
+                            haider_store::AccountAddClaim::Committed(Box::new(
+                                haider_store::AccountAddReceiptResponse {
+                                    descriptor: descriptor(alias.as_str())
+                                }
+                            ),)
+                        );
+                        first
+                    }
+                    Change::LoginReplay => {
+                        let replay = store
+                            .login_claim_receipt(
+                                "initial-login".into(),
+                                "initial-login".into(),
+                                "{}".into(),
+                            )
+                            .await
+                            .expect("replay login");
+                        assert_eq!(
+                            replay,
+                            haider_store::LoginClaim::Committed(Box::new(
+                                haider_store::LoginReceiptResponse {
+                                    descriptor: descriptor(alias.as_str())
+                                }
+                            ),)
+                        );
+                        first
+                    }
+                    Change::OtherAlias => {
+                        assert!(add(&store, "other-alias-add", "other-alias").await > first);
+                        first
+                    }
+                    Change::RejectedIntake => {
+                        assert!(
+                            store
+                                .finalize_account_add_receipt(
+                                    "unclaimed-add".into(),
+                                    haider_store::AccountAddReceiptResponse {
+                                        descriptor: descriptor(alias.as_str())
+                                    },
+                                )
+                                .await
+                                .is_err()
+                        );
+                        first
+                    }
+                    Change::Unchanged => first,
+                    Change::LegacyAddRepair | Change::LegacyLoginRepair => {
+                        let method = if matches!(change, Change::LegacyLoginRepair) {
+                            "account.login_api"
+                        } else {
+                            "account.add"
+                        };
+                        store
+                            .ensure_committed_management_revision("legacy".into(), method.into())
+                            .await
+                            .expect("repair legacy revision")
+                    }
+                    Change::OtherAliasRepair => {
+                        assert!(
+                            store
+                                .ensure_committed_management_revision(
+                                    "legacy".into(),
+                                    "account.add".into()
+                                )
+                                .await
+                                .expect("repair other alias")
+                                > first
+                        );
+                        first
+                    }
+                    Change::RepairReplay => {
+                        assert_eq!(
+                            store
+                                .ensure_committed_management_revision(
+                                    "initial-add".into(),
+                                    "account.add".into()
+                                )
+                                .await
+                                .expect("replay existing revision"),
+                            first
+                        );
+                        first
+                    }
+                    Change::RejectedRepair => {
+                        assert!(
+                            store
+                                .ensure_committed_management_revision(
+                                    "unclaimed".into(),
+                                    "account.add".into()
+                                )
+                                .await
+                                .is_err()
+                        );
+                        first
+                    }
+                };
+                assert_eq!(read.await.expect("completed public read"), Some(expected));
+                assert_eq!(
+                    store
+                        .account_incarnation_revision(&alias)
+                        .await
+                        .expect("fresh read"),
+                    Some(expected)
+                );
+                store.close().await.expect("close");
+            });
+    }
+
+    #[test]
+    fn completed_account_read_observes_identical_add_replacement() {
+        completed_read_observes(Change::AddReplacement);
+    }
+
+    #[test]
+    fn completed_account_read_observes_identical_login_replacement() {
+        completed_read_observes(Change::LoginReplacement);
+    }
+
+    #[test]
+    fn completed_account_read_retains_add_receipt_replay() {
+        completed_read_observes(Change::AddReplay);
+    }
+
+    #[test]
+    fn completed_account_read_retains_login_receipt_replay() {
+        completed_read_observes(Change::LoginReplay);
+    }
+
+    #[test]
+    fn completed_account_read_retains_other_alias_intake() {
+        completed_read_observes(Change::OtherAlias);
+    }
+
+    #[test]
+    fn completed_account_read_retains_rejected_intake() {
+        completed_read_observes(Change::RejectedIntake);
+    }
+
+    #[test]
+    fn completed_account_read_retains_unchanged_account() {
+        completed_read_observes(Change::Unchanged);
+    }
+
+    #[test]
+    fn completed_account_read_observes_legacy_add_revision_repair() {
+        completed_read_observes(Change::LegacyAddRepair);
+    }
+
+    #[test]
+    fn completed_account_read_observes_legacy_login_revision_repair() {
+        completed_read_observes(Change::LegacyLoginRepair);
+    }
+
+    #[test]
+    fn completed_account_read_retains_other_alias_revision_repair() {
+        completed_read_observes(Change::OtherAliasRepair);
+    }
+
+    #[test]
+    fn completed_account_read_retains_repaired_receipt_replay() {
+        completed_read_observes(Change::RepairReplay);
+    }
+
+    #[test]
+    fn completed_account_read_retains_rejected_revision_repair() {
+        completed_read_observes(Change::RejectedRepair);
     }
 }

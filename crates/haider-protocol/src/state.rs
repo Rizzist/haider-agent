@@ -110,6 +110,17 @@ pub enum WaitReason {
     NetworkUnavailable,
     ProviderBackoff,
     RateLimit,
+    /// A provider-declared usage window with an optional, receipt-adjusted
+    /// wall-clock reset. `None` means the daemon will re-probe indefinitely.
+    UsageLimit {
+        until_ms: Option<u64>,
+        window: String,
+        provider: String,
+        account: String,
+        source: LimitResetSource,
+        #[serde(default)]
+        credit_offer: bool,
+    },
     RemoteChild,
     LocalChild,
     DeviceUnreachable,
@@ -126,6 +137,96 @@ pub enum WaitReason {
     Other {
         tag: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitResetSource {
+    Header,
+    BodyTyped,
+    RetryAfter,
+    MessageParse,
+    UsageMeter,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Direct v1 receipts freeze RunState/WaitReason spellings. Detailed usage
+/// waits live in raw journal payloads and additive metadata; direct state
+/// fields retain the existing nonterminal rate-limit projection for N-1.
+pub fn serialize_direct_run_state<S: serde::Serializer>(
+    state: &RunState,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match state {
+        RunState::Waiting {
+            reason: WaitReason::UsageLimit { .. },
+        } => RunState::Waiting {
+            reason: WaitReason::RateLimit,
+        }
+        .serialize(serializer),
+        RunState::Retrying {
+            attempt,
+            max,
+            delay_ms,
+            reason: WaitReason::UsageLimit { .. },
+        } => RunState::Retrying {
+            attempt: *attempt,
+            max: *max,
+            delay_ms: *delay_ms,
+            reason: WaitReason::RateLimit,
+        }
+        .serialize(serializer),
+        _ => state.serialize(serializer),
+    }
+}
+
+/// Durable boundary for a live run awaiting a provider usage-window reset.
+/// Only a local credential alias may be stored in `account`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunParkedV1 {
+    pub until_ms: Option<u64>,
+    pub window: String,
+    pub provider: String,
+    pub account: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub source: LimitResetSource,
+    #[serde(default)]
+    pub credit_offer: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunResumeCauseV1 {
+    Reset,
+    UserResume,
+    Switch,
+    AccountRotated,
+    Reprobe,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunResumedV1 {
+    pub cause: RunResumeCauseV1,
+    pub until_ms: Option<u64>,
+    pub window: String,
+    pub source: LimitResetSource,
+    pub provider: String,
+    pub account: String,
+}
+
+/// Stable per-run spread at a shared reset. Both live and recovered waits use
+/// the same value, so restart cannot add a second arbitrary delay.
+#[must_use]
+pub fn limit_wait_jitter_ms(run_id: &crate::ids::RunId) -> u64 {
+    run_id
+        .as_str()
+        .bytes()
+        .fold(2_166_136_261_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(16_777_619)
+        })
+        % 501
 }
 
 /// Which gate-pack member is executing (v0.1: check only; format/test reserved).

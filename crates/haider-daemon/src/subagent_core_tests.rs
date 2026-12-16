@@ -742,8 +742,8 @@ use haider_provider::{
 };
 #[cfg(unix)]
 use haider_rpc::{
-    AttachMode, Capability, CapabilitySet, ClientKind, CommandId, Hello, RequestBody, RequestId,
-    ResponseBody, WIRE_PROTOCOL_VERSION, WireFrame, uds_codec,
+    AttachMode, CancelStatus, Capability, CapabilitySet, ClientKind, CommandId, Hello, RequestBody,
+    RequestId, ResponseBody, WIRE_PROTOCOL_VERSION, WireFrame, uds_codec,
 };
 use haider_tools::{MessageSubagent, SpawnSubagent};
 #[cfg(unix)]
@@ -808,6 +808,33 @@ fn child_route_outage_is_waiting_while_parent_local_child_wait_stays_thinking() 
         }),
         Some(ChipState::Thinking)
     );
+}
+
+#[test]
+fn parked_child_remains_a_live_waiting_chip() {
+    assert_eq!(
+        crate::delegation::chip_for_run_state(&RunState::Waiting {
+            reason: WaitReason::UsageLimit {
+                until_ms: Some(1_700_000_000_000),
+                window: "weekly".to_owned(),
+                provider: "anthropic".to_owned(),
+                account: "work".to_owned(),
+                source: haider_protocol::state::LimitResetSource::Header,
+                credit_offer: false,
+            },
+        }),
+        Some(ChipState::Waiting)
+    );
+    assert!(crate::delegation::parked_child_extends_wait(None, true));
+    assert!(!crate::delegation::parked_child_extends_wait(None, false));
+    assert!(crate::delegation::parked_child_extends_wait(
+        Some(tokio::time::Instant::now() + Duration::from_secs(1)),
+        true,
+    ));
+    assert!(!crate::delegation::parked_child_extends_wait(
+        Some(tokio::time::Instant::now() - Duration::from_secs(1)),
+        true,
+    ));
 }
 
 /// LAW E1d: a child resolves to the intersection of its requested grant and
@@ -1817,12 +1844,14 @@ impl ProviderFactory for FixedProviderFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, haider_protocol::error::HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.provider.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -3435,21 +3464,28 @@ async fn wait_for_state_within(
     within: Duration,
     expected: impl Fn(&RunState) -> bool,
 ) {
+    let wall_started = std::time::Instant::now();
     let observed = timeout(within, async {
         loop {
+            if wall_started.elapsed() >= within {
+                break false;
+            }
             let events = store.read(session_id, 0, 1024).await.expect("read run");
+            if wall_started.elapsed() >= within {
+                break false;
+            }
             if events.iter().any(|event| {
                 event.payload.decode_event().is_ok_and(
                     |payload| matches!(payload, EventPayload::RunState(state) if expected(&state)),
                 )
             }) {
-                break;
+                break true;
             }
             tokio::task::yield_now().await;
         }
     })
     .await;
-    if observed.is_err() {
+    if !matches!(observed, Ok(true)) {
         let events = store
             .read(session_id, 0, 1024)
             .await
@@ -3470,7 +3506,10 @@ async fn wait_for_state_within(
                 }
             })
             .collect::<Vec<_>>();
-        panic!("expected run state; observed {states:?}");
+        panic!(
+            "expected run state for {}; observed {states:?}",
+            session_id.as_str()
+        );
     }
 }
 
@@ -3725,6 +3764,450 @@ struct ParkedChildHarness {
 }
 
 #[cfg(unix)]
+struct UsageLimitChildHarness {
+    _root: tempfile::TempDir,
+    store: SqliteStoreHandle,
+    hub: SessionHub,
+    manager: WorkerManager,
+    provider: Arc<FakeProvider>,
+    parent_session: SessionId,
+    parent_run: RunId,
+    child: haider_core::DelegationRecord,
+}
+
+#[cfg(unix)]
+enum UsageChildWait {
+    Production,
+    Supervised {
+        budget: Duration,
+        clock: Arc<StallDeadlineTestClock>,
+    },
+}
+
+#[cfg(unix)]
+async fn start_usage_limited_child(label: &str) -> UsageLimitChildHarness {
+    start_usage_limited_child_with_timing(label, 8, 0, UsageChildWait::Production, Duration::ZERO)
+        .await
+}
+
+#[cfg(unix)]
+async fn start_usage_limited_child_with_timing(
+    label: &str,
+    reset_seconds: u64,
+    delay_ms: u64,
+    wait: UsageChildWait,
+    admission_delay: Duration,
+) -> UsageLimitChildHarness {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let call_id = format!("{label}-spawn");
+    let (provider, quota_error) = FakeProvider::new(vec![
+        FakeStep::EmitToolCall {
+            call_id: call_id.clone(),
+            name: "spawn_subagent".into(),
+            args: serde_json::json!({"task":"usage-limit","prompt":"finish after reset"}),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::ToolUse,
+        },
+        FakeStep::ReplayHttpError {
+            family: "openai".into(),
+            status: 429,
+            body: serde_json::json!({"error":{"code":"usage_limit_reached","resets_in_seconds":reset_seconds}})
+                .to_string(),
+        },
+        FakeStep::Delay { ms: delay_ms },
+        FakeStep::EmitText {
+            text: "child resumed after reset".into(),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        },
+        FakeStep::ExpectToolResult { call_id },
+        FakeStep::EmitText {
+            text: "parent collected resumed child".into(),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        },
+    ])
+    .with_stream_barrier(2, 0);
+    let provider = Arc::new(provider);
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    crate::worker::worker_limit_wait_tests::install_declared_quota_test_catalog(
+        &hub,
+        &["fake"],
+        &["fake-model"],
+    );
+    let manager = WorkerManager::start(
+        hub.clone(),
+        WorkerDependencies {
+            diagnostics: None,
+            provider_factory: Arc::new(FixedProviderFactory {
+                provider: provider.clone(),
+            }),
+            tool_factory: delegation_tool_factory(),
+            delegation: Some(match wait {
+                UsageChildWait::Production => DelegationHandle::new(hub.clone()),
+                UsageChildWait::Supervised { budget, clock } => {
+                    DelegationHandle::with_wait_budgets_and_stall_clock(
+                        hub.clone(),
+                        Duration::from_secs(2),
+                        budget,
+                        Duration::from_millis(100),
+                        clock,
+                    )
+                }
+            }),
+            web_search: None,
+        },
+        false,
+    );
+    let manager_handle = manager.handle();
+    hub.install_worker_manager(manager_handle.clone())
+        .expect("install manager");
+    let parent_session = SessionId::new(format!("limit-{label}-parent"));
+    let parent_run = RunId::new(format!("limit-{label}-parent-run"));
+    let accepted = accept_parent(&hub, &parent_session, &parent_run, label).await;
+    if !admission_delay.is_zero() {
+        tokio::time::sleep(admission_delay).await;
+    }
+    manager_handle
+        .submit(accepted)
+        .await
+        .expect("submit parent");
+    wait_for_state(&store, &parent_session, |state| {
+        matches!(
+            state,
+            RunState::Waiting {
+                reason: WaitReason::LocalChild
+            }
+        )
+    })
+    .await;
+    // Establish the parent wait before the provider publishes its quota response.
+    quota_error.release();
+    let child = hub
+        .delegations_for_parent_run(parent_session.clone(), parent_run.clone())
+        .await
+        .expect("delegation")
+        .pop()
+        .expect("child");
+    wait_for_state(&store, &child.child_session_id, |state| {
+        matches!(
+            state,
+            RunState::Waiting {
+                reason: WaitReason::UsageLimit { .. }
+            }
+        )
+    })
+    .await;
+    UsageLimitChildHarness {
+        _root: root,
+        store,
+        hub,
+        manager,
+        provider,
+        parent_session,
+        parent_run,
+        child,
+    }
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn production_stall_nudge_does_not_interrupt_a_usage_parked_child() {
+    let harness = start_usage_limited_child("nudge-during-quota").await;
+    // Start the actual production watcher only after the durable quota park,
+    // so a possible pre-request stall cannot satisfy this observation.
+    let watcher = DelegationHandle::with_nudge_deadline(harness.hub.clone(), Duration::ZERO);
+    let agent = harness.child.agent_id.clone();
+    let task = tokio::spawn(async move { watcher.watch_stall_nudge(agent).await });
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    let payloads = typed_payloads(
+        &harness
+            .store
+            .read(&harness.child.child_session_id, 0, 1024)
+            .await
+            .expect("parked child journal"),
+    );
+    assert!(!payloads.iter().any(|payload| matches!(
+        payload,
+        EventPayload::UserMessage { text, .. } if text == "report your status or conclude"
+    )));
+    assert!(matches!(
+        payloads.iter().rev().find_map(|payload| match payload {
+            EventPayload::RunState(state) => Some(state),
+            _ => None,
+        }),
+        Some(RunState::Waiting {
+            reason: WaitReason::UsageLimit { .. }
+        })
+    ));
+    task.abort();
+    let _ = task.await;
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
+}
+
+#[tokio::test(start_paused = true)]
+#[cfg(unix)]
+async fn parent_wait_survives_a_child_usage_reset_and_collects_its_result() {
+    // Native store setup must not consume the short policy deadline.
+    let clock_guard = tokio::spawn(async {
+        loop {
+            tokio::task::yield_now().await;
+        }
+    });
+    let wait_clock = Arc::new(StallDeadlineTestClock::for_paused_wait_deadline());
+    let harness = start_usage_limited_child_with_timing(
+        "child-reset",
+        8,
+        0,
+        UsageChildWait::Supervised {
+            budget: Duration::from_secs(1),
+            clock: wait_clock.clone(),
+        },
+        Duration::ZERO,
+    )
+    .await;
+    tokio::time::resume();
+    wait_clock.finish_wait_setup();
+    clock_guard.abort();
+    let _ = clock_guard.await;
+
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let child_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.child.child_session_id, 0, 1024)
+            .await
+            .expect("child journal"),
+    );
+    assert!(
+        child_events
+            .iter()
+            .any(|event| matches!(event, EventPayload::RunParked(_)))
+    );
+    assert!(!child_events.iter().any(|event| matches!(
+        event,
+        EventPayload::RunState(RunState::Cancelled | RunState::Errored)
+    )));
+    let parent_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.parent_session, 0, 1024)
+            .await
+            .expect("parent journal"),
+    );
+    assert!(!parent_events.iter().any(|event| matches!(
+        event,
+        EventPayload::RunState(RunState::Cancelled | RunState::Errored)
+    )));
+    wait_for_state(&harness.store, &harness.child.child_session_id, |state| {
+        *state == RunState::Done
+    })
+    .await;
+    wait_for_state(&harness.store, &harness.parent_session, |state| {
+        *state == RunState::Done
+    })
+    .await;
+    assert_eq!(harness.provider.requests().len(), 4);
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn cancelling_a_usage_parked_child_leaves_the_parent_run_live() {
+    let harness = start_usage_limited_child("child-cancel").await;
+    let mut control = UdsControlClient::connect(harness.hub.clone()).await;
+    let _ = control.attach_control(harness.parent_session.clone()).await;
+    let status = control
+        .cancel_agent(
+            harness.parent_session.clone(),
+            harness.child.agent_id.clone(),
+            harness.store.worker_generation(),
+        )
+        .await;
+    assert_eq!(status, CancelStatus::Accepted);
+    wait_for_state(&harness.store, &harness.child.child_session_id, |state| {
+        *state == RunState::Cancelled
+    })
+    .await;
+    let parent_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.parent_session, 0, 1024)
+            .await
+            .expect("parent journal"),
+    );
+    assert!(
+        !parent_events
+            .iter()
+            .any(|event| matches!(event, EventPayload::RunState(RunState::Cancelled)))
+    );
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn explicitly_stopping_parent_and_child_cancels_the_usage_park() {
+    let harness = start_usage_limited_child("stop-all").await;
+    let delegation = DelegationHandle::new(harness.hub.clone());
+    // An older/different run in this session must not sweep this run's child.
+    delegation
+        .stop_subagent_tree(
+            crate::delegation::SubagentTreeRoot::Run {
+                session_id: harness.parent_session.clone(),
+                run_id: RunId::new("unrelated-parent-run"),
+            },
+            "usage-park-stop-other-run",
+        )
+        .await
+        .expect("unrelated run has no owned children");
+    let child_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.child.child_session_id, 0, 1024)
+            .await
+            .expect("child journal"),
+    );
+    let current = child_events.iter().rev().find_map(|event| match event {
+        EventPayload::RunState(state) => Some(state),
+        _ => None,
+    });
+    assert!(matches!(
+        current,
+        Some(RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::UsageLimit { .. }
+        })
+    ));
+    let request_json = serde_json::json!({
+        "session_id": harness.parent_session,
+        "worker_generation": harness.store.worker_generation(),
+        "run_id": harness.parent_run,
+    })
+    .to_string();
+    harness
+        .hub
+        .cancel_internal_turn(TurnCancelCommand {
+            command_id: "usage-park-stop-all".into(),
+            request_digest: blake3::hash(request_json.as_bytes()).to_hex().to_string(),
+            request_json,
+            session_id: harness.parent_session.clone(),
+            worker_generation: harness.store.worker_generation(),
+            run_id: harness.parent_run.clone(),
+            cancelling_event_id: EventId::new("usage-park-stop-all-cancelling"),
+            device_id: DeviceId::new("usage-park-stop-all-device"),
+        })
+        .await
+        .expect("stop parent and its parked child");
+    // Match headless.run.stop: persist the main cancellation before stopping
+    // children, whose settlement can otherwise resume and finish the parent.
+    delegation
+        .stop_subagent_tree(
+            crate::delegation::SubagentTreeRoot::Run {
+                session_id: harness.parent_session.clone(),
+                run_id: harness.parent_run.clone(),
+            },
+            "usage-park-stop-all",
+        )
+        .await
+        .expect("headless stop-all sweeps its parked child");
+    wait_for_state(&harness.store, &harness.parent_session, |state| {
+        *state == RunState::Cancelled
+    })
+    .await;
+    wait_for_state(&harness.store, &harness.child.child_session_id, |state| {
+        *state == RunState::Cancelled
+    })
+    .await;
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn stopping_main_leaves_a_usage_parked_child_live_until_reset() {
+    for (label, admission_delay) in [
+        ("stop-main", Duration::ZERO),
+        ("stop-main-delayed", Duration::from_secs(2)),
+    ] {
+        let harness = start_usage_limited_child_with_timing(
+            label,
+            8,
+            0,
+            UsageChildWait::Production,
+            admission_delay,
+        )
+        .await;
+        let request_json = serde_json::json!({
+            "session_id": harness.parent_session,
+            "worker_generation": harness.store.worker_generation(),
+            "run_id": harness.parent_run,
+        })
+        .to_string();
+        harness
+            .hub
+            .cancel_internal_turn(TurnCancelCommand {
+                command_id: "usage-park-stop-main".into(),
+                request_digest: blake3::hash(request_json.as_bytes()).to_hex().to_string(),
+                request_json,
+                session_id: harness.parent_session.clone(),
+                worker_generation: harness.store.worker_generation(),
+                run_id: harness.parent_run.clone(),
+                cancelling_event_id: EventId::new("usage-park-stop-main-cancelling"),
+                device_id: DeviceId::new("usage-park-stop-main-device"),
+            })
+            .await
+            .expect("stop only parent");
+        wait_for_state(&harness.store, &harness.parent_session, |state| {
+            *state == RunState::Cancelled
+        })
+        .await;
+        let child_events = typed_payloads(
+            &harness
+                .store
+                .read(&harness.child.child_session_id, 0, 1024)
+                .await
+                .expect("child journal"),
+        );
+        assert!(!child_events.iter().any(|payload| matches!(
+            payload,
+            EventPayload::RunState(RunState::Cancelling | RunState::Cancelled)
+        )));
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                if typed_payloads(
+                    &harness
+                        .store
+                        .read(&harness.child.child_session_id, 0, 1024)
+                        .await
+                        .expect("child journal"),
+                )
+                .iter()
+                .any(|payload| matches!(payload, EventPayload::RunState(RunState::Done)))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("child resumes independently");
+        harness.manager.shutdown().await.expect("manager shutdown");
+        harness.hub.shutdown().await.expect("hub shutdown");
+        harness.store.close().await.expect("store close");
+    }
+}
+
+#[cfg(unix)]
 async fn start_parked_child(
     label: &str,
     mode: ParkedChildMode,
@@ -3837,6 +4320,11 @@ async fn start_parked_child_with_wait_budgets(
     }
     let provider = Arc::new(FakeProvider::new(script));
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    crate::worker::worker_limit_wait_tests::install_declared_quota_test_catalog(
+        &hub,
+        &["fake"],
+        &["fake-model"],
+    );
     let manager = WorkerManager::start(
         hub.clone(),
         WorkerDependencies {
@@ -4177,6 +4665,40 @@ impl UdsControlClient {
                     body: ResponseBody::Error { code, message, .. },
                 } if observed == request_id => {
                     panic!("child menu answer failed: {code}: {message}")
+                }
+                _ => {}
+            }
+        }
+    }
+
+    async fn cancel_agent(
+        &mut self,
+        session_id: SessionId,
+        agent: AgentId,
+        worker_generation: u64,
+    ) -> CancelStatus {
+        let request_id = RequestId::new("usage-park-child-cancel");
+        self.send(WireFrame::Request {
+            request_id: request_id.clone(),
+            body: RequestBody::AgentCancel {
+                command_id: CommandId::new("usage-park-child-cancel-command"),
+                session_id,
+                worker_generation,
+                agent,
+            },
+        })
+        .await;
+        loop {
+            match self.next().await {
+                WireFrame::Response {
+                    request_id: observed,
+                    body: ResponseBody::AgentCancel { status, .. },
+                } if observed == request_id => return status,
+                WireFrame::Response {
+                    request_id: observed,
+                    body: ResponseBody::Error { code, message, .. },
+                } if observed == request_id => {
+                    panic!("usage-park child cancel failed: {code}: {message}")
                 }
                 _ => {}
             }
@@ -4647,6 +5169,7 @@ async fn durable_parent_answer_replays_into_child_after_coordinator_restart() {
                 .recover_terminal_mirror_handoff(recovered.record, recovered.handoff)
                 .await
                 .expect("recover delegation mirror"),
+            RecoveredWork::LimitWait(_) => panic!("unexpected usage-reset recovery"),
             RecoveredWork::DetachedChildren(recovered) => DelegationHandle::new(hub.clone())
                 .rearm_detached_deliveries(&recovered.agents)
                 .await
@@ -6626,6 +7149,7 @@ async fn coordinator_restart_mid_wait_rearms_supervision_from_durable_progress()
                 )
                 .await
                 .expect("recover route wait"),
+            RecoveredWork::LimitWait(_) => panic!("unexpected usage-reset recovery"),
         }
     }
     assert!(resumed_parent, "parent child wait must survive restart");
@@ -7239,6 +7763,57 @@ async fn activity_typed_spawn_freezes_display_identity_in_the_replayed_manifest(
     drop(delegation);
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close store");
+}
+
+#[tokio::test(start_paused = true)]
+#[cfg(unix)]
+async fn parent_wait_survives_a_completed_park_before_the_original_implicit_deadline() {
+    // Native store setup must not consume the short policy deadline.
+    let clock_guard = tokio::spawn(async {
+        loop {
+            tokio::task::yield_now().await;
+        }
+    });
+    let wait_clock = Arc::new(StallDeadlineTestClock::for_paused_wait_deadline());
+    let harness = start_usage_limited_child_with_timing(
+        "reset-before-deadline",
+        1,
+        1_500,
+        UsageChildWait::Supervised {
+            budget: Duration::from_secs(2),
+            clock: wait_clock.clone(),
+        },
+        Duration::ZERO,
+    )
+    .await;
+    tokio::time::resume();
+    wait_clock.finish_wait_setup();
+    clock_guard.abort();
+    let _ = clock_guard.await;
+
+    wait_for_state(&harness.store, &harness.parent_session, |state| {
+        *state == RunState::Done
+    })
+    .await;
+    let child = typed_payloads(
+        &harness
+            .store
+            .read(&harness.child.child_session_id, 0, 1024)
+            .await
+            .expect("child journal"),
+    );
+    assert!(
+        child
+            .iter()
+            .any(|payload| matches!(payload, EventPayload::RunResumed(_)))
+    );
+    assert!(!child.iter().any(|payload| matches!(
+        payload,
+        EventPayload::RunState(RunState::Cancelling | RunState::Cancelled)
+    )));
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
 }
 
 #[test]
@@ -8231,7 +8806,11 @@ fn install_child_selection_test_catalog(hub: &SessionHub, limit: u64) {
         login: None,
         oauth: None,
         snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
-        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), profiles),
+        management: crate::accounts::ManagementSnapshot::with_declared_catalogs(
+            1,
+            Vec::new(),
+            profiles,
+        ),
         vault_supported: false,
         discovery_disabled: true,
         device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
@@ -8481,6 +9060,171 @@ async fn committed_child_resolves_before_spawn_fact_for_root_and_nested_parent()
     drop(delegation);
     hub.shutdown().await.expect("hub close");
     store.close().await.expect("store close");
+}
+
+#[cfg(unix)]
+#[derive(Default)]
+struct CollectionGateProvider {
+    gate_started: Arc<Notify>,
+    release_gate: Arc<Notify>,
+}
+
+#[cfg(unix)]
+#[async_trait]
+impl Provider for CollectionGateProvider {
+    async fn capabilities(&self) -> CapabilityDoc {
+        FakeProvider::new(Vec::new()).capabilities().await
+    }
+
+    async fn stream_turn(&self, _request: TurnRequest) -> Result<ProviderStream, ProviderError> {
+        let (sender, receiver) = mpsc::channel(4);
+        self.gate_started.notify_one();
+        let release = Arc::clone(&self.release_gate);
+        tokio::spawn(async move {
+            release.notified().await;
+            let _ = sender
+                .send(Ok(haider_protocol::provider::StreamEvent::TextDelta {
+                    text: "collection child completed".into(),
+                }))
+                .await;
+            let _ = sender
+                .send(Ok(haider_protocol::provider::StreamEvent::Finish {
+                    reason: FinishReason::EndTurn,
+                }))
+                .await;
+        });
+        Ok(receiver.into())
+    }
+}
+
+/// An unbounded child wait has no deadline to extend. Its ordinary mirror
+/// already reads the child journal; collection must not scan the child tree
+/// again merely to fill unused quota-wait flags. A bounded wait retains them.
+#[tokio::test]
+#[cfg(unix)]
+async fn unbounded_child_collection_avoids_unused_progress_reads() {
+    for (label, parent_deadline, wait_ms, supervised) in [
+        ("unbounded-progress", false, None, false),
+        ("parent-deadline-progress", true, None, false),
+        ("observation-deadline-progress", false, Some(60_000), false),
+        ("supervised-progress", false, None, true),
+    ] {
+        let bounded = parent_deadline || wait_ms.is_some() || supervised;
+        let root = tempfile::tempdir().expect("temp profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let provider = Arc::new(CollectionGateProvider::default());
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let delegation = if supervised {
+            DelegationHandle::with_wait_budgets(
+                hub.clone(),
+                haider_platform::TEST_WAIT_TIMEOUT,
+                haider_platform::TEST_WAIT_TIMEOUT,
+                Duration::from_secs(1),
+            )
+        } else {
+            DelegationHandle::new(hub.clone())
+        };
+        let manager = WorkerManager::start(
+            hub.clone(),
+            WorkerDependencies {
+                diagnostics: None,
+                provider_factory: Arc::new(FixedProviderFactory {
+                    provider: provider.clone(),
+                }),
+                tool_factory: delegation_tool_factory(),
+                delegation: Some(delegation.clone()),
+                web_search: None,
+            },
+            false,
+        );
+        hub.install_worker_manager(manager.handle())
+            .expect("install manager");
+        let parent_session = SessionId::new(format!("{label}-parent"));
+        let parent_run = RunId::new(format!("{label}-parent-run"));
+        accept_parent(&hub, &parent_session, &parent_run, label).await;
+        let metadata = hub
+            .session_metadata(&parent_session)
+            .await
+            .expect("parent metadata")
+            .expect("parent");
+        let established = delegation
+            .establish(
+                SpawnCoordinates {
+                    parent_session_id: parent_session,
+                    parent_run_id: parent_run,
+                    parent_branch_id: None,
+                    parent_agent_id: None,
+                    tool_item_id: haider_protocol::ids::ItemId::new(format!("{label}-spawn-item")),
+                    call_id: format!("{label}-spawn-call"),
+                    metadata,
+                    agent_type: None,
+                    lockdown: false,
+                    auto_hermetic: false,
+                },
+                SpawnSubagent {
+                    background: false,
+                    wait_ms,
+                    request_budget: None,
+                    task: "collection progress".into(),
+                    prompt: "complete after the test releases the provider".into(),
+                    model: None,
+                    provider: None,
+                    workflow: None,
+                    workflow_trigger: None,
+                    parent_slot: None,
+                    workflow_author: false,
+                    agent_type: None,
+                },
+            )
+            .await
+            .expect("establish child");
+        delegation.launch(&established).await.expect("launch child");
+        timeout(
+            haider_platform::TEST_WAIT_TIMEOUT,
+            provider.gate_started.notified(),
+        )
+        .await
+        .expect("child stream opens");
+        let collector = delegation.clone();
+        let ticket = established.ticket;
+        let deadline = parent_deadline
+            .then(|| tokio::time::Instant::now() + haider_platform::TEST_WAIT_TIMEOUT);
+        let wait = tokio::spawn(async move {
+            collector
+                .collect(&ticket, &CancelToken::new(), deadline)
+                .await
+        });
+        timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+            while delegation.collection_read_counts().0 < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("collector polls the gated child twice");
+        let (polls, reads) = delegation.collection_read_counts();
+        assert_eq!(
+            reads > 0,
+            bounded,
+            "bounded={bounded}: {polls} polls made {reads} collection progress reads"
+        );
+        provider.release_gate.notify_one();
+        let completion = timeout(haider_platform::TEST_WAIT_TIMEOUT, wait)
+            .await
+            .expect("collector finishes")
+            .expect("collector task")
+            .expect("child report");
+        assert_eq!(completion.chip, haider_protocol::agent::ChipState::Done);
+        assert!(
+            completion
+                .report
+                .summary
+                .contains("collection child completed")
+        );
+        println!("COLLECTION-READS bounded={bounded} polls={polls} progress={reads}");
+        manager.shutdown().await.expect("manager shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("store close");
+    }
 }
 
 use haider_tools::output_source_test_support as source_counts;

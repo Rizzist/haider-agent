@@ -4,7 +4,7 @@
 #![allow(clippy::expect_used)]
 
 use haider_protocol::ids::{MenuId, SessionId};
-use haider_protocol::state::{RunState, WaitReason};
+use haider_protocol::state::{LimitResetSource, RunState, WaitReason};
 use haider_tui::app::{AppModel, RuntimeMode, Screen};
 use haider_tui::notify::{self, Attention};
 
@@ -63,6 +63,27 @@ fn attention_fires_on_terminal_and_park_states_only() {
         }),
         Some(Attention::WaitingRateLimit)
     );
+    let usage_park = RunState::Waiting {
+        reason: WaitReason::UsageLimit {
+            until_ms: Some(1_700_000_000_000),
+            window: "weekly".into(),
+            provider: "anthropic".into(),
+            account: "alias-1".into(),
+            source: LimitResetSource::Header,
+            credit_offer: false,
+        },
+    };
+    assert_eq!(
+        notify::attention_for(&usage_park),
+        Some(Attention::WaitingUsageLimit)
+    );
+    assert_eq!(
+        notify::notification_line(Attention::WaitingUsageLimit, None),
+        "haider: waiting for provider usage reset"
+    );
+    let mut model = attached_model();
+    model.note_run_state_for_notifications(&usage_park);
+    assert_eq!(model.notifications.len(), 1);
     assert_eq!(
         notify::attention_for(&RunState::EffectOutcomeUnknown),
         Some(Attention::EffectUnknown)

@@ -299,6 +299,8 @@ fn automatic_selection_rederives_fetched_settings_and_preserves_explicit_budget(
     profile.catalog = ProviderCatalogKindWire::Authenticated;
     profile.configured_models = profile.models.clone();
     profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "synthetic-target-B".into(),
         account_alias: Some("work".into()),
         account_incarnation: Some(2),
@@ -338,6 +340,18 @@ fn automatic_selection_rederives_fetched_settings_and_preserves_explicit_budget(
             owner,
             "A's effective default is not B's state"
         );
+        let mut bound = profile.clone();
+        bound.catalog_scope.as_mut().expect("scope").source_key = Some("synthetic-source-B".into());
+        let (key, budget) =
+            AccountsProviderFactory::automatic_model_selection(&bound, &bound.models[0], &metadata)
+                .expect("bound target");
+        assert_eq!(
+            key.as_deref(),
+            Some("synthetic-target-B"),
+            "current target proof is retained even without a clamp"
+        );
+        assert_eq!(budget.max_tokens, expected);
+        assert_eq!(budget.source, source);
     }
 }
 
@@ -375,6 +389,8 @@ async fn explicit_model_cannot_borrow_retired_inventory_eligibility() {
                 profile.availability_reason = Some("synthetic listing HTTP 404".into());
             }
             profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+                target_incarnation: None,
+                source_key: None,
                 key: "pending".into(),
                 account_alias: Some("upgrade-fixture".into()),
                 account_incarnation: Some(0),
@@ -479,6 +495,8 @@ async fn explicit_model_checks_resolved_credential_before_adapter_construction()
             profile.availability_reason = Some("synthetic listing HTTP 405".into());
         }
         profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+            target_incarnation: None,
+            source_key: None,
             key: "pending".into(),
             account_alias: Some("upgrade-fixture".into()),
             account_incarnation: Some(1),
@@ -545,6 +563,8 @@ async fn catalog_derived_session_selection_keeps_its_original_incarnation() {
     profile.models = vec!["Go".into()];
     profile.default_model = Some("Go".into());
     profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "pending".into(),
         account_alias: Some("upgrade-fixture".into()),
         account_incarnation: Some(0),
@@ -653,6 +673,8 @@ fn automatic_routing_owner_includes_anonymous_endpoint_context() {
     profile.auth_methods.clear();
     profile.models = vec!["same-model-name".into()];
     profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "pending".into(),
         account_alias: None,
         account_incarnation: None,

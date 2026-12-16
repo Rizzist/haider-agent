@@ -51,6 +51,7 @@ fn legacy_omitted_budget_source_does_not_mint_a_noop_selection_epoch() {
         provider: "source".into(),
         model: "test-model".into(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: Some(SessionOutputBudgetV1 {
@@ -115,6 +116,7 @@ fn cross_provider_pick_clears_pin_and_old_route_with_typed_notice() {
         provider: "source".into(),
         model: "test-model".into(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: Some("bed-a".into()),
         output_budget: None,
@@ -283,6 +285,7 @@ fn provider_rebind_durable_event_replays_to_identical_metadata_and_receipt() {
         max_output_tokens: 8192,
     });
     command.active_output_budget = Some(haider_protocol::session::ActiveRunOutputBudgetV1 {
+        model_catalog_key: None,
         run_id: haider_protocol::ids::RunId::new("active-run"),
         model: "small-active-model".into(),
         budget: haider_protocol::output_budget::SessionOutputBudgetV1 {
@@ -392,6 +395,7 @@ fn provider_rebind_keeps_larger_active_derived_budget_separate_from_queued_budge
     let mut command = command(&store);
     command.max_tokens = 8192;
     command.active_output_budget = Some(haider_protocol::session::ActiveRunOutputBudgetV1 {
+        model_catalog_key: None,
         run_id: haider_protocol::ids::RunId::new("active-large"),
         model: "wide-model".into(),
         budget: haider_protocol::output_budget::SessionOutputBudgetV1 {
@@ -520,6 +524,7 @@ fn model_provider_switch_clears_rebind_override_but_same_provider_preserves_it()
         model_catalog_key: None,
         model: "model-2".into(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: None,
@@ -584,6 +589,7 @@ fn selection_epoch_survives_restart_and_advances_for_budget_model_and_route() {
         provider: "source".into(),
         model: "test-model".into(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: Some(SessionOutputBudgetV1 {
@@ -845,6 +851,7 @@ fn endpoint_only_and_both_choices_get_complete_clear_receipts_and_facts() {
             provider: "target".into(),
             model: "target-model".into(),
             expected_pair: None,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,
@@ -909,6 +916,7 @@ fn clamps_survive_selection_replay_and_unreported_legacy_route_gets_one_fact() {
         provider: "source".into(),
         model: "smaller".into(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: Some(SessionOutputBudgetV1 {
@@ -1039,6 +1047,7 @@ fn late_route_callback_cannot_publish_or_replace_a_selection_after_restart() {
                 }
                 .into(),
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 account_alias: None,
                 output_budget: (variant == "budget").then_some(SessionOutputBudgetV1 {

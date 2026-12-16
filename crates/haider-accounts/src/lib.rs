@@ -13,6 +13,14 @@
 //!   credential is delegated to [`RotationCallback`]; this crate applies the
 //!   decision mechanically and ships no policy (that lands in D3b).
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "Test-only builds exercise raw account persistence for synthetic fixtures and fault injection."
+    )
+)]
+
 #[cfg(unix)]
 mod encrypted_file_vault;
 #[cfg(all(unix, test))]
@@ -45,7 +53,11 @@ pub use haider_protocol::ids::CredentialAlias;
 #[cfg(target_os = "macos")]
 pub use keychain::{KEYCHAIN_SERVICE, KeychainVault};
 pub use oauth::{OAuthIdentityV1, OAuthTokenBundleV1};
-pub use resolver::{Resolver, RotationCallback, RotationDecision, RotationTrigger};
+pub use resolver::{
+    Resolver, RotationCallback, RotationDecision, RotationTrigger,
+    limited_meter_window_covers_model, limited_status_for_model, limited_usage_status_for_model,
+    limited_window_covers_model,
+};
 pub use source_registry::{
     CREDENTIAL_SOURCES_FILE_NAME, CredentialSourceHealth, CredentialSourceKind,
     CredentialSourceRecord, CredentialSourceRefreshOwner, CredentialSourceRegistry,
@@ -54,18 +66,6 @@ pub use source_registry::{
 pub use store::{ACCOUNTS_FILE_NAME, AccountStore, JsonFileStore, StoreLike};
 pub use vault::{MemoryVault, SecretHandle, Vault, VaultRefreshLock};
 
-/// Crate marker used by the workspace self-test.
-pub const CRATE_NAME: &str = "haider-accounts";
-
-/// Result type used by account, vault, and resolver operations.
-pub type AccountsResult<T> = Result<T, HaiderError>;
-
-/// Builds this crate's [`HaiderError`] (never a `details` payload, and — per
-/// the redaction law — never secret bytes in `message`).
-pub(crate) fn accounts_error(
-    code: ErrorCode,
-    message: impl Into<String>,
-    retryable: bool,
-) -> HaiderError {
-    HaiderError::new(code, message, retryable)
-}
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod api;
+pub use api::*;

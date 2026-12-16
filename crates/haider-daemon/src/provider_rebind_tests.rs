@@ -3,15 +3,107 @@
 use super::*;
 use haider_core::ProviderRebindResolver as _;
 
+#[test]
+fn usage_reset_requires_the_frozen_provider_trust_even_after_restart() {
+    use crate::auto_hermetic::ProviderLockdownPolicy::{AutoHermetic, Configured, Full};
+
+    assert!(!limit_resume_lockdown_changed(
+        None,
+        "anthropic-oauth",
+        Full
+    ));
+    assert!(!limit_resume_lockdown_changed(
+        Some(("anthropic-oauth".into(), Configured)),
+        "anthropic-oauth",
+        Configured,
+    ));
+    assert!(limit_resume_lockdown_changed(
+        Some(("anthropic-oauth".into(), Full)),
+        "anthropic-oauth",
+        Configured,
+    ));
+    assert!(limit_resume_lockdown_changed(
+        Some(("anthropic-oauth".into(), AutoHermetic)),
+        "anthropic-oauth",
+        Configured,
+    ));
+    assert!(limit_resume_lockdown_changed(
+        Some(("anthropic-oauth".into(), Configured)),
+        "openai-oauth",
+        Configured,
+    ));
+}
+
+#[test]
+fn limited_account_scope_respects_per_model_weekly_window() {
+    assert!(limited_window_covers_model("weekly_opus", "claude-opus-4"));
+    assert!(!limited_window_covers_model(
+        "weekly_opus",
+        "claude-sonnet-4"
+    ));
+    assert!(limited_window_covers_model(
+        "weekly_sonnet",
+        "claude-sonnet-4"
+    ));
+    assert!(!limited_window_covers_model(
+        "weekly_sonnet",
+        "claude-opus-4"
+    ));
+    assert!(limited_window_covers_model("session_5h", "claude-sonnet-4"));
+    assert!(limited_window_covers_model("weekly", "claude-opus-4"));
+    assert!(limited_window_covers_model("unknown", "gpt-5"));
+}
+
 #[derive(Default)]
 pub(super) struct RecordingRebindFactory {
     pub(super) calls: std::sync::Mutex<Vec<SessionMetadataV1>>,
     pub(super) active_no_auth: std::sync::atomic::AtomicBool,
     pub(super) provider: Option<Arc<haider_provider::FakeProvider>>,
+    pub(super) parked_cause: std::sync::Mutex<Option<haider_protocol::state::RunResumeCauseV1>>,
+    pub(super) usage_resume_calls: std::sync::atomic::AtomicUsize,
+    pub(super) limited_model_calls: std::sync::Mutex<Vec<String>>,
+    pub(super) alternate: Option<String>,
+    pub(super) resolving: Option<Arc<tokio::sync::Notify>>,
+    pub(super) release: Option<Arc<tokio::sync::Notify>>,
 }
 
 #[async_trait]
 impl ProviderFactory for RecordingRebindFactory {
+    fn limited_usage_limit(
+        &self,
+        _: &str,
+        _: &str,
+        model: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        self.limited_model_calls
+            .lock()
+            .expect("limit models")
+            .push(model.to_owned());
+        None
+    }
+
+    async fn parked_account_resume_cause(
+        &self,
+        _: &SessionMetadataV1,
+        _: &str,
+        _: Option<&haider_provider::UsageLimitInfo>,
+        _: Option<&haider_core::UsageMeterAccount>,
+        _: Option<&haider_protocol::credential::CredentialStatus>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        *self.parked_cause.lock().expect("parked cause")
+    }
+
+    async fn resolve_for_usage_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        _: WebCapabilityDegrade,
+        _: &str,
+        _: &haider_provider::UsageLimitInfo,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        self.usage_resume_calls.fetch_add(1, Ordering::SeqCst);
+        self.resolve_for_turn(metadata).await
+    }
+
     async fn resolve_for_turn(
         &self,
         metadata: &SessionMetadataV1,
@@ -20,16 +112,25 @@ impl ProviderFactory for RecordingRebindFactory {
             .lock()
             .expect("record metadata")
             .push(metadata.clone());
+        if let (Some(resolving), Some(release)) = (&self.resolving, &self.release) {
+            resolving.notify_one();
+            release.notified().await;
+        }
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self
                 .provider
                 .clone()
                 .unwrap_or_else(|| Arc::new(haider_provider::FakeProvider::new(Vec::new()))),
             provider_name: metadata.provider.clone(),
-            model: metadata.model.clone(),
+            model: metadata.model_coordinate().to_owned(),
             context_window: Some(128_000),
-            account_alias: metadata.account_alias.clone(),
+            account_alias: metadata
+                .account_alias
+                .clone()
+                .or_else(|| self.alternate.clone()),
             account_incarnation: Some(1),
+            quota_account: None,
             active_no_auth: self.active_no_auth.load(Ordering::Acquire),
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -40,16 +141,46 @@ impl ProviderFactory for RecordingRebindFactory {
 }
 
 pub(super) async fn create_rebind_test_session(hub: &SessionHub, session_id: &SessionId) {
+    create_rebind_test_session_with_model(hub, session_id, "initial-model", None, None).await;
+}
+
+pub(super) async fn create_rebind_test_session_with_model(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    model: &str,
+    resolved_model: Option<&str>,
+    catalog_key: Option<&str>,
+) {
+    create_unbound_rebind_test_session(hub, session_id, model, resolved_model, catalog_key).await;
+    let run_id = RunId::new(format!("active-{session_id}"));
+    hub.bind_lockdown_turn(
+        session_id,
+        &run_id,
+        "fake",
+        crate::auto_hermetic::ProviderLockdownPolicy::Full,
+    )
+    .expect("bind active Full policy");
+    hub.activate_lockdown_turn(session_id, &run_id)
+        .expect("activate frozen policy");
+}
+
+pub(super) async fn create_unbound_rebind_test_session(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    model: &str,
+    resolved_model: Option<&str>,
+    catalog_key: Option<&str>,
+) {
     hub.create_internal_session(haider_core::SessionCreateCommand {
-        resolved_model: None,
+        resolved_model: resolved_model.map(str::to_owned),
         command_id: format!("create-{session_id}"),
         request_digest: format!("create-digest-{session_id}"),
         request_json: "{}".into(),
         session_id: session_id.clone(),
         cwd: "/tmp".into(),
         provider: "fake".into(),
-        model_catalog_key: None,
-        model: "initial-model".into(),
+        model_catalog_key: catalog_key.map(str::to_owned),
+        model: model.into(),
         max_tokens: 4096,
         max_tokens_source: None,
         permission_overrides: None,
@@ -62,16 +193,6 @@ pub(super) async fn create_rebind_test_session(hub: &SessionHub, session_id: &Se
     })
     .await
     .expect("create session");
-    let run_id = RunId::new(format!("active-{session_id}"));
-    hub.bind_lockdown_turn(
-        session_id,
-        &run_id,
-        "fake",
-        crate::auto_hermetic::ProviderLockdownPolicy::Full,
-    )
-    .expect("bind active Full policy");
-    hub.activate_lockdown_turn(session_id, &run_id)
-        .expect("activate frozen policy");
 }
 
 // These resolver fixtures model legacy running turns without a durable pin.
@@ -172,7 +293,11 @@ async fn provider_rebind_after_automatic_model_change_builds_current_live_reques
         login: None,
         oauth: None,
         snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
-        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), vec![profile]),
+        management: crate::accounts::ManagementSnapshot::with_declared_catalogs(
+            1,
+            Vec::new(),
+            vec![profile],
+        ),
         vault_supported: false,
         discovery_disabled: true,
         device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
@@ -217,6 +342,7 @@ async fn provider_rebind_after_automatic_model_change_builds_current_live_reques
             model_catalog_key: None,
             model: model.into(),
             expected_pair,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,
@@ -239,6 +365,10 @@ async fn provider_rebind_after_automatic_model_change_builds_current_live_reques
     assert_eq!(
         target.account.as_ref().map(|alias| alias.as_str()),
         Some("selected-account")
+    );
+    assert!(
+        target.model.is_none(),
+        "pending selection must keep the current request model and reasoning tuning"
     );
     let calls = factory.calls.lock().expect("calls").clone();
     assert_eq!(calls.len(), 1);
@@ -384,6 +514,76 @@ async fn provider_rebind_rejects_keyless_adapter_resolved_after_full_policy_rece
     store.close().await.expect("close");
 }
 
+#[tokio::test]
+async fn parked_resume_rechecks_frozen_provider_lockdown() {
+    let root = tempfile::tempdir().expect("store root");
+    let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+        .await
+        .expect("hub");
+    let session_id = SessionId::new("parked-lockdown-recheck");
+    create_rebind_test_session(&hub, &session_id).await;
+    start_legacy_rebind_test_run(&hub, &session_id, store.worker_generation()).await;
+    let lease = hub
+        .acquire_worker_lease(session_id.clone())
+        .await
+        .expect("lease");
+    let metadata = lease
+        .session_metadata()
+        .await
+        .expect("metadata")
+        .expect("typed");
+    let resolver = DaemonProviderRebindResolver::new(
+        lease.clone(),
+        RunId::new("rebind-test-run"),
+        Arc::new(RecordingRebindFactory::default()),
+        metadata,
+        WebCapabilityDegrade::default(),
+    )
+    .with_active_no_auth(true);
+    let error = resolver
+        .revalidate_resume()
+        .await
+        .expect_err("keyless policy changed");
+    assert_eq!(error.code, ErrorCode::PermissionDenied);
+    // An explicitly selected replacement must be checked before run_resumed.
+    resolver
+        .parked_selection_pending
+        .store(true, std::sync::atomic::Ordering::Release);
+    resolver
+        .revalidate_resume()
+        .await
+        .expect("full replacement retains frozen permissions");
+    let denied_factory = Arc::new(RecordingRebindFactory::default());
+    denied_factory.active_no_auth.store(true, Ordering::Release);
+    let denied = DaemonProviderRebindResolver::new(
+        lease.clone(),
+        RunId::new("rebind-test-run"),
+        denied_factory,
+        lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed"),
+        WebCapabilityDegrade::default(),
+    );
+    denied
+        .parked_selection_pending
+        .store(true, Ordering::Release);
+    assert_eq!(
+        denied
+            .revalidate_resume()
+            .await
+            .expect_err("selected keyless policy changed")
+            .code,
+        ErrorCode::PermissionDenied,
+    );
+    drop(denied);
+    drop(resolver);
+    drop(lease);
+    hub.shutdown().await.expect("shutdown");
+    store.close().await.expect("close");
+}
+
 pub(super) fn rebound_recovery_headless_spec() -> HeadlessRunSpecV1 {
     serde_json::from_value(serde_json::json!({
         "provider": "fake",
@@ -492,6 +692,7 @@ async fn provider_rebind_cross_provider_active_recovery_preserves_route_run_mode
                 provider: "fake".into(),
                 model: model.into(),
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 output_budget: Some(haider_protocol::output_budget::SessionOutputBudgetV1 {
                     max_tokens: budget,
@@ -660,6 +861,7 @@ async fn provider_rebind_cross_provider_active_recovery_preserves_route_run_mode
                 model: "pending-next-turn-model".into(),
                 output_budget: None,
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 event_id: EventId::new("pending-model-selected"),
                 device_id: device_id.clone(),
@@ -688,6 +890,7 @@ async fn provider_rebind_cross_provider_active_recovery_preserves_route_run_mode
             }),
             active_output_budget: native_pickup.then(|| {
                 haider_protocol::session::ActiveRunOutputBudgetV1 {
+                    model_catalog_key: None,
                     run_id: run_id.clone(),
                     model: if automatic_switch {
                         "promoted-live-model"
@@ -936,7 +1139,11 @@ async fn astra_divergent_headless_recovery_reapplies_active_limit() {
             login: None,
             oauth: None,
             snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
-            management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), providers),
+            management: crate::accounts::ManagementSnapshot::with_declared_catalogs(
+                1,
+                Vec::new(),
+                providers,
+            ),
             vault_supported: false,
             discovery_disabled: true,
             device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
@@ -1058,6 +1265,7 @@ async fn astra_divergent_headless_recovery_reapplies_active_limit() {
                 model: "pending-next-turn-model".into(),
                 output_budget: None,
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 account_alias: None,
                 event_id: EventId::new("pending-model-selected"),
@@ -1083,6 +1291,7 @@ async fn astra_divergent_headless_recovery_reapplies_active_limit() {
             clamped: None,
             active_output_budget: (!automatic_switch).then(|| {
                 haider_protocol::session::ActiveRunOutputBudgetV1 {
+                    model_catalog_key: None,
                     run_id: run_id.clone(),
                     model: "initial-model".into(),
                     budget: haider_protocol::output_budget::SessionOutputBudgetV1 {
@@ -1355,6 +1564,7 @@ async fn pinned_route_provenance_is_run_scoped_across_restart_and_next_turn() {
             provider: "fake-next".into(),
             model: metadata.model.clone(),
             expected_pair: None,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,
@@ -1772,6 +1982,7 @@ async fn pinned_route_resolution_keeps_the_active_run_branch() {
         provider: "fake-next".into(),
         model: metadata.model.clone(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: None,
@@ -1855,6 +2066,359 @@ async fn pinned_route_resolution_keeps_the_active_run_branch() {
     );
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn parked_model_selection_inside_same_window_waits_but_outside_window_resumes() {
+    for (model, window, can_resume) in [
+        ("claude-opus-4", "weekly_opus", false),
+        ("claude-sonnet-4", "weekly_opus", true),
+        ("claude-sonnet-4", "weekly", false),
+        ("claude-haiku-4", "session_5h", false),
+    ] {
+        let root = tempfile::tempdir().expect("store root");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let session = SessionId::new("parked-model-selection");
+        create_rebind_test_session(&hub, &session).await;
+        start_legacy_rebind_test_run(&hub, &session, store.worker_generation()).await;
+        let lease = hub
+            .acquire_worker_lease(session.clone())
+            .await
+            .expect("lease");
+        let initial = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed metadata");
+        let resolver = DaemonProviderRebindResolver::new(
+            lease.clone(),
+            RunId::new("rebind-test-run"),
+            Arc::new(RecordingRebindFactory::default()),
+            initial,
+            WebCapabilityDegrade::default(),
+        );
+        super::quota_wait_choice_tests::park(&lease, "initial-model", window, 1).await;
+        hub.select_session_model(haider_store::SessionSelectModelCommand {
+            model_catalog_key: None,
+            quota_wait: hub
+                .capture_quota_wait_choice(&session)
+                .await
+                .expect("choice admission"),
+            automatic_run: None,
+            command_id: "parked-select".into(),
+            request_digest: "parked-select-digest".into(),
+            request_json: "{}".into(),
+            session_id: session,
+            worker_generation: store.worker_generation(),
+            provider: "fake".into(),
+            model: model.into(),
+            expected_pair: None,
+            account_alias: None,
+            output_budget: None,
+            event_id: EventId::new("parked-selected"),
+            device_id: DeviceId::new("parked-device"),
+        })
+        .await
+        .expect("select model");
+        assert_eq!(
+            resolver
+                .parked_selection_changed("initial-model", None, window)
+                .await
+                .expect("observe selection"),
+            can_resume
+        );
+        drop(resolver);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+#[tokio::test]
+async fn account_change_does_not_rotate_the_saved_account_using_an_older_request_limit() {
+    use haider_protocol::state::RunResumeCauseV1;
+    for older_request in [false, true] {
+        let root = tempfile::tempdir().expect("store root");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let session = SessionId::new("saved-account-resume-choice");
+        create_rebind_test_session(&hub, &session).await;
+        start_legacy_rebind_test_run(&hub, &session, store.worker_generation()).await;
+        let lease = hub.acquire_worker_lease(session).await.expect("lease");
+        let metadata = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed metadata");
+        let factory = Arc::new(RecordingRebindFactory::default());
+        *factory.parked_cause.lock().expect("cause") = Some(RunResumeCauseV1::AccountRotated);
+        let resolver = DaemonProviderRebindResolver::new(
+            lease.clone(),
+            RunId::new("rebind-test-run"),
+            factory.clone(),
+            metadata,
+            WebCapabilityDegrade::default(),
+        );
+        let account = haider_protocol::ids::CredentialAlias::new("saved-account");
+        let old = older_request.then(|| haider_core::UsageMeterAccount {
+            descriptor: haider_protocol::credential::CredentialDescriptor {
+                credential_digest: None,
+                incarnation: 0,
+                alias: account.clone(),
+                provider: "fake".into(),
+                base_url: None,
+                auth_method: haider_protocol::credential::AuthMethod::ApiKey,
+                identity: "older account A".into(),
+                status: haider_protocol::credential::CredentialStatus::Ok,
+                active: true,
+                label: None,
+                account_identity: None,
+                created_at_ms: Some(1),
+            },
+            revision: Some(1),
+        });
+        let limit = haider_provider::UsageLimitInfo {
+            window: "weekly".into(),
+            resets_at_ms: Some(u64::MAX),
+            source: haider_provider::UsageLimitSource::BodyTyped,
+            credit_offer: false,
+        };
+        resolver
+            .record_usage_park(&account, &limit, old.as_ref())
+            .await
+            .expect("record wait");
+        assert_eq!(
+            resolver
+                .parked_account_resume_cause(Some(&account), old.as_ref())
+                .await
+                .expect("wake decision"),
+            Some(if older_request {
+                RunResumeCauseV1::Switch
+            } else {
+                RunResumeCauseV1::AccountRotated
+            })
+        );
+        resolver.revalidate_resume().await.expect("resolve resume");
+        assert_eq!(
+            factory.usage_resume_calls.load(Ordering::SeqCst),
+            usize::from(!older_request),
+            "only an alternate-account wake may use the saved account's rejected window"
+        );
+        assert_eq!(factory.calls.lock().expect("normal resolutions").len(), 1);
+        drop(resolver);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+/// R5-F1: every live refresh publishes the resolved account before its target
+/// escapes to core. Route publication must neither pin an unpinned session nor
+/// donate a newer explicit selection's epoch to an older resolution.
+#[tokio::test]
+async fn live_usage_refresh_publishes_guarded_route_and_updates_rotation_context() {
+    for mode in [
+        "alternate",
+        "explicit-unpinned",
+        "unchanged",
+        "pinned",
+        "newer-selection",
+    ] {
+        let root = tempfile::tempdir().expect("store root");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let session_id = SessionId::new(format!("live-route-{mode}"));
+        create_rebind_test_session(&hub, &session_id).await;
+        start_legacy_rebind_test_run(&hub, &session_id, store.worker_generation()).await;
+        let lease = hub
+            .acquire_worker_lease(session_id.clone())
+            .await
+            .expect("lease");
+        let initial = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        lease
+            .commit_resolved_route(&initial, Some("lw-a"))
+            .await
+            .expect("initial route");
+        if mode == "pinned" {
+            commit_test_rebind(&hub, &session_id, store.worker_generation(), 1).await;
+        }
+        let initial = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        let old_epoch = initial.selection_epoch;
+        let turn_selection = Arc::new(tokio::sync::Mutex::new(initial.clone()));
+        let resolving = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let factory = Arc::new(RecordingRebindFactory {
+            alternate: Some(
+                if mode == "unchanged" {
+                    "lw-a"
+                } else {
+                    "healthy-C"
+                }
+                .into(),
+            ),
+            resolving: (mode == "newer-selection").then(|| resolving.clone()),
+            release: (mode == "newer-selection").then(|| release.clone()),
+            ..Default::default()
+        });
+        let resolver = Arc::new(
+            DaemonProviderRebindResolver::new(
+                lease.clone(),
+                RunId::new("rebind-test-run"),
+                factory,
+                initial,
+                WebCapabilityDegrade::default(),
+            )
+            .with_turn_selection(turn_selection.clone()),
+        );
+        if mode == "explicit-unpinned" {
+            hub.rebind_session_provider(haider_store::SessionProviderRebindCommand {
+                max_tokens: 4096,
+                max_tokens_source:
+                    haider_protocol::output_budget::SessionOutputBudgetSourceV1::Derived,
+                clamped: None,
+                active_output_budget: None,
+                command_id: "explicit-unpinned".into(),
+                request_digest: "explicit-unpinned".into(),
+                request_json: "{}".into(),
+                session_id: session_id.clone(),
+                worker_generation: store.worker_generation(),
+                provider: "fake".into(),
+                base_url: None,
+                account: None,
+                event_id: EventId::new("explicit-unpinned"),
+                device_id: DeviceId::new("rebind-test-device"),
+            })
+            .await
+            .expect("explicit unpinned selection");
+        }
+        resolver
+            .parked_selection_pending
+            .store(true, Ordering::Release);
+        let target = if mode == "newer-selection" {
+            let running = resolver.clone();
+            let refresh = tokio::spawn(async move { running.refresh("initial-model", "{}").await });
+            resolving.notified().await;
+            commit_test_rebind(&hub, &session_id, store.worker_generation(), 2).await;
+            let newer = lease
+                .session_metadata()
+                .await
+                .expect("metadata")
+                .expect("typed");
+            lease
+                .commit_resolved_route(&newer, Some("selected-account"))
+                .await
+                .expect("newer route");
+            release.notify_one();
+            let stale = refresh
+                .await
+                .expect("refresh joined")
+                .expect("refresh")
+                .expect("target");
+            let saved = lease
+                .session_metadata()
+                .await
+                .expect("metadata")
+                .expect("typed");
+            assert_eq!(
+                saved.resolved_route_alias.as_deref(),
+                Some("selected-account"),
+                "stale refresh cannot replace the newer selection's route"
+            );
+            assert_eq!(
+                stale.account.as_ref().map(|alias| alias.as_str()),
+                Some("healthy-C")
+            );
+            assert_ne!(
+                turn_selection.lock().await.selection_epoch,
+                saved.selection_epoch,
+                "stale refresh cannot acquire the newer epoch"
+            );
+            release.notify_one();
+            resolver
+                .refresh("initial-model", "{}")
+                .await
+                .expect("new selection refresh")
+                .expect("target")
+        } else {
+            resolver.revalidate_resume().await.expect("revalidate");
+            resolver
+                .refresh("initial-model", "{}")
+                .await
+                .expect("refresh")
+                .expect("target")
+        };
+        let expected = match mode {
+            "pinned" | "newer-selection" => "selected-account",
+            "unchanged" => "lw-a",
+            _ => "healthy-C",
+        };
+        let saved = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        assert!(saved.resolved_route_seen);
+        assert_eq!(
+            saved.resolved_route_alias.as_deref(),
+            Some(expected),
+            "{mode}: publish before returning target"
+        );
+        assert_eq!(target.account.as_ref().map(|a| a.as_str()), Some(expected));
+        if mode == "unchanged" {
+            assert_eq!(saved.selection_epoch, old_epoch);
+        }
+        if mode != "pinned" && mode != "newer-selection" {
+            assert!(
+                saved.account_alias.is_none(),
+                "automatic resolution must not pin"
+            );
+        }
+        assert_eq!(
+            turn_selection.lock().await.selection_epoch,
+            saved.selection_epoch,
+            "ordinary rotation must inherit the refresh epoch"
+        );
+        let committer = DaemonProviderRouteCommitter {
+            run_id: RunId::new("rebind-test-run"),
+            store: lease.clone(),
+            selection: turn_selection,
+        };
+        committer
+            .commit(
+                "fake",
+                "initial-model",
+                &haider_protocol::ids::CredentialAlias::new("healthy-D"),
+            )
+            .await
+            .expect("subsequent ordinary rotation");
+        assert_eq!(
+            lease
+                .session_metadata()
+                .await
+                .expect("metadata")
+                .expect("typed")
+                .resolved_route_alias
+                .as_deref(),
+            Some("healthy-D")
+        );
+        drop(committer);
+        drop(resolver);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
 }
 
 async fn admit_catalog_headless_fixture(
@@ -2004,6 +2568,10 @@ pub(super) async fn select_rotation_test_model(
         provider: provider.into(),
         model: model.into(),
         expected_pair: None,
+        quota_wait: hub
+            .capture_quota_wait_choice(session)
+            .await
+            .expect("choice admission"),
         automatic_run: None,
         account_alias: account.map(str::to_owned),
         output_budget: budget.map(|max_tokens| {
@@ -2608,6 +3176,443 @@ async fn run_scoped_route_epoch_is_allocated_with_its_append() {
     );
 }
 
+/// Quota recovery and delayed automatic-switch facts share the run boundary,
+/// while an explicit route or later selection keeps ownership of the session.
+#[tokio::test]
+async fn quota_recovery_after_automatic_switch_preserves_newer_route_ownership() {
+    use super::automatic_switch_rebind_tests::{BoundaryMode, ordering_rebind, start_ordering_run};
+    use haider_core::ProviderPairSwitchCommitter as _;
+    use haider_protocol::state::RunResumeCauseV1;
+
+    for provider in ["fake", "fake-next"] {
+        for rebound_provider in ["fake", "fake-next", "third"] {
+            for fact_during_refresh in [false, true] {
+                for known_reset in [false, true] {
+                    for later in ["none", "selection", "rebind"] {
+                        let root = tempfile::tempdir().expect("profile");
+                        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                            .await
+                            .expect("hub");
+                        let session = SessionId::new("combined-quota-switch");
+                        let run = RunId::new("rebind-test-run");
+                        let generation = store.worker_generation();
+                        create_rebind_test_session(&hub, &session).await;
+                        let original = hub
+                            .session_metadata(&session)
+                            .await
+                            .expect("metadata")
+                            .expect("typed");
+                        start_ordering_run(&hub, &session, generation, BoundaryMode::Native).await;
+                        let lease = hub
+                            .acquire_worker_lease(session.clone())
+                            .await
+                            .expect("lease");
+                        let committer = DaemonProviderPairSwitchCommitter {
+                            store: lease.clone(),
+                            branch_id: None,
+                            device_id: DeviceId::new("combined"),
+                            event_ids: Arc::new(EventIdGenerator::new("combined-prepare")),
+                            turn_selection: Arc::new(tokio::sync::Mutex::new(original.clone())),
+                        };
+                        let switch = haider_core::ProviderPairSwitch {
+                            model_catalog_key: None,
+                            output_budget: None,
+                            run_id: run.clone(),
+                            switch_ordinal: 0,
+                            source_rebind_seq: 0,
+                            target_account: "automatic-account".into(),
+                            from_provider: "fake".into(),
+                            from_model: "initial-model".into(),
+                            to_provider: provider.into(),
+                            to_model: "switched-model".into(),
+                            cause: haider_core::ProviderPairSwitchCause::FallbackChain,
+                        };
+                        let seq = committer
+                            .commit(&switch)
+                            .await
+                            .expect("prepare automatic switch");
+                        ordering_rebind(&hub, &session, generation, 1, rebound_provider, "reset")
+                            .await;
+                        let rebound = lease
+                            .session_metadata()
+                            .await
+                            .expect("metadata")
+                            .expect("typed");
+                        let delayed_fact = EventPayload::Item(ItemEvent::Completed {
+                            item_id: haider_protocol::ids::ItemId::new("combined-delayed-fact"),
+                            item: TurnItem::Extension {
+                                kind: "provider_pair_switch_v1".into(),
+                                data: serde_json::json!({"selection_seq":seq,
+                                "from_provider":"fake", "from_model":"initial-model",
+                                "to_provider":provider, "to_model":"switched-model",
+                                "resolved_alias":"automatic-account", "why":"fallback_chain"}),
+                            },
+                        });
+                        if !fact_during_refresh {
+                            append_payloads(
+                                &lease,
+                                &DeviceId::new("combined"),
+                                &run,
+                                None,
+                                &EventIdGenerator::new("combined-before"),
+                                vec![delayed_fact.clone()],
+                            )
+                            .await
+                            .expect("delayed automatic fact");
+                        }
+                        let resolving = Arc::new(tokio::sync::Notify::new());
+                        let release = Arc::new(tokio::sync::Notify::new());
+                        let factory = Arc::new(RecordingRebindFactory {
+                            alternate: Some("recovered-C".into()),
+                            parked_cause: std::sync::Mutex::new(Some(
+                                RunResumeCauseV1::AccountRotated,
+                            )),
+                            resolving: Some(resolving.clone()),
+                            release: Some(release.clone()),
+                            ..Default::default()
+                        });
+                        let context = Arc::new(tokio::sync::Mutex::new(original.clone()));
+                        let resolver = Arc::new(
+                            DaemonProviderRebindResolver::new(
+                                lease.clone(),
+                                run.clone(),
+                                factory.clone(),
+                                original,
+                                WebCapabilityDegrade::default(),
+                            )
+                            .with_turn_selection(context.clone()),
+                        );
+                        let account =
+                            haider_protocol::ids::CredentialAlias::new("automatic-account");
+                        resolver
+                            .record_usage_park(
+                                &account,
+                                &haider_provider::UsageLimitInfo {
+                                    window: "weekly".into(),
+                                    resets_at_ms: known_reset.then_some(u64::MAX),
+                                    source: haider_provider::UsageLimitSource::BodyTyped,
+                                    credit_offer: false,
+                                },
+                                None,
+                            )
+                            .await
+                            .expect("park quota wait");
+                        assert_eq!(
+                            resolver
+                                .parked_account_resume_cause(Some(&account), None)
+                                .await
+                                .expect("wake"),
+                            Some(RunResumeCauseV1::AccountRotated)
+                        );
+                        let running = resolver.clone();
+                        let refresh =
+                            tokio::spawn(
+                                async move { running.refresh("switched-model", "{}").await },
+                            );
+                        resolving.notified().await;
+                        if later == "rebind" {
+                            ordering_rebind(
+                                &hub,
+                                &session,
+                                generation,
+                                2,
+                                rebound_provider,
+                                "both",
+                            )
+                            .await;
+                        } else if later == "selection" {
+                            select_rotation_test_model(
+                                &hub,
+                                &session,
+                                generation,
+                                "combined-new-selection",
+                                rebound_provider,
+                                "switched-model",
+                                None,
+                                Some(8192),
+                            )
+                            .await;
+                        }
+                        let expected = lease
+                            .session_metadata()
+                            .await
+                            .expect("metadata")
+                            .expect("typed");
+                        if fact_during_refresh {
+                            append_payloads(
+                                &lease,
+                                &DeviceId::new("combined"),
+                                &run,
+                                None,
+                                &EventIdGenerator::new("combined-during"),
+                                vec![delayed_fact],
+                            )
+                            .await
+                            .expect("delayed automatic fact");
+                        }
+                        release.notify_one();
+                        let target = refresh
+                            .await
+                            .expect("refresh task")
+                            .expect("refresh")
+                            .expect("target");
+                        let saved = lease
+                            .session_metadata()
+                            .await
+                            .expect("metadata")
+                            .expect("typed");
+                        assert_eq!(target.provider_name, rebound_provider);
+                        assert_eq!(
+                            target.account.as_ref().map(|a| a.as_str()),
+                            Some("recovered-C")
+                        );
+                        if later == "none" {
+                            assert_eq!(
+                                saved.resolved_route_alias.as_deref(),
+                                Some("recovered-C"),
+                                "resolved quota route is published before the target escapes"
+                            );
+                            assert_eq!(saved.provider_rebind_id, rebound.provider_rebind_id);
+                            assert!(
+                                saved.account_alias.is_none(),
+                                "automatic recovery stays unpinned"
+                            );
+                            assert_eq!(context.lock().await.selection_epoch, saved.selection_epoch);
+                        } else {
+                            assert_eq!(
+                                saved, expected,
+                                "older recovery cannot change a newer selection"
+                            );
+                            assert_ne!(
+                                context.lock().await.selection_epoch,
+                                saved.selection_epoch,
+                                "run-only recovery cannot acquire the newer selection epoch"
+                            );
+                        }
+                        let pair = hub
+                            .run_output_pair(&session, &run)
+                            .await
+                            .expect("pair")
+                            .expect("pin");
+                        assert_eq!(
+                            pair.provider, rebound_provider,
+                            "automatic fact cannot replace the explicit provider"
+                        );
+                        let mut restored = saved.clone();
+                        pair.restore_route(&mut restored).expect("complete route");
+                        assert_eq!(
+                            restored.provider_rebind_id, expected.provider_rebind_id,
+                            "delayed automatic fact cannot undo the explicit rebind"
+                        );
+                        if later == "rebind" {
+                            assert_eq!(restored.account_alias, expected.account_alias);
+                            assert_eq!(restored.provider_base_url, expected.provider_base_url);
+                        } else {
+                            assert_eq!(
+                                restored.resolved_route_alias.as_deref(),
+                                Some("recovered-C"),
+                                "served recovery route remains in the run journal"
+                            );
+                        }
+                        println!(
+                            "COMBINED-QUOTA provider={provider} rebound={rebound_provider} during={fact_during_refresh} known={known_reset} later={later} session_epoch={:?} run_epoch={:?}",
+                            saved.selection_epoch, restored.selection_epoch
+                        );
+                        drop(target);
+                        drop(resolver);
+                        drop(committer);
+                        drop(lease);
+                        hub.shutdown().await.expect("shutdown");
+                        store.close().await.expect("close");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn live_quota_model_choice_keeps_the_active_run_budget() {
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    let mut results = Vec::new();
+    for mode in [BoundaryMode::Native, BoundaryMode::Headless] {
+        let root = tempfile::tempdir().expect("profile");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let session = SessionId::new("live-quota-budget");
+        let run = RunId::new("rebind-test-run");
+        create_rebind_test_session(&hub, &session).await;
+        let metadata = hub
+            .session_metadata(&session)
+            .await
+            .expect("metadata")
+            .expect("typed");
+        start_ordering_run(&hub, &session, store.worker_generation(), mode).await;
+        let lease = hub
+            .acquire_worker_lease(session.clone())
+            .await
+            .expect("lease");
+        let resolver = DaemonProviderRebindResolver::new(
+            lease.clone(),
+            run,
+            Arc::new(RecordingRebindFactory {
+                alternate: Some("quota-C".into()),
+                ..Default::default()
+            }),
+            metadata,
+            WebCapabilityDegrade::default(),
+        );
+        super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
+        select_rotation_test_model(
+            &hub,
+            &session,
+            store.worker_generation(),
+            "parked-model-budget",
+            "fake",
+            "selected-while-parked",
+            None,
+            Some(8192),
+        )
+        .await;
+        resolver
+            .parked_selection_pending
+            .store(true, Ordering::Release);
+        let target = resolver
+            .refresh("initial-model", "{}")
+            .await
+            .expect("refresh")
+            .expect("target");
+        let saved = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        assert_eq!(target.model.as_deref(), Some("selected-while-parked"));
+        assert_eq!(saved.max_tokens, 8192, "next-turn budget remains selected");
+        assert_eq!(saved.resolved_route_alias.as_deref(), Some("quota-C"));
+        println!(
+            "LIVE-QUOTA-BUDGET mode={mode:?} active={} next={}",
+            target.max_tokens, saved.max_tokens
+        );
+        results.push((format!("{mode:?}"), target.max_tokens));
+        drop(target);
+        drop(resolver);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+    assert!(
+        results.iter().all(|(_, budget)| *budget == 4096),
+        "live quota recovery must preserve the active run budget: {results:?}"
+    );
+}
+
+#[tokio::test]
+async fn automatic_route_is_not_a_new_parked_selection() {
+    use super::automatic_switch_rebind_tests::{BoundaryMode, ordering_rebind, start_ordering_run};
+    use haider_core::ProviderPairSwitchCommitter as _;
+    let mut results = Vec::new();
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for target in ["fake", "fake-next"] {
+            let root = tempfile::tempdir().expect("profile");
+            let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                .await
+                .expect("hub");
+            let session = SessionId::new("automatic-quota-selection");
+            let run = RunId::new("rebind-test-run");
+            create_rebind_test_session(&hub, &session).await;
+            let original = hub
+                .session_metadata(&session)
+                .await
+                .expect("metadata")
+                .expect("typed");
+            start_ordering_run(&hub, &session, store.worker_generation(), mode).await;
+            let lease = hub
+                .acquire_worker_lease(session.clone())
+                .await
+                .expect("lease");
+            let context = Arc::new(tokio::sync::Mutex::new(original.clone()));
+            let resolver = DaemonProviderRebindResolver::new(
+                lease.clone(),
+                run.clone(),
+                Arc::new(RecordingRebindFactory::default()),
+                original,
+                WebCapabilityDegrade::default(),
+            )
+            .with_turn_selection(context.clone());
+            let committer = DaemonProviderPairSwitchCommitter {
+                store: lease.clone(),
+                branch_id: None,
+                device_id: DeviceId::new("automatic-quota"),
+                event_ids: Arc::new(EventIdGenerator::new("automatic-quota")),
+                turn_selection: context.clone(),
+            };
+            committer
+                .commit(&haider_core::ProviderPairSwitch {
+                    model_catalog_key: None,
+                    output_budget: None,
+                    run_id: run,
+                    switch_ordinal: 0,
+                    source_rebind_seq: 0,
+                    target_account: "automatic-account".into(),
+                    from_provider: "fake".into(),
+                    from_model: "initial-model".into(),
+                    to_provider: target.into(),
+                    to_model: "switched-model".into(),
+                    cause: haider_core::ProviderPairSwitchCause::FallbackChain,
+                })
+                .await
+                .expect("install automatic target");
+            assert_eq!(
+                context.lock().await.provider,
+                target,
+                "active context follows the installed target"
+            );
+            let account = haider_protocol::ids::CredentialAlias::new("automatic-account");
+            let changed = resolver
+                .parked_selection_changed("switched-model", Some(&account), "weekly")
+                .await
+                .expect("quota selection decision");
+            ordering_rebind(
+                &hub,
+                &session,
+                store.worker_generation(),
+                1,
+                target,
+                "reset",
+            )
+            .await;
+            let explicit = resolver
+                .parked_selection_changed("switched-model", Some(&account), "weekly")
+                .await
+                .expect("explicit selection decision");
+            assert!(
+                explicit,
+                "a newer explicit reset remains a new selection even at equal coordinates"
+            );
+            println!(
+                "AUTOMATIC-QUOTA mode={mode:?} target={target} automatic_changed={changed} explicit_changed={explicit}"
+            );
+            results.push((format!("{mode:?}/{target}"), changed));
+            drop(committer);
+            drop(resolver);
+            drop(context);
+            drop(lease);
+            hub.shutdown().await.expect("shutdown");
+            store.close().await.expect("close");
+        }
+    }
+    assert!(
+        results.iter().all(|(_, changed)| !changed),
+        "an installed automatic route is not a newer explicit quota selection: {results:?}"
+    );
+}
+
 /// The prepared target is already owned by this run before Core publishes its
 /// completion fact. Recovery must retain its catalog key and target budget while
 /// leaving an ordinary next-turn selection alone.
@@ -2632,6 +3637,7 @@ async fn c5_prepared_automatic_target_retains_owner_and_budget_before_completion
         model: model.into(),
         model_catalog_key: Some(owner.into()),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: None,

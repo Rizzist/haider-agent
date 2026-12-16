@@ -65,6 +65,7 @@ fn selection(before: Option<&str>, after: Option<&str>, settings: bool) -> Selec
         model: "shared-model".into(),
         model_catalog_key: after.map(str::to_owned),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: Some(source.apply(4096, 4096)),

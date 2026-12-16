@@ -1099,7 +1099,8 @@ async fn run_inner(
                     as std::sync::Arc<dyn crate::usage_report::MeterTokenSource>
             }),
             std::sync::Arc::new(crate::usage_report::ReqwestUsageMeterHttp::new()),
-        ),
+        )
+        .with_account_store(store.clone()),
     ))
     .map_err(DaemonError::from)?;
     // W-B (decision 3): the client `web_search` tool on responses-lite pairs
@@ -1191,6 +1192,9 @@ async fn run_inner(
                 worker_handle
                     .recover_queued(recovered.accepted, recovered.provider_request_ordinal)
                     .await
+            }
+            RecoveredWork::LimitWait(recovered) => {
+                worker_handle.recover_limit_wait(recovered).await
             }
             RecoveredWork::Retry(recovered) => {
                 worker_handle
@@ -1934,6 +1938,11 @@ impl ConnectionRuntime {
                     if attached_clients == 0
                         && endpoint_degraded
                         && !recovery_policy.disable_degraded_idle_reap
+                        && !context
+                            .hub
+                            .daemon_has_live_limit_wait_runs()
+                            .await
+                            .is_ok_and(|parked| parked)
                     {
                         eprintln!(
                             "haiderd: ephemeral-lifecycle event=shutdown_decision reason=degraded_endpoint_idle_deadline attached_clients=0 decision=shutdown idle_linger_ms=0"
@@ -2033,6 +2042,17 @@ impl ConnectionRuntime {
                                     None
                                 }
                             };
+                            if context
+                                .hub
+                                .daemon_has_live_limit_wait_runs()
+                                .await
+                                .is_ok_and(|parked| parked)
+                            {
+                                // Usage parks retain their no-cap lifetime,
+                                // including on a degraded endpoint.
+                                idle_linger_deadline = None;
+                                continue;
+                            }
                             // Orchestrator ruling O-1 (2026-09-25, no default
                             // caps; "subagents keep running"): live work —
                             // any non-terminal run, including detached

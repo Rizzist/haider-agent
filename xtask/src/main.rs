@@ -10,6 +10,7 @@
 //!   targets for the standalone runtime policy.
 //! - `xtask check`        — all repo guards.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod platform_goldens;
 mod race_catalog;
 
