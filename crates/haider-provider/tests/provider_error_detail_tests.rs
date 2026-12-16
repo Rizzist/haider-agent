@@ -565,24 +565,34 @@ fn identity_slots_publish_only_corroborated_values() {
 #[test]
 fn captured_request_ids_up_to_the_structured_bound_match_templates() {
     let overloaded = "That model is currently overloaded with other requests. You can retry your request, or contact us through our help center at help.openai.com if the error persists. (Please include the request ID req_captured01 in your message.)";
-    for suffix_len in [70, 124] {
-        let id = format!("req_{}", "a".repeat(suffix_len));
-        let message = overloaded.replace("req_captured01", &id);
-        let captured =
-            replay_openai_http_error(503, None, body("server_error", &message).as_bytes())
-                .with_http_metadata(503, Some(&id));
-        assert_eq!(
-            captured.presentation.provider_request_id.as_deref(),
-            Some(id.as_str())
-        );
-        assert_eq!(captured.presentation.detail, message, "{suffix_len}");
-        assert!(captured.provider_raw_detail.is_none());
-        let uncaptured =
-            replay_openai_http_error(503, None, body("server_error", &message).as_bytes());
-        assert!(
-            uncaptured.presentation.detail.ends_with(WITHHELD),
-            "{suffix_len}"
-        );
+    for prefix in ["req_", "req-"] {
+        for len in [64, 65, 74, 128] {
+            let id = format!("{prefix}{}", "a".repeat(len - prefix.len()));
+            let message = overloaded.replace("req_captured01", &id);
+            let replay =
+                || replay_openai_http_error(503, None, body("server_error", &message).as_bytes());
+            let captured = replay().with_http_metadata(503, Some(&id));
+            assert_eq!(
+                captured.presentation.provider_request_id.as_deref(),
+                Some(id.as_str())
+            );
+            assert_eq!(captured.presentation.detail, message, "{prefix} {len}");
+            assert!(captured.provider_raw_detail.is_none());
+            let mismatched = replay().with_http_metadata(503, Some("req_other"));
+            assert!(
+                mismatched.presentation.detail.ends_with(WITHHELD),
+                "{prefix} {len}"
+            );
+            let uncaptured = replay();
+            if len <= 64 {
+                assert_eq!(uncaptured.presentation.detail, message);
+            } else {
+                assert!(
+                    uncaptured.presentation.detail.ends_with(WITHHELD),
+                    "{prefix} {len}"
+                );
+            }
+        }
     }
     // Beyond the structured bound nothing is published.
     let id = format!("req_{}", "a".repeat(125));

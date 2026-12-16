@@ -113,7 +113,7 @@ fn scan_local_detail(
         crate::local_redact::shield_timestamp_metadata(&credentials, &mut values);
     // Judge complete atoms before scanning source-path components. Otherwise
     // masking an ASCII prefix could leave an opaque combining-mark tail behind.
-    let redacted = haider_tools::redact_output_text(&numeric_metadata);
+    let redacted = haider_tools::redact_provider_diagnostic(&numeric_metadata);
     let redacted = crate::local_redact::redact_diagnostic_atoms(&redacted);
     let redacted = crate::local_redact::redact_prose_digits(&redacted);
     let redacted = crate::local_redact::restore_scanner_context(redacted, &values);

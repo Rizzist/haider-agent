@@ -156,9 +156,10 @@ pub use process::{
     task_paging_hint,
 };
 pub use redact::{
-    content_redaction_affected, has_basic_credential_shape, is_english_word,
+    content_redaction_affected, frames, has_basic_credential_shape, is_english_word,
     is_public_versioned_path, is_redaction_marker, redact_known_credentials, redact_lockdown_text,
-    redact_output_text, redact_unstable_identifier, workspace_receipt_path_sensitive,
+    redact_output_text, redact_provider_diagnostic, redact_unstable_identifier,
+    workspace_receipt_path_sensitive,
 };
 pub use request_input::{RequestInput, RequestInputAnswer, RequestInputKind, RequestInputOption};
 pub use shell::{

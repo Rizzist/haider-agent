@@ -4,6 +4,8 @@
 //! bytes only through owner-authorized CAS artifacts; this module produces the
 //! first-send preview and never rewrites durable history.
 
+pub mod frames;
+
 use base64::Engine as _;
 use regex::Regex;
 use std::borrow::Cow;
@@ -137,6 +139,7 @@ pub fn redact_lockdown_text(input: &str) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RedactionPolicy {
     Standard,
+    ProviderDiagnostic,
     KnownCredentials,
     UnstableIdentifier,
     ExplicitPath,
@@ -167,6 +170,12 @@ impl<'a> ExplicitReadPaths<'a> {
 /// page and chunk boundaries must never split a secret before classification.
 pub fn redact_output_text(input: &str) -> String {
     redact_private_key_lines(input).text
+}
+
+/// Keep complete source frames eligible for dictionary-based class names.
+/// Other tool output and explicit reads retain their own identifier rules.
+pub fn redact_provider_diagnostic(input: &str) -> String {
+    redact_lines(input, RedactionPolicy::ProviderDiagnostic).text
 }
 
 /// Judge a normalization-changed atom without a source exception. The
@@ -747,8 +756,19 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
         identifier_candidate_regex()
     };
     if let Some(regex) = candidates {
+        let frames: Vec<_> = if policy == RedactionPolicy::ProviderDiagnostic {
+            frames::source_frames(input).collect()
+        } else {
+            Vec::new()
+        };
         for found in regex.find_iter(input) {
-            let (atom_start, atom_end) = whole_identifier_atom(input, found.start(), found.end());
+            // Lockdown has always masked the regex match itself. Expanding
+            // it through punctuation also hides surrounding labels and lines.
+            let (atom_start, atom_end) = if policy == RedactionPolicy::Lockdown {
+                (found.start(), found.end())
+            } else {
+                whole_identifier_atom(input, found.start(), found.end())
+            };
             let atom = &input[atom_start..atom_end];
             // Preserve a complete emitted marker through another entropy scan.
             // Unknown kinds and opaque continuations fail this exact check.
@@ -773,10 +793,14 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
                 .iter()
                 .any(|span| start < span.end && span.start < end)
                 || !looks_high_entropy(found.as_str())
-                || existing_marker
                 || (policy != RedactionPolicy::Lockdown
-                    && (is_non_secret_carrier(atom, policy)
-                        || is_public_run_id(&input[..atom_start], atom)))
+                    && (existing_marker
+                        || is_non_secret_carrier(atom, policy)
+                        || is_public_run_id(&input[..atom_start], atom)
+                        || frames
+                            .iter()
+                            .any(|frame| frame.symbol == (atom_start..atom_end))
+                            && source_identifier(atom, true)))
             {
                 continue;
             }
@@ -1317,6 +1341,10 @@ fn is_dictionary_source_component(value: &str) -> bool {
 /// and credential context, known secret patterns, PEM state, and the lockdown
 /// classifier all still win before this exemption is consulted.
 fn is_code_identifier(value: &str) -> bool {
+    source_identifier(value, false)
+}
+
+fn source_identifier(value: &str, in_frame: bool) -> bool {
     // Borrow/dereference operators belong to a complete source expression.
     // Only leading operators are grammar; an opaque continuation still makes
     // the whole atom ineligible. Bound the original atom before stripping.
@@ -1339,44 +1367,54 @@ fn is_code_identifier(value: &str) -> bool {
         {
             continue;
         }
-        let Some(shape) = code_identifier_shape(segment) else {
+        let Some(segment_words) = source_segment_words(segment, in_frame) else {
             return false;
         };
-        if !source_letter_runs_are_readable(segment) {
-            return false;
-        }
-        let mut segment_words = 0usize;
-        for word in shape.split('_').filter(|word| !word.is_empty()) {
-            let bytes = word.as_bytes();
-            if bytes.len() <= 1
-                || (bytes.len() <= 5
-                    && bytes[0].is_ascii_alphanumeric()
-                    && bytes[1..].iter().all(u8::is_ascii_digit))
-            {
-                continue;
-            }
-            match segment_camel_words(word) {
-                Some(count) => {
-                    let count = if word.len() >= 16 && count < 2 && looks_high_entropy(word) {
-                        if !is_dictionary_source_component(word) {
-                            return false;
-                        }
-                        2
-                    } else {
-                        count
-                    };
-                    segment_words = segment_words.saturating_add(count);
-                }
-                None => return false,
-            }
-        }
-        // A word-shaped neighbour cannot vouch for a long opaque segment.
-        if segment.len() >= 16 && segment_words < 2 && looks_high_entropy(segment) {
-            return false;
-        }
         words = words.saturating_add(segment_words);
     }
     words >= 2
+}
+
+/// A capital is part of the dictionary spelling only for a complete word.
+/// Do not lowercase arbitrary CamelCase, acronyms or opaque neighbours.
+fn frame_dictionary_word(word: &str) -> bool {
+    word.as_bytes().split_first().is_some_and(|(first, tail)| {
+        first.is_ascii_uppercase()
+            && !tail.is_empty()
+            && tail.iter().all(u8::is_ascii_lowercase)
+            && is_english_word(word)
+    })
+}
+
+fn source_segment_words(segment: &str, in_frame: bool) -> Option<usize> {
+    let shape = code_identifier_shape(segment)?;
+    if !source_letter_runs_are_readable(segment, in_frame) {
+        return None;
+    }
+    let mut segment_words = 0usize;
+    for word in shape.split('_').filter(|word| !word.is_empty()) {
+        let bytes = word.as_bytes();
+        if bytes.len() <= 1
+            || (bytes.len() <= 5
+                && bytes[0].is_ascii_alphanumeric()
+                && bytes[1..].iter().all(u8::is_ascii_digit))
+        {
+            continue;
+        }
+        let mut count = segment_camel_words(word)?;
+        if word.len() >= 16 && count < 2 && looks_high_entropy(word) {
+            if !(is_dictionary_source_component(word) || in_frame && frame_dictionary_word(word)) {
+                return None;
+            }
+            count = 2;
+        }
+        segment_words = segment_words.saturating_add(count);
+    }
+    // A word-shaped neighbour cannot vouch for a long opaque segment.
+    if segment.len() >= 16 && segment_words < 2 && looks_high_entropy(segment) {
+        return None;
+    }
+    Some(segment_words)
 }
 
 /// UAX #31 defines identifier membership. Source exceptions require one
@@ -1429,15 +1467,26 @@ fn code_identifier_shape(segment: &str) -> Option<Cow<'_, str>> {
 
 /// Check each maximal letter run before combining source-word evidence.
 /// A case or script change ends a run, as does a non-letter continuation.
-fn source_letter_runs_are_readable(segment: &str) -> bool {
+fn source_letter_runs_are_readable(segment: &str, in_frame: bool) -> bool {
     let mut run_start = 0;
     let mut previous = None;
-    let readable = |run: &str| !looks_high_entropy(run) || is_dictionary_source_component(run);
+    let readable = |start: usize, end: usize| {
+        let run = &segment[start..end];
+        if !looks_high_entropy(run) || is_dictionary_source_component(run) {
+            return true;
+        }
+        // Only a single preceding initial may join this exact lowercase run.
+        in_frame
+            && start > 0
+            && segment.as_bytes()[start - 1].is_ascii_uppercase()
+            && (start == 1 || !segment.as_bytes()[start - 2].is_ascii_uppercase())
+            && frame_dictionary_word(&segment[start - 1..end])
+    };
     for (offset, ch) in segment.char_indices() {
         let letter = ch.is_alphabetic() && !is_source_mark(ch);
         let kind = (ch.script(), ch.is_uppercase(), ch.is_lowercase());
         if !letter || previous.is_some_and(|previous| previous != kind) {
-            if !readable(&segment[run_start..offset]) {
+            if !readable(run_start, offset) {
                 return false;
             }
             run_start = offset;
@@ -1449,7 +1498,7 @@ fn source_letter_runs_are_readable(segment: &str) -> bool {
             previous = None;
         }
     }
-    readable(&segment[run_start..])
+    readable(run_start, segment.len())
 }
 
 fn is_source_decimal_digit(ch: char) -> bool {

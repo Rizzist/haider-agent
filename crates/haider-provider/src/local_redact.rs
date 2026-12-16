@@ -20,6 +20,7 @@
 //!   Provider error envelopes retain diagnostic `message`, `description` and
 //!   `reason` values, with secret spans masked; request keys still take precedence over that exception.
 
+use haider_tools::frames::{SOURCE_EXTENSIONS, source_frames};
 use regex::Regex;
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -34,14 +35,6 @@ pub(crate) const QUOTED_OMITTED: &str = "\"[long quoted value omitted]\"";
 /// values are scanned only inside kept structures, avoiding prose apostrophes.
 const LONG_QUOTED_CHARS: usize = 80;
 const LARGE_STRUCTURE_CHARS: usize = 256;
-#[allow(clippy::expect_used)]
-static ERROR_OBJECT_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?:"error"|'error')\s*:"#).expect("error object key"));
-#[allow(clippy::expect_used)]
-static DIAGNOSTIC_VALUE_KEY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:"(?:message|description|reason)"|'(?:message|description|reason)')\s*:\s*$"#)
-        .expect("diagnostic value key")
-});
 const REQUEST_KEYS: &[&str] = &[
     "messages",
     "input",
@@ -632,11 +625,20 @@ pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
     static ATOMS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"[A-Za-z0-9]{16,}={0,2}").expect("diagnostic identifier atoms")
     });
+    let frames: Vec<_> = source_frames(text).collect();
     ATOMS
         .replace_all(text, |caps: &regex::Captures<'_>| {
             let atom = &caps[0];
             let start = caps.get(0).map_or(0, |found| found.start());
             let end = start + atom.len();
+            // A standalone scan has lost the context of a verified class.
+            // Only keep the exact dictionary component in a complete frame.
+            if frames
+                .iter()
+                .any(|frame| frame.dictionary_component(text, start..end))
+            {
+                return atom.to_owned();
+            }
             // Short lowercase prose retains the existing scheme/value rule.
             // A joined source segment must also pass the standalone scanner.
             if secret_shaped(atom)
@@ -995,26 +997,42 @@ fn mask_numeric_group(value: &str, list_context: bool, timestamp_context: bool) 
         })
         .eq([Some(3), Some(2), Some(4)]);
     let card = luhn_valid(number);
-    if personal_id || card || (!all_short && digits >= 7) {
+    if personal_id || card {
         return format!("{sign}{MASKED_URL_ATOM}");
     }
-    // Parsed timestamps were already preserved. An invalid timestamp must
-    // not borrow the checksum-invalid card exception merely through its length.
-    if list_context || (!timestamp_context && (13..=19).contains(&digits)) {
+    // Parsed timestamps were already preserved. Invalid timestamps cannot
+    // borrow the checksum-invalid card exception merely through their length.
+    if all_short && (list_context || !timestamp_context && (13..=19).contains(&digits)) {
         return value.to_owned();
     }
-    // Keep the inherited unlabelled numeric-atom bound. Explicit lists own
-    // separate short numbers; card-length groupings require the checksum.
-    NUMBER
-        .replace_all(value, |caps: &regex::Captures<'_>| {
-            let atom = &caps[0];
-            if atom.chars().filter(|ch| ch.is_numeric()).count() >= 9 {
-                MASKED_URL_ATOM.to_owned()
-            } else {
-                atom.to_owned()
-            }
-        })
-        .into_owned()
+    // Apply the bound to each number, preserving intervening list separators.
+    // The inherited nine-digit rule covers unlabelled, punctuated groups.
+    let limit = if all_short { 9 } else { 7 };
+    let mut output = String::with_capacity(value.len());
+    let mut cursor = 0;
+    for atom in NUMBER.find_iter(value) {
+        if atom.as_str().chars().filter(|ch| ch.is_numeric()).count() >= limit {
+            push_short_numbers(&mut output, &value[cursor..atom.start()]);
+            output.push_str(MASKED_URL_ATOM);
+            cursor = atom.end();
+        }
+    }
+    push_short_numbers(&mut output, &value[cursor..]);
+    output
+}
+
+/// A sequence of short groups beside a long value may itself be a card.
+/// Leave the list separators outside the mask.
+fn push_short_numbers(output: &mut String, group: &str) {
+    if luhn_valid(group) {
+        let digits = group.trim_matches(|ch: char| !ch.is_numeric());
+        let start = group.len() - group.trim_start_matches(|ch: char| !ch.is_numeric()).len();
+        output.push_str(&group[..start]);
+        output.push_str(MASKED_URL_ATOM);
+        output.push_str(&group[start + digits.len()..]);
+    } else {
+        output.push_str(group);
+    }
 }
 
 fn timestamp_terminator(after: &str) -> bool {
@@ -1386,13 +1404,13 @@ fn url_digit_budget_exceeded(suffix: &str) -> bool {
     !lone_date
 }
 
-/// A fixed API routing version carries no capability digits. Keep that one
-/// component while still counting it in the budget for every variable suffix.
-fn known_api_version_index(path: &str) -> Option<usize> {
+/// Number of complete fixed path segments, including an optional API root.
+/// Keep counting the version digits in the budget for variable suffixes.
+fn api_route_segments(path: &str) -> usize {
     let lower = path.to_ascii_lowercase();
-    let (route, index) = lower
+    let (route, root) = lower
         .strip_prefix("/api")
-        .map_or((lower.as_str(), 1), |route| (route, 2));
+        .map_or((lower.as_str(), 0), |route| (route, 1));
     [
         "/v1/responses",
         "/v1/chat/completions",
@@ -1412,12 +1430,12 @@ fn known_api_version_index(path: &str) -> Option<usize> {
         "/v1/projects",
     ]
     .into_iter()
-    .any(|prefix| {
+    .find(|&prefix| {
         route
             .strip_prefix(prefix)
             .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
     })
-    .then_some(index)
+    .map_or(0, |prefix| root + prefix.matches('/').count())
 }
 
 /// DNS labels may contain a conventional credential, while a JWT spans labels.
@@ -1518,12 +1536,12 @@ fn sanitize_url(url: &str) -> String {
     budget_suffix.push_str(fragment);
     let budget = format!("{}{budget_suffix}", port.unwrap_or_default());
     let excessive_digits = url_digit_budget_exceeded(&budget);
-    let api_version = known_api_version_index(path);
+    let fixed_segments = api_route_segments(path);
     for (index, segment) in path.split('/').enumerate() {
         if index > 0 {
             result.push('/');
         }
-        if api_version == Some(index)
+        if index <= fixed_segments
             || public_diagnostic_route(&host_lower, path)
             || host_lower == "golang.org" && index == 1 && segment == "x"
             || !(excessive_digits && segment.bytes().any(|b| b.is_ascii_digit()))
@@ -1663,6 +1681,30 @@ fn benign_stack_path(text: &str, start: usize, end: usize) -> Option<usize> {
     known.then_some(start + "node:".len() + path.len())
 }
 
+/// Peeling only matched prose delimiters leaves punctuation in the original
+/// text. An attached continuation still belongs to the URL and must be scanned.
+fn unquote_uri<'a>(mut before: &str, mut uri: &'a str) -> &'a str {
+    while let Some(open) = before.chars().next_back() {
+        let close = match open {
+            '(' => ')',
+            '[' => ']',
+            '{' => '}',
+            '<' => '>',
+            '“' => '”',
+            '‘' => '’',
+            '«' => '»',
+            '`' | '\'' | '"' => open,
+            _ => break,
+        };
+        let Some(inner) = uri.strip_suffix(close) else {
+            break;
+        };
+        before = &before[..before.len() - open.len_utf8()];
+        uri = inner;
+    }
+    uri
+}
+
 /// Sanitize each network URL before the generic scanner sees it. The sentinel
 /// protects only the sanitized rendering; input copies of either sentinel
 /// are removed before placeholders are generated.
@@ -1679,6 +1721,7 @@ pub(crate) fn shield_benign_uris(
     // Keep complete mailbox spans visible to the first personal-data pass.
     // Otherwise a protected domain can hide an address from that pass while
     // a credential-shaped local part consumes adjacent diagnostic punctuation.
+    let frames: Vec<_> = source_frames(text).collect();
     let mailboxes = mailbox_spans(text);
     let scheme_values: Vec<_> = AUTH_SCHEME
         .find_iter(text)
@@ -1708,14 +1751,22 @@ pub(crate) fn shield_benign_uris(
         if schemeless && mailboxes.iter().any(|span| span.contains(&found.start())) {
             continue;
         }
-        if crate::local_diagnostics::jdk_frame(text, found.start()) {
-            continue;
-        }
         let end = canonical.map_or(found.end(), |view| {
             view.original_token_end(found.start(), found.end())
         });
+        if schemeless
+            && (frames.iter().any(|frame| frame.contains(found.start()))
+                || haider_tools::frames::inside_source_path(text, found.start()..end))
+        {
+            continue;
+        }
         let url = &text[found.start()..end];
-        let punctuation_start = url.trim_end_matches(['.', ',', ';', ')', ':']).len();
+        let punctuation_start = unquote_uri(
+            &text[..found.start()],
+            url.trim_end_matches(['.', ',', ';', ':']),
+        )
+        .trim_end_matches(')')
+        .len();
         let trimmed_end = crate::error_detail::trailing_jwt_credential_end(url, punctuation_start)
             .unwrap_or(punctuation_start);
         let trimmed = &url[..trimmed_end];
@@ -1804,7 +1855,8 @@ pub(crate) fn shield_benign_uris(
             if public_identifier
                 || crate::error_detail::contains_jwt_credential(value)
                 || redact_labeled_tokens(value) != value
-                || haider_tools::redact_output_text(value) != value
+                || (!frames.iter().any(|frame| frame.symbol == atom)
+                    && haider_tools::redact_output_text(value) != value)
             {
                 continue;
             }
@@ -2215,87 +2267,6 @@ const SPOKEN_STOPWORDS: &[&str] = &[
     "udp",
 ];
 
-const SOURCE_EXTENSIONS: &[&str] = &[
-    // Native artifacts are filenames even after contact or owner cues.
-    "exe",
-    "dll",
-    "so",
-    "dylib",
-    "lib",
-    "a",
-    "o",
-    "obj",
-    "pdb",
-    "dwp",
-    "rlib",
-    "rmeta",
-    "wasm",
-    "class",
-    "map",
-    "py",
-    "js",
-    "mjs",
-    "cjs",
-    "ts",
-    "tsx",
-    "jsx",
-    "rs",
-    "go",
-    "java",
-    "kt",
-    "kts",
-    "rb",
-    "php",
-    "c",
-    "cc",
-    "cpp",
-    "h",
-    "hpp",
-    "cs",
-    "swift",
-    "scala",
-    "yaml",
-    "yml",
-    "json",
-    "toml",
-    "ini",
-    "cfg",
-    "conf",
-    "xml",
-    "html",
-    "css",
-    "md",
-    "txt",
-    "log",
-    "lock",
-    "sh",
-    "ps1",
-    "bat",
-    "gradle",
-    "properties",
-    "env",
-    "sql",
-    "proto",
-    "pdf",
-    "csv",
-    "zip",
-    "gz",
-    "tar",
-    "jpg",
-    "jpeg",
-    "png",
-    "gif",
-    "webp",
-    "doc",
-    "docx",
-    "xls",
-    "xlsx",
-    "ppt",
-    "pptx",
-    "wav",
-    "mp3",
-];
-
 fn host_identifier(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     [
@@ -2556,36 +2527,7 @@ fn source_frame(domain: &str, arguments: &str, touching_call: bool) -> bool {
     if arguments.is_empty() {
         return true;
     }
-    let Some((file, line)) = arguments.rsplit_once(':') else {
-        return false;
-    };
-    let file = file
-        .rsplit_once(':')
-        .filter(|(_, column)| {
-            !column.is_empty() && column.bytes().all(|byte| byte.is_ascii_digit())
-        })
-        .map_or(file, |(file, _)| file);
-    let file = if file.as_bytes().get(1) == Some(&b':')
-        && file
-            .bytes()
-            .next()
-            .is_some_and(|byte| byte.is_ascii_alphabetic())
-    {
-        &file[2..]
-    } else {
-        file
-    };
-    !file.contains("//")
-        && file
-            .chars()
-            .all(|ch| ch.is_alphanumeric() || matches!(ch, '/' | '\\' | '.' | '_' | '-' | '$'))
-        && !line.is_empty()
-        && line.bytes().all(|b| b.is_ascii_digit())
-        && file.split(':').next().is_some_and(|file| {
-            file.rsplit_once('.').is_some_and(|(_, extension)| {
-                SOURCE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
-            })
-        })
+    haider_tools::frames::source_location(arguments).is_some()
 }
 
 fn mailbox_spans(text: &str) -> Vec<std::ops::Range<usize>> {
@@ -2679,67 +2621,22 @@ fn structure_end(text: &str, open: usize) -> usize {
     text.len()
 }
 
-/// A request key is a quoted or JS identifier key immediately followed by a
-/// colon or assignment operator. Inspect keys at every nesting level, never values such as
-/// Pydantic's `loc` tuple.
-fn contains_request_key(span: &str) -> bool {
-    let scan = crate::local_canonical::CanonicalText::new(span).text;
-    let mut chars = scan.char_indices().peekable();
-    while let Some((_, ch)) = chars.next() {
-        if ch != '\'' && ch != '"' {
-            continue;
-        }
-        let mut value = String::new();
-        let mut escaped = false;
-        let mut closed = false;
-        for (_, part) in chars.by_ref() {
-            if escaped {
-                value.push(part);
-                escaped = false;
-            } else if part == '\\' {
-                escaped = true;
-            } else if part == ch {
-                closed = true;
-                break;
-            } else {
-                value.push(part);
-            }
-        }
-        if !closed {
-            break;
-        }
-        while chars.peek().is_some_and(|(_, c)| c.is_whitespace()) {
-            chars.next();
-        }
-        if chars.peek().is_some_and(|(_, c)| *c == ':' || *c == '=') && request_key(&value) {
-            return true;
-        }
-    }
-    // JS/Node util.inspect prints object keys without quotes. Only accept an
-    // identifier after an object delimiter, so prose and values cannot become
-    // request keys merely because they contain a colon.
+#[derive(Default)]
+struct StructureKeys {
+    request: bool,
+    // Quote offsets in the current text, never offsets into a decoded copy.
+    diagnostics: Vec<usize>,
+}
+
+/// Read keys once for both the object and quoted-value limits. An error
+/// envelope can contain nested descriptions. Its closing brace ends that
+/// exception, and a request key at any depth still wins.
+fn structure_keys(text: &str) -> StructureKeys {
+    let mut keys = StructureKeys::default();
+    let mut chars = text.char_indices();
     let mut after_delimiter = false;
-    let mut quote = None;
-    let mut escaped = false;
-    for (index, ch) in scan.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' {
-            escaped = true;
-            continue;
-        }
-        if let Some(q) = quote {
-            if ch == q {
-                quote = None;
-            }
-            continue;
-        }
-        if ch == '\'' || ch == '"' {
-            quote = Some(ch);
-            continue;
-        }
+    let mut error_end = 0;
+    while let Some((index, ch)) = chars.next() {
         if matches!(ch, '{' | '[' | '(' | ',') || ch.is_whitespace() {
             after_delimiter = true;
             continue;
@@ -2748,24 +2645,61 @@ fn contains_request_key(span: &str) -> bool {
         if ch == ':' && after_delimiter {
             continue;
         }
-        if !after_delimiter {
+        let can_start = std::mem::take(&mut after_delimiter);
+        let (key, end) = if matches!(ch, '\'' | '"') {
+            if ch == '\'' && text[..index].ends_with(char::is_alphanumeric) {
+                continue;
+            }
+            let mut escaped = false;
+            let Some((end, _)) = chars.by_ref().find(|&(_, c)| {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == ch {
+                    return true;
+                }
+                false
+            }) else {
+                break;
+            };
+            (&text[index + 1..end], end + 1)
+        } else if can_start {
+            let tail = &text[index..];
+            let length = tail
+                .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+                .unwrap_or(tail.len());
+            if length == 0 {
+                continue;
+            }
+            (&tail[..length], index + length)
+        } else {
             continue;
-        }
-        after_delimiter = false;
-        let tail = &scan[index..];
-        let end = tail
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-            .unwrap_or(tail.len());
-        let key = &tail[..end];
-        if !key.is_empty()
-            && (tail[end..].trim_start().starts_with(':')
-                || tail[end..].trim_start().starts_with('='))
-            && request_key(key)
+        };
+        let rest = text[end..].trim_start();
+        let Some(value) = rest
+            .strip_prefix("=>")
+            .or_else(|| rest.strip_prefix([':', '=']))
+        else {
+            continue;
+        };
+        keys.request |= request_key(key);
+        let value = value.trim_start();
+        let start = text.len() - value.len();
+        if key == "error" && start >= error_end && value.starts_with('{') {
+            error_end = structure_end(text, start);
+        } else if start < error_end
+            && matches!(key, "message" | "description" | "reason")
+            && value.starts_with(['"', '\''])
         {
-            return true;
+            keys.diagnostics.push(start);
         }
     }
-    false
+    keys
+}
+
+fn contains_request_key(span: &str) -> bool {
+    structure_keys(&crate::local_canonical::CanonicalText::new(span).text).request
 }
 
 fn request_key(value: &str) -> bool {
@@ -2819,16 +2753,17 @@ fn omit_json_spans(text: &str) -> String {
             output.push_str(&text[cursor..open]);
             let end = structure_end(text, open);
             let span = &text[open..end];
-            let provider_error = ERROR_OBJECT_KEY.is_match(span)
-                && (span.contains("\"message\"") || span.contains("'message'"));
-            if contains_request_key(span)
+            let keys = structure_keys(span);
+            let canonical = crate::local_canonical::CanonicalText::new(span);
+            if keys.request
+                || (canonical.text != span && structure_keys(&canonical.text).request)
                 || (span.chars().count() >= LARGE_STRUCTURE_CHARS
                     && !short_identifier_list(span)
-                    && !provider_error)
+                    && keys.diagnostics.is_empty())
             {
                 output.push_str(JSON_OMITTED);
             } else {
-                output.push_str(&omit_long_quoted_values(span, true));
+                output.push_str(&omit_long_quoted_values(span, true, &keys.diagnostics));
             }
             cursor = end;
         } else {
@@ -2847,8 +2782,15 @@ static REQUEST_REPR: LazyLock<Regex> =
 fn omit_request_repr(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
+    let frames: Vec<_> = source_frames(text)
+        .filter(|frame| frame.swift_labels)
+        .collect();
     for found in REQUEST_REPR.find_iter(text) {
-        if found.start() < cursor {
+        if found.start() < cursor
+            || frames
+                .iter()
+                .any(|frame| frame.symbol.start == found.start())
+        {
             continue;
         }
         let mut depth = 1usize;
@@ -2912,7 +2854,7 @@ fn public_routes_in_long_quote(body: &str) -> Option<String> {
         if found.start() < cursor {
             continue;
         }
-        let route = found.as_str();
+        let route = unquote_uri(&body[..found.start()], found.as_str());
         let authority = route.split_once("://").map_or(route, |(_, rest)| rest);
         let Some((host, suffix)) = authority.split_once('/') else {
             continue;
@@ -2945,7 +2887,7 @@ fn public_routes_in_long_quote(body: &str) -> Option<String> {
     outside.push_str(&body[cursor..]);
     if outside
         .chars()
-        .all(|ch| ch.is_whitespace() || "()[]{}<>".contains(ch))
+        .all(|ch| ch.is_whitespace() || "()[]{}<>`“”‘’«»".contains(ch))
     {
         Some(body.to_owned())
     } else {
@@ -2953,7 +2895,7 @@ fn public_routes_in_long_quote(body: &str) -> Option<String> {
     }
 }
 
-fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
+fn omit_long_quoted_values(text: &str, single_quoted: bool, diagnostics: &[usize]) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
     while let Some(relative) = text[cursor..].find(|c| c == '"' || (single_quoted && c == '\'')) {
@@ -2988,9 +2930,7 @@ fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
         };
         let end = open + 1 + close + 1;
         output.push_str(&text[cursor..open]);
-        let preceding = text[..open].trim_end();
-        let error_message =
-            ERROR_OBJECT_KEY.is_match(text) && DIAGNOSTIC_VALUE_KEY.is_match(preceding);
+        let error_message = diagnostics.binary_search(&open).is_ok();
         if body[..close].chars().count() >= LONG_QUOTED_CHARS && !error_message {
             if let Some(public) = public_routes_in_long_quote(&body[..close]) {
                 output.push(delimiter);
@@ -3013,7 +2953,8 @@ fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
 /// Removes echoed request data (JSON structures and long quoted values)
 /// from provider prose. See the module documentation for the rule.
 pub(crate) fn omit_structured_echo(text: &str) -> String {
-    omit_long_quoted_values(&omit_request_repr(&omit_json_spans(text)), false)
+    let prose = omit_request_repr(&omit_json_spans(text));
+    omit_long_quoted_values(&prose, false, &structure_keys(&prose).diagnostics)
 }
 
 /// The personal-data pass of the owner-local boundary: omits echoed request
