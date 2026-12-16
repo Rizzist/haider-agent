@@ -11,7 +11,7 @@
 
 use haider_protocol::ids::MenuId;
 use haider_protocol::tool::ToolFileEffect;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub type ToolResult<T> = Result<T, ToolError>;
 
@@ -23,43 +23,6 @@ pub struct FsEditAnchorMismatch {
     pub replace_all: bool,
     /// Bounded, informational suggestion; never used to apply a replacement.
     pub nearest_candidate: Option<String>,
-}
-
-/// Why a partial read could not authorize a mutation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PartialReadNeed {
-    /// An existing-file overwrite replaces every byte.
-    Overwrite,
-    /// The edit's unique anchor lies past the shown text.
-    AnchorBeyondShown,
-    /// `replace_all` or a multi-edit call may touch unshown text.
-    CompleteForMultiEdit,
-}
-
-/// A mutation needs text the session has not been shown yet. Positions use
-/// the numbered `fs_read` coordinates (one-based line, one-based character
-/// column of the presented line). Byte counts are present only for files
-/// without redacted spans, so a refusal never measures redacted content.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartialReadGap {
-    pub path: PathBuf,
-    pub need: PartialReadNeed,
-    pub unread_from_line: usize,
-    pub unread_from_column: usize,
-    pub total_lines: usize,
-    pub shown_bytes: Option<usize>,
-    pub total_bytes: Option<usize>,
-}
-
-impl PartialReadGap {
-    /// An executable continuation must omit a path the model cannot see.
-    pub fn continuation_path(&self) -> Option<String> {
-        (!crate::redact::model_path_masked(&self.path)).then(|| self.model_path())
-    }
-
-    fn model_path(&self) -> String {
-        crate::redact::model_visible_path(&self.path)
-    }
 }
 
 /// Typed failures at the tool boundary.
@@ -110,8 +73,6 @@ pub enum ToolError {
         recorded_digest: String,
         current_digest: String,
     },
-    /// A partial read covers the file, but not the bytes this mutation needs.
-    PartialRead(PartialReadGap),
     /// An edit anchor in a file with redacted spans matched no visible text,
     /// or matched visible text touching a redacted span (any anchor at all
     /// when the whole file is redacted). One fixed shape and text for every
@@ -149,32 +110,6 @@ pub enum ToolError {
 }
 
 impl ToolError {
-    /// Keep access checks and redaction on the resolved target, but name that
-    /// target in diagnostics by the spelling the caller can actually reissue.
-    pub(crate) fn with_path_spelling(self, resolved: &Path, requested: &Path) -> Self {
-        let mut error = match self {
-            Self::Applied { source, effects } => {
-                return Self::Applied {
-                    source: Box::new(source.with_path_spelling(resolved, requested)),
-                    effects,
-                };
-            }
-            error => error,
-        };
-        let path = match &mut error {
-            Self::UnreadFile { path }
-            | Self::StaleRead { path, .. }
-            | Self::AnchorInRedactedContent { path, .. } => path,
-            Self::PartialRead(gap) => &mut gap.path,
-            Self::EditAnchor(conflict) => &mut conflict.path,
-            _ => return error,
-        };
-        if path.as_path() == resolved {
-            *path = requested.to_path_buf();
-        }
-        error
-    }
-
     pub fn source_error(&self) -> &Self {
         match self {
             Self::Applied { source, .. } => source.source_error(),
@@ -297,45 +232,6 @@ impl std::fmt::Display for ToolError {
                 "refusing to mutate stale file {}; re-read before editing",
                 crate::redact::model_visible_path(path)
             ),
-            Self::PartialRead(gap) => {
-                write!(
-                    formatter,
-                    "{} was only partly read; unread from line {} column {} through line {}",
-                    gap.model_path(),
-                    gap.unread_from_line,
-                    gap.unread_from_column,
-                    gap.total_lines
-                )?;
-                if let (Some(shown), Some(total)) = (gap.shown_bytes, gap.total_bytes) {
-                    write!(
-                        formatter,
-                        " ({} of {total} bytes unread)",
-                        total.saturating_sub(shown)
-                    )?;
-                }
-                let need = match gap.need {
-                    PartialReadNeed::Overwrite => {
-                        "an overwrite replaces every byte, so read the rest first"
-                    }
-                    PartialReadNeed::AnchorBeyondShown => {
-                        "the edit anchor lies in text not shown yet"
-                    }
-                    PartialReadNeed::CompleteForMultiEdit => {
-                        "replace_all and multi-edit calls need a complete read"
-                    }
-                };
-                write!(
-                    formatter,
-                    "; {need}; {}",
-                    crate::file_preview::read_continuation_hint(
-                        &gap.path,
-                        gap.unread_from_line,
-                        gap.unread_from_column,
-                        None,
-                    )
-                )
-            }
-
             Self::EditAnchor(conflict) => {
                 write!(
                     formatter,

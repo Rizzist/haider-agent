@@ -246,28 +246,6 @@ fn stale_read_digests_and_graph_receipt_fingerprints_stay_journal_only() {
 }
 
 #[test]
-fn read_on_refusal_page_reaches_model_without_a_second_elision() {
-    let page = format!(
-        "1: {}\n[File preview truncated; continue with fs_read({{\"path\":\"large.txt\",\"offset\":2}})]\n",
-        "x".repeat(12_000)
-    );
-    let mut refusal = result(
-        serde_json::json!({"status":"rejected", "error": {
-            "kind":"stale_read", "message":"not read yet — current content below; retry your edit",
-            "details":{"current_digest":"blake3:new", "recorded_digest":"blake3:old"},
-            "current_content": page, "read_truncated": true
-        }})
-        .to_string(),
-    );
-    refusal.status = ToolResultStatus::Rejected;
-    refusal.truncated = true;
-    let model = model_tool_result_preview("fs_edit", &refusal).0;
-    assert!(model.contains("continue with fs_read"));
-    assert!(model.contains(&"x".repeat(12_000)));
-    assert!(!model.contains("blake3:"));
-}
-
-#[test]
 fn every_bounded_tool_truncation_gets_a_machine_marker_at_the_model_boundary() {
     let mut durable = result("bounded symbol list".into());
     durable.truncated = true;
@@ -1497,4 +1475,27 @@ fn legacy_process_marker_without_source_ranges_is_inexact() {
         assert_eq!(savings.omitted_items_at_least, Some(lines as u64));
         assert!(savings.omitted_bytes_exact);
     }
+}
+
+#[test]
+fn refusal_keeps_the_complete_ordinary_page_at_the_model_boundary() {
+    let page = format!(
+        "1: {}\n2: Android-API-Reference-v2\r\n",
+        "水".repeat(12_000)
+    );
+    let reason = r#"{"error":{"kind":"unread_file"},"status":"rejected"}"#;
+    let mut refusal = result(format!("{reason}{}{page}", super::REFUSAL_PAGE));
+    refusal.status = ToolResultStatus::Rejected;
+    for name in ["fs_edit", "fs_write", "edit", "write"] {
+        let (model, truncated) = model_tool_result_preview(name, &refusal);
+        assert!(!truncated);
+        assert_eq!(model, refusal.preview);
+        assert_eq!(
+            super::refusal_parts(name, &refusal),
+            (reason, page.as_str())
+        );
+    }
+    assert!(super::refusal_parts("process_exec", &refusal).1.is_empty());
+    refusal.status = ToolResultStatus::Completed;
+    assert!(super::refusal_parts("fs_edit", &refusal).1.is_empty());
 }

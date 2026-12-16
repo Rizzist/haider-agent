@@ -74,7 +74,10 @@ fn leaf_replacement_after_content_verify_is_typed_path_change() {
         workspace,
         Path::new("target.txt"),
         &operation,
-        Some(&expected),
+        MutationRead {
+            durable: Some(&expected),
+            delivered: None,
+        },
         || {},
         || {
             fs::rename(&target, &parked).expect("park verified target");
@@ -141,7 +144,10 @@ fn cooperating_edits_serialize_across_verify_and_rename() {
             first_workspace,
             Path::new("target.txt"),
             &first_operation,
-            Some(&first_expected),
+            MutationRead {
+                durable: Some(&first_expected),
+                delivered: None,
+            },
             || {},
             || {
                 first_at_commit_sender
@@ -165,7 +171,10 @@ fn cooperating_edits_serialize_across_verify_and_rename() {
             second_workspace,
             Path::new("target.txt"),
             &second_operation,
-            Some(&expected),
+            MutationRead {
+                durable: Some(&expected),
+                delivered: None,
+            },
         );
         second_result_sender
             .send(result)

@@ -10,6 +10,9 @@
 //! - [`FakeProvider`] is fixture-driven and deterministic — the same script
 //!   yields the same event sequence (`Delay` only adds wall time).
 
+mod tool_delivery;
+pub use tool_delivery::{PendingToolResult, open_with_tool_results};
+
 pub mod acp;
 #[cfg(test)]
 mod acp_tests;
@@ -1214,6 +1217,7 @@ pub(crate) fn serialize_prepared_json_body_ref(
                 format!("provider request body could not serialize: {error}"),
             )
         })?;
+    tool_delivery::observe_body(&prepared.payload);
     Ok(writer.finish())
 }
 

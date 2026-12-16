@@ -633,7 +633,7 @@ struct BrokerJournalState {
     lifecycles: HashMap<EffectId, LifecycleRecord>,
     journaled_phases: Vec<EffectPhase>,
     terminal_errors: HashMap<EffectId, ToolError>,
-    freshness: HashMap<PathBuf, FileFreshness>,
+    freshness: HashMap<PathBuf, String>,
 }
 
 /// Private intra-broker sharing lets a registered finalizer close a dispatched
@@ -705,7 +705,9 @@ impl BrokerJournal {
             ..
         } = &phase
         {
-            merge_freshness(&mut state.freshness, freshness.clone());
+            state
+                .freshness
+                .insert(PathBuf::from(&freshness.path), freshness.digest.clone());
         }
         state.journaled_phases.push(phase);
         Ok(())
@@ -744,7 +746,9 @@ impl BrokerJournal {
             ..
         } = &phase
         {
-            merge_freshness(&mut state.freshness, freshness.clone());
+            state
+                .freshness
+                .insert(PathBuf::from(&freshness.path), freshness.digest.clone());
         }
         state.journaled_phases.push(phase);
         Ok(())
@@ -756,11 +760,13 @@ impl BrokerJournal {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for record in freshness {
-            merge_freshness(&mut state.freshness, record);
+            state
+                .freshness
+                .insert(PathBuf::from(record.path), record.digest);
         }
     }
 
-    fn freshness_record(&self, path: &Path) -> Option<FileFreshness> {
+    fn freshness_digest(&self, path: &Path) -> Option<String> {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -971,12 +977,6 @@ impl BrokerJournal {
     }
 }
 
-fn merge_freshness(records: &mut HashMap<PathBuf, FileFreshness>, incoming: FileFreshness) {
-    let path = PathBuf::from(&incoming.path);
-    let merged = crate::read_coverage::merge_file_freshness(records.get(&path), incoming);
-    records.insert(path, merged);
-}
-
 struct JournalCheckpointCas<'a> {
     sink: &'a mut dyn JournalSink,
 }
@@ -1161,6 +1161,8 @@ pub struct EffectBroker {
     workspace_dir: Option<haider_platform::WorkspaceDirectory>,
     session_id: SessionId,
     freshness_scope: String,
+    // Snapshot for this dispatcher. Never part of the journal or read memo.
+    pub(crate) delivered_reads: HashMap<PathBuf, String>,
     worker_generation: u64,
     started_at_ms: u64,
     next_effect: u64,
@@ -1264,6 +1266,7 @@ impl EffectBroker {
             workspace_root,
             workspace_dir: None,
             freshness_scope: session_id.as_str().to_owned(),
+            delivered_reads: HashMap::new(),
             session_id,
             worker_generation,
             started_at_ms: unix_time_ms(),
@@ -1339,6 +1342,7 @@ impl EffectBroker {
             workspace_root,
             workspace_dir: Some(workspace_dir),
             freshness_scope: session_id.as_str().to_owned(),
+            delivered_reads: HashMap::new(),
             session_id,
             worker_generation,
             started_at_ms,
@@ -1471,8 +1475,14 @@ impl EffectBroker {
         Ok(())
     }
 
-    pub(crate) fn freshness_record(&self, relative_path: &Path) -> Option<FileFreshness> {
-        self.journal.freshness_record(relative_path)
+    /// Admit only records whose full refusal page reached this session and branch.
+    pub fn note_delivered_read(&mut self, record: FileFreshness) {
+        self.delivered_reads
+            .insert(record.path.into(), record.digest);
+    }
+
+    pub(crate) fn freshness_digest(&self, relative_path: &Path) -> Option<String> {
+        self.journal.freshness_digest(relative_path)
     }
 
     pub fn set_freshness_profile_scope(&mut self, profile_scope: impl Into<String>) {
@@ -1645,28 +1655,6 @@ impl EffectBroker {
             self.file_review_recipes
                 .insert(intent.effect.clone(), recipe.clone());
         }
-    }
-
-    /// Whether `policy` allows `operation` outright, evaluated without
-    /// journaling, consuming a one-shot answer, or opening a menu. Used by
-    /// daemon-initiated follow-up effects that must never prompt.
-    pub(crate) fn policy_allows_without_prompt<O>(
-        &self,
-        operation: &O,
-        policy: &PermissionPolicy,
-    ) -> ToolResult<bool>
-    where
-        O: EffectOperation,
-    {
-        let canonical = canonical_json(operation.canonical_arguments(&self.workspace_root)?)?;
-        let probe = EffectIntent {
-            effect: EffectId::new("policy-probe"),
-            class: operation.effect_class(),
-            summary: operation.summary(),
-            args_digest: format!("blake3:{}", blake3::hash(&canonical).to_hex()),
-            workspace_revision: operation.workspace_revision(),
-        };
-        Ok(policy.decision(&probe) == PolicyDecision::Allow)
     }
 
     /// Evaluates and journals the authorization verdict for one intent.
@@ -2072,7 +2060,27 @@ impl EffectBroker {
     where
         O: EffectOperation,
     {
+        self.begin_with_prompt_policy(operation, policy, true).await
+    }
+
+    pub(crate) async fn begin_with_prompt_policy<O: EffectOperation>(
+        &mut self,
+        operation: &O,
+        policy: &PermissionPolicy,
+        may_prompt: bool,
+    ) -> ToolResult<EffectIntent> {
         let (intent, approval_preview, file_review_recipe) = self.prepare_intent(operation)?;
+        // A follow-up must neither open a menu nor consume a pending answer.
+        if !may_prompt
+            && (policy.decision(&intent) != PolicyDecision::Allow
+                || self.one_shot_rules.iter().any(|rule| {
+                    rule.class == intent.class && rule.args_digest == intent.args_digest
+                }))
+        {
+            return Err(ToolError::PermissionDenied {
+                reason: "read requires permission".into(),
+            });
+        }
         match self.authorization_decision(&intent, policy) {
             PolicyDecision::Allow => {
                 let verdict = AuthorizationVerdict::Allow;

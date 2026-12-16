@@ -353,6 +353,21 @@ fn refresh_model_projection_savings(projection: &mut ModelToolResultProjection) 
     }
 }
 
+/// Keep the reason JSON and the ordinary read in separate whitespace tokens.
+pub const REFUSAL_PAGE: &str =
+    "\n[Full fs_read attached. Review the current contents and try again.]\n";
+
+fn refusal_parts<'a>(name: &str, result: &'a BoundedResult) -> (&'a str, &'a str) {
+    let text = result.payload_text();
+    if matches!(name, "fs_write" | "fs_edit" | "write" | "edit")
+        && result.status == ToolResultStatus::Rejected
+        && let Some(index) = text.find(REFUSAL_PAGE)
+    {
+        return text.split_at(index);
+    }
+    (text, "")
+}
+
 /// Recognize only daemon-owned envelopes for the corresponding tool route.
 /// Values inside `output`/`result` are opaque; even receipt-shaped user text
 /// must survive byte-for-byte. Task IDs used to page background output are
@@ -494,29 +509,11 @@ fn model_tool_payload_projection(
     }
     // Numbered file reads and cursor-based task output own their pages. A
     // second head/tail reducer loses content while advancing past that page.
-    // A refused edit/write that carries its read-on-refusal page owns that
-    // page exactly like the fs_read it came from.
-    let read_on_refusal = result.status == haider_protocol::tool::ToolResultStatus::Rejected
-        && matches!(tool_name, "fs_write" | "fs_edit" | "write" | "edit")
-        && serde_json::from_str::<serde_json::Value>(&result.preview)
-            .ok()
-            .is_some_and(|value| {
-                value
-                    .get("error")
-                    .filter(|error| {
-                        matches!(
-                            error.get("kind").and_then(serde_json::Value::as_str),
-                            Some("unread_file" | "partial_read" | "stale_read")
-                        )
-                    })
-                    .and_then(|error| error.get(haider_tools::READ_ON_REFUSAL_CONTENT_KEY))
-                    .is_some_and(serde_json::Value::is_string)
-            });
-    let producer_owns_page = read_on_refusal
-        || (tool_name == "fs_read"
-            && result.data.is_none()
-            && result.reason.as_deref() != Some("lockdown secret redaction forced on"))
-        || (tool_name == "task_output" && result.cursor.is_some());
+    let producer_owns_page = (tool_name == "fs_read"
+        && result.data.is_none()
+        && result.reason.as_deref() != Some("lockdown secret redaction forced on"))
+        || (tool_name == "task_output" && result.cursor.is_some())
+        || !refusal_parts(tool_name, result).1.is_empty();
     if producer_owns_page {
         let savings = result.truncated.then(|| {
             let (omitted, exact) = inline_text_elision_disclosure(result.payload_text())
@@ -4192,6 +4189,17 @@ pub trait ToolDispatcher: Send + Sync {
         Ok(())
     }
 
+    /// Select results still present after request-only context reduction.
+    fn pending_tool_results(
+        &self,
+        _messages: &[Message],
+    ) -> Vec<haider_provider::PendingToolResult> {
+        Vec::new()
+    }
+
+    /// Called only on a successful open, with results in that adapter's body.
+    async fn note_delivered_tool_results(&self, _call_ids: Vec<String>) {}
+
     /// Marks that a provider request carrying any previously committed tool
     /// results has completed its open attempt. A dispatcher may use this to
     /// make a pending terminal cause eligible only after the model-facing
@@ -6981,6 +6989,12 @@ impl HarnessActor {
             // The same clock survives every attempt and its retry wait.
             operation_idle.begin_attempt(provider.idle_timeout());
             let opening_idle = operation_idle.clone();
+            let pending = self
+                .dispatcher
+                .as_ref()
+                .map_or_else(Vec::new, |dispatcher| {
+                    dispatcher.pending_tool_results(&provider_request.messages)
+                });
             let mut opening = Box::pin(before_provider_request_deadline(
                 self.config.provider_deadline,
                 async move {
@@ -6988,8 +7002,12 @@ impl HarnessActor {
                     // after the next request has positive deadline admission.
                     // Until then, a prior retry remains in its admission state.
                     provider_deadline_state.begin_provider_request();
-                    let open = opening_idle.scope(
-                        opening_provider.stream_prepared_turn_ref(provider_request_ref, prepared),
+                    let open = haider_provider::open_with_tool_results(
+                        pending,
+                        opening_idle.scope(
+                            opening_provider
+                                .stream_prepared_turn_ref(provider_request_ref, prepared),
+                        ),
                     );
                     match auxiliary_recorder {
                         Some(recorder) => {
@@ -7181,6 +7199,17 @@ impl HarnessActor {
                         .await;
                 }
                 drop(opening);
+                let opened = match opened {
+                    Ok((stream, delivered)) => {
+                        if !delivered.is_empty()
+                            && let Some(dispatcher) = &self.dispatcher
+                        {
+                            dispatcher.note_delivered_tool_results(delivered).await;
+                        }
+                        Ok(stream)
+                    }
+                    Err(error) => Err(error),
+                };
                 if let Some(dispatcher) = self.dispatcher.as_ref() {
                     dispatcher.note_provider_request_after_tool_results().await;
                 }
@@ -13463,7 +13492,11 @@ impl HarnessActor {
             parent: self.tree_parent().await.map_err(DriveError::Store)?,
             kind: NodeKind::ToolExchange {
                 tool: tool.name.clone(),
-                summary: format!("tool call settled as {status:?}"),
+                summary: if result.is_some_and(|r| !refusal_parts(&tool.name, r).1.is_empty()) {
+                    format!("tool call settled as {status:?} [fs_read attached]")
+                } else {
+                    format!("tool call settled as {status:?}")
+                },
                 artifact: None,
             },
         };
@@ -15615,7 +15648,7 @@ struct ToolAccumulator {
 impl ToolAccumulator {
     fn correct_result(&self, mut result: BoundedResult) -> BoundedResult {
         if let Some(requested) = &self.requested_name {
-            let payload = result.payload_text();
+            let (payload, page) = refusal_parts(&self.name, &result);
             let mut preview = serde_json::from_str::<serde_json::Value>(payload)
                 .unwrap_or_else(|_| serde_json::Value::String(payload.to_owned()));
             if !preview.is_object() {
@@ -15625,8 +15658,8 @@ impl ToolAccumulator {
                 "requested": requested,
                 "resolved": self.name,
             });
+            result.preview = preview.to_string() + page;
             let truncation = result.truncation.take();
-            result.preview = preview.to_string();
             if let Some(truncation) = truncation {
                 result.declare_truncation(truncation);
             }

@@ -8918,7 +8918,6 @@ impl ToolDispatcher for PreDispatchCrashDispatcher {
             .restore_freshness([FileFreshness {
                 path: path.into(),
                 digest: format!("blake3:{}", blake3::hash(&bytes).to_hex()),
-                shown_prefix_bytes: None,
             }])
             .expect("restore edit baseline");
         let policy = self.policy.lock().await;
@@ -9399,7 +9398,6 @@ impl ToolDispatcher for HeldRealPatchDispatcher {
             .restore_freshness([FileFreshness {
                 path: path.into(),
                 digest: format!("blake3:{}", blake3::hash(&bytes).to_hex()),
-                shown_prefix_bytes: None,
             }])
             .expect("restore edit baseline");
         let result = broker

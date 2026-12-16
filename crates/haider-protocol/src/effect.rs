@@ -7,19 +7,13 @@ use crate::ids::{EffectId, MenuId, WorkspaceRevision};
 use serde::{Deserialize, Serialize};
 
 /// Durable per-session identity of the bytes last observed or written for one
-/// workspace-relative file, and the portion of them actually shown to the
-/// model. A redacted read uses a keyed digest so the journal cannot serve as
-/// an offline guessing oracle; public projections (headless run output) omit
-/// redacted freshness claims entirely.
+/// workspace-relative file. A redacted read uses a keyed digest so the
+/// journal cannot serve as an offline guessing oracle; public projections
+/// (headless run output) omit redacted freshness claims entirely.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileFreshness {
     pub path: String,
     pub digest: String,
-    /// Paged reads authorize only edits whose anchor is wholly inside the
-    /// contiguous shown byte prefix. None means the entire file was shown or
-    /// supplied as a complete fs_write replacement.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shown_prefix_bytes: Option<usize>,
 }
 
 /// Daemon-stamped provenance for one effect that changed workspace state.

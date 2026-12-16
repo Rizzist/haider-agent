@@ -198,7 +198,6 @@ async fn filesystem_checkpoint_freezes_preimage_before_atomic_terminal_publicati
         .restore_freshness([haider_protocol::effect::FileFreshness {
             path: "tracked.txt".into(),
             digest: format!("blake3:{}", blake3::hash(b"before").to_hex()),
-            shown_prefix_bytes: None,
         }])
         .expect("restore tracked-file freshness");
     let mut policy = PermissionPolicy::default();
@@ -259,7 +258,6 @@ async fn unsupported_checkpoint_sink_fails_before_filesystem_mutation() {
         .restore_freshness([haider_protocol::effect::FileFreshness {
             path: "tracked.txt".into(),
             digest: format!("blake3:{}", blake3::hash(b"before").to_hex()),
-            shown_prefix_bytes: None,
         }])
         .expect("restore tracked-file freshness");
     let mut policy = PermissionPolicy::default();

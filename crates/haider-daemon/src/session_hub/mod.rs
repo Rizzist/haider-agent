@@ -1083,7 +1083,12 @@ enum RunOutputPairChange {
     },
 }
 
+type ReadScope = (SessionId, Option<BranchId>, String);
+type DeliveredReads = HashMap<String, haider_protocol::effect::FileFreshness>;
+
 struct HubInner {
+    // Successful deliveries survive ordinary turn changes, never daemon restart.
+    delivered_reads: Mutex<HashMap<ReadScope, DeliveredReads>>,
     provider_rebind_revision: Arc<AtomicU64>,
     unavailable_catalog_backoff: Mutex<HashMap<rpc::ProbeBackoffKey, rpc::UnavailableProbeBackoff>>,
     store: SqliteStoreHandle,
@@ -2514,6 +2519,30 @@ impl From<SessionHubError> for DaemonError {
 // ──────────── hub: append seam, attachment lifecycle, shutdown ──────────────
 
 impl SessionHub {
+    pub(crate) fn delivered_reads(&self, scope: &ReadScope) -> DeliveredReads {
+        self.inner
+            .delivered_reads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(scope)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn note_delivered_read(
+        &self,
+        scope: ReadScope,
+        record: haider_protocol::effect::FileFreshness,
+    ) {
+        self.inner
+            .delivered_reads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(scope)
+            .or_default()
+            .insert(record.path.clone(), record);
+    }
+
     pub(crate) async fn turn_ordinal(
         &self,
         session_id: &SessionId,
@@ -2740,6 +2769,7 @@ impl SessionHub {
             haider_code_plan_changes: haider_code_plan_changes.clone(),
         });
         let inner = Arc::new(HubInner {
+            delivered_reads: Mutex::default(),
             provider_rebind_revision: Arc::new(AtomicU64::new(0)),
             unavailable_catalog_backoff: Mutex::new(HashMap::new()),
             store,
@@ -7244,6 +7274,11 @@ impl SessionHub {
         self.join_idle_release(session_id).await?;
         match self.inner.store.delete_session(session_id.clone()).await {
             Ok(()) => {
+                self.inner
+                    .delivered_reads
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .retain(|(session, _, _), _| session != session_id);
                 // Retire the durable projection before reconciliation can pass
                 // the monitor fence again. A failed delete must retain it.
                 self.inner

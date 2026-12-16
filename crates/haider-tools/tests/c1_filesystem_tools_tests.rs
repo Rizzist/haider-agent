@@ -215,7 +215,6 @@ async fn file_read_range_is_line_numbered_bounded_and_tracks_the_full_digest() {
         vec![FileFreshness {
             path: "lines.txt".to_owned(),
             digest: format!("blake3:{}", blake3::hash(contents.as_bytes()).to_hex()),
-            shown_prefix_bytes: Some(0),
         }]
     );
 }
@@ -772,7 +771,6 @@ async fn edit_refuses_non_utf8_without_mutating_bytes() {
         .restore_freshness([FileFreshness {
             path: "binary.txt".into(),
             digest: format!("blake3:{}", blake3::hash(&bytes).to_hex()),
-            shown_prefix_bytes: None,
         }])
         .expect("restore exact binary digest");
 

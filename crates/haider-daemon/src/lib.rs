@@ -142,6 +142,8 @@ mod pipe_native;
 mod profile_vault;
 mod project_instructions;
 mod provider_registry;
+#[cfg(all(test, unix))]
+mod refusal_tests;
 mod retained_size;
 #[cfg(test)]
 #[path = "run_budget_tests.rs"]

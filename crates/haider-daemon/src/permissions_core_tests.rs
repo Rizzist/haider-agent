@@ -3,12 +3,11 @@
 use crate::turn_recovery::{RecoveredWork, recover_interrupted_turns};
 use crate::worker::{
     BrokerToolFactory, PendingShellExec, RegisteredToolRoute, TurnToolFactory,
-    WebCapabilityDegrade, advertised_tool_definitions, apply_read_to_refusal,
-    autonomous_permission_resolution_command, cli_scope_admits, defer_shell_handoff,
-    durable_read_only_terminal_failure, durable_session_tool_state, effective_permission_defaults,
-    explicit_computer_auto_grant_value, explicit_computer_use_intent, grant_admits_manifest_effect,
-    loom_inventory_line, loom_run_tail, loom_task_type_id, plan_gate_admits,
-    read_on_refusal_applies, refusal_read_admitted, registered_tool_route, registered_tools,
+    WebCapabilityDegrade, advertised_tool_definitions, autonomous_permission_resolution_command,
+    cli_scope_admits, defer_shell_handoff, durable_read_only_terminal_failure,
+    durable_session_tool_state, effective_permission_defaults, explicit_computer_auto_grant_value,
+    explicit_computer_use_intent, grant_admits_manifest_effect, loom_inventory_line, loom_run_tail,
+    loom_task_type_id, plan_gate_admits, registered_tool_route, registered_tools,
     scoped_network_hosts, stub_schema, tool_inventory_snapshot, typed_child_grant,
     typed_tool_result, web_fetch_host_allowed,
 };
@@ -31,9 +30,7 @@ use haider_protocol::session::{
     SessionInteractionModeV1, SessionMetadataV1, SessionPermissionOverridesV1,
 };
 use haider_protocol::state::RunState;
-use haider_protocol::tool::{
-    DispatchMode, RememberedGrantScope, ToolPermissionDefault, ToolResultStatus,
-};
+use haider_protocol::tool::{DispatchMode, RememberedGrantScope, ToolPermissionDefault};
 use haider_store::{AcceptedShellExec, EventStore, SessionCreateCommand, Store};
 use haider_tools::{FsEditAnchorMismatch, ToolError};
 use std::collections::VecDeque;
@@ -961,7 +958,6 @@ async fn durable_tool_state_reduces_latest_freshness_per_session() {
                 freshness: Some(FileFreshness {
                     path: "src/lib.rs".into(),
                     digest: "blake3:old-literal".into(),
-                    shown_prefix_bytes: None,
                 }),
                 workspace_mutation: None,
             }),
@@ -975,7 +971,6 @@ async fn durable_tool_state_reduces_latest_freshness_per_session() {
                 freshness: Some(FileFreshness {
                     path: "src/lib.rs".into(),
                     digest: "blake3:new-literal".into(),
-                    shown_prefix_bytes: None,
                 }),
                 workspace_mutation: None,
             }),
@@ -989,7 +984,6 @@ async fn durable_tool_state_reduces_latest_freshness_per_session() {
                 freshness: Some(FileFreshness {
                     path: "README.md".into(),
                     digest: "blake3:readme-literal".into(),
-                    shown_prefix_bytes: None,
                 }),
                 workspace_mutation: None,
             }),
@@ -1092,10 +1086,6 @@ fn c1_freshness_and_anchor_errors_are_typed_for_the_model() {
         stale["error"]["details"]["remedy"],
         "re-read before editing"
     );
-    assert!(
-        !stale.to_string().contains("literal"),
-        "stale_read never carries a digest: {stale}"
-    );
 
     let anchor = typed_tool_result(&ToolError::EditAnchor(FsEditAnchorMismatch {
         path: PathBuf::from("anchor.txt"),
@@ -1107,282 +1097,6 @@ fn c1_freshness_and_anchor_errors_are_typed_for_the_model() {
     let anchor: serde_json::Value = serde_json::from_str(&anchor.preview).expect("anchor JSON");
     assert_eq!(anchor["error"]["kind"], "edit_anchor_count");
     assert_eq!(anchor["error"]["details"]["matches"], 7);
-}
-
-#[test]
-fn read_on_refusal_keeps_typed_error_and_adds_the_normal_read_page() {
-    let unread = ToolError::UnreadFile {
-        path: PathBuf::from("generated.txt"),
-    };
-    let mut refusal = typed_tool_result(&unread).expect("typed refusal");
-    let mut read = refusal.clone();
-    read.status = ToolResultStatus::Completed;
-    read.preview = "1: generated content\n[File preview truncated; continue with fs_read({\"path\":\"generated.txt\",\"offset\":2})]\n".into();
-    read.truncated = true;
-    apply_read_to_refusal(&mut refusal, &unread, haider_tools::RefusalRead::Page(read));
-    let body: serde_json::Value = serde_json::from_str(&refusal.preview).expect("wire JSON");
-    assert_eq!(body["error"]["kind"], "unread_file");
-    assert_eq!(
-        body["error"]["message"],
-        "not read yet — current content below; retry your edit"
-    );
-    assert!(
-        body["error"]["current_content"]
-            .as_str()
-            .expect("read page")
-            .contains("continue with fs_read")
-    );
-    assert_eq!(body["error"]["read_truncated"], true);
-    assert!(refusal.truncated);
-}
-
-#[test]
-fn a_partial_read_page_keeps_the_exact_unread_range_in_the_message() {
-    let partial = ToolError::PartialRead(haider_tools::PartialReadGap {
-        path: PathBuf::from("large.txt"),
-        need: haider_tools::PartialReadNeed::AnchorBeyondShown,
-        unread_from_line: 2001,
-        unread_from_column: 1,
-        total_lines: 12002,
-        shown_bytes: Some(41_985),
-        total_bytes: Some(252_011),
-    });
-    let mut refusal = typed_tool_result(&partial).expect("typed refusal");
-    let mut read = refusal.clone();
-    read.status = ToolResultStatus::Completed;
-    read.preview = "2001: next page\n".into();
-    apply_read_to_refusal(
-        &mut refusal,
-        &partial,
-        haider_tools::RefusalRead::Page(read),
-    );
-    let body: serde_json::Value = serde_json::from_str(&refusal.preview).expect("wire JSON");
-    let message = body["error"]["message"].as_str().expect("message");
-    assert!(message.contains("unread from line 2001 column 1 through line 12002"));
-    assert!(message.contains("210026 of 252011 bytes unread"));
-    assert!(message.contains("the next unread page is below"));
-    assert_eq!(body["error"]["current_content"], "2001: next page\n");
-}
-
-/// MUTATION CHECK: build a read-on-refusal message or `continue_with` from the
-/// raw path instead of the masked rule. Expected RUNTIME failure: the
-/// secret-bearing directory name appears in a model-visible refusal body.
-#[test]
-fn read_on_refusal_bodies_mask_a_secret_bearing_path_in_every_field() {
-    const SECRET: &str = "synthetic-refusal-body-path-secret";
-    let path = PathBuf::from(format!("/w/password={SECRET}/many.txt"));
-    let refusals = [
-        ToolError::UnreadFile { path: path.clone() },
-        ToolError::StaleRead {
-            path: path.clone(),
-            recorded_digest: "blake3:recorded".into(),
-            current_digest: "blake3:current".into(),
-        },
-        ToolError::PartialRead(haider_tools::PartialReadGap {
-            path,
-            need: haider_tools::PartialReadNeed::AnchorBeyondShown,
-            unread_from_line: 2001,
-            unread_from_column: 1,
-            total_lines: 3000,
-            shown_bytes: Some(16_893),
-            total_bytes: Some(25_893),
-        }),
-    ];
-    for error in &refusals {
-        for read in [
-            haider_tools::RefusalRead::Withheld(haider_tools::RefusalReadWithheld::NoNewContent),
-            haider_tools::RefusalRead::Page({
-                let mut page = typed_tool_result(error).expect("typed refusal");
-                page.status = ToolResultStatus::Completed;
-                page.preview = "2001: row 2001\n".into();
-                page
-            }),
-        ] {
-            let mut refusal = typed_tool_result(error).expect("typed refusal");
-            apply_read_to_refusal(&mut refusal, error, read);
-            let body: serde_json::Value =
-                serde_json::from_str(&refusal.preview).expect("wire JSON");
-            assert!(
-                !format!("{refusal:?}").contains(SECRET),
-                "refusal body leaks the path: {body}"
-            );
-            if body["error"]["content_withheld"].is_string() {
-                assert!(
-                    refusal.preview.contains("[REDACTED:sensitive_path]"),
-                    "the typed message names the file by the masked rule: {body}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn a_refusal_read_without_new_coverage_returns_a_typed_reason_not_a_page() {
-    let unread = ToolError::UnreadFile {
-        path: PathBuf::from("seen.txt"),
-    };
-    let mut refusal = typed_tool_result(&unread).expect("typed refusal");
-    apply_read_to_refusal(
-        &mut refusal,
-        &unread,
-        haider_tools::RefusalRead::Withheld(haider_tools::RefusalReadWithheld::NoNewContent),
-    );
-    let body: serde_json::Value = serde_json::from_str(&refusal.preview).expect("wire JSON");
-    assert_eq!(body["error"]["kind"], "unread_file");
-    assert_eq!(body["error"]["content_withheld"], "no_new_content");
-    assert!(body["error"].get("current_content").is_none());
-    assert!(
-        !body["error"]["message"]
-            .as_str()
-            .expect("message")
-            .contains("retry your edit")
-    );
-}
-
-#[test]
-fn partial_read_and_redacted_anchor_refusals_are_typed_for_the_model() {
-    let partial = typed_tool_result(&ToolError::PartialRead(haider_tools::PartialReadGap {
-        path: PathBuf::from("large.txt"),
-        need: haider_tools::PartialReadNeed::Overwrite,
-        unread_from_line: 2001,
-        unread_from_column: 1,
-        total_lines: 3000,
-        shown_bytes: Some(20_000),
-        total_bytes: Some(30_000),
-    }))
-    .expect("typed partial read");
-    let body: serde_json::Value = serde_json::from_str(&partial.preview).expect("wire JSON");
-    assert_eq!(body["error"]["kind"], "partial_read");
-    assert_eq!(body["error"]["details"]["continue_with"]["offset"], 2001);
-    assert_eq!(body["error"]["details"]["unread_from"]["column"], 1);
-    assert_eq!(body["error"]["details"]["total_bytes"], 30_000);
-    let message = body["error"]["message"].as_str().expect("message");
-    assert!(message.contains("unread from line 2001 column 1 through line 3000"));
-    assert!(message.contains("10000 of 30000 bytes unread"));
-
-    let redacted = typed_tool_result(&ToolError::AnchorInRedactedContent {
-        path: PathBuf::from(".env"),
-        whole_file: true,
-    })
-    .expect("typed redacted anchor");
-    let body: serde_json::Value = serde_json::from_str(&redacted.preview).expect("wire JSON");
-    assert_eq!(body["error"]["kind"], "anchor_in_redacted_content");
-    assert_eq!(redacted.status, ToolResultStatus::Rejected);
-}
-
-#[test]
-fn refusal_reads_pass_the_same_per_tool_gates_as_fs_read() {
-    use haider_protocol::agent::Grant;
-    let unread = ToolError::UnreadFile {
-        path: PathBuf::from("private.txt"),
-    };
-    assert!(read_on_refusal_applies(
-        RegisteredToolRoute::FsEdit,
-        &unread
-    ));
-    assert!(read_on_refusal_applies(
-        RegisteredToolRoute::FsWrite,
-        &unread
-    ));
-    assert!(!read_on_refusal_applies(
-        RegisteredToolRoute::FsRead,
-        &unread
-    ));
-    assert!(!read_on_refusal_applies(
-        RegisteredToolRoute::FsWrite,
-        &ToolError::PermissionDenied {
-            reason: "denied".into()
-        },
-    ));
-    assert!(!read_on_refusal_applies(
-        RegisteredToolRoute::FsEdit,
-        &ToolError::AnchorInRedactedContent {
-            path: PathBuf::from(".env"),
-            whole_file: true,
-        },
-    ));
-
-    assert!(refusal_read_admitted(false, None));
-    assert!(
-        !refusal_read_admitted(true, None),
-        "lockdown confines reads"
-    );
-    let edit_only = Grant {
-        tools: vec!["fs_edit".into()],
-        effect_ceiling: vec![EffectClass::FsRead, EffectClass::FsWrite],
-    };
-    assert!(
-        !refusal_read_admitted(false, Some(&edit_only)),
-        "a grant without fs_read gets no file content"
-    );
-    let read_tool_without_read_effect = Grant {
-        tools: vec!["fs_edit".into(), "fs_read".into()],
-        effect_ceiling: vec![EffectClass::FsWrite],
-    };
-    assert!(!refusal_read_admitted(
-        false,
-        Some(&read_tool_without_read_effect)
-    ));
-    let reader = Grant {
-        tools: vec!["fs_edit".into(), "fs_read".into()],
-        effect_ceiling: vec![EffectClass::FsRead, EffectClass::FsWrite],
-    };
-    assert!(refusal_read_admitted(false, Some(&reader)));
-}
-
-#[tokio::test]
-async fn durable_read_coverage_keeps_the_maximum_across_a_restart() {
-    let store = MemoryStore::new();
-    let session_id = SessionId::new("coverage-session");
-    let outcome = |id: &str, digest: &str, shown: Option<usize>| {
-        envelope(
-            &session_id,
-            id,
-            EventPayload::Effect(EffectPhase::Outcome {
-                effect: EffectId::new(id),
-                outcome: EffectOutcome::Ok,
-                freshness: Some(FileFreshness {
-                    path: "large.txt".into(),
-                    digest: digest.into(),
-                    shown_prefix_bytes: shown,
-                }),
-                workspace_mutation: None,
-            }),
-        )
-    };
-    // Pages one and two, then a memoized replay of page one: the replay
-    // must not shrink what the session was already shown.
-    let mut events = [
-        outcome("page-1", "blake3:large", Some(100)),
-        outcome("page-2", "blake3:large", Some(200)),
-        outcome("page-1-again", "blake3:large", Some(100)),
-    ];
-    store.append(&mut events).await.expect("append coverage");
-    let state = durable_session_tool_state(&store, &session_id)
-        .await
-        .expect("durable state");
-    assert_eq!(
-        state
-            .freshness
-            .get("large.txt")
-            .expect("coverage")
-            .shown_prefix_bytes,
-        Some(200)
-    );
-
-    // A new digest replaces the record, and complete coverage wins.
-    let mut events = [
-        outcome("changed", "blake3:changed", Some(50)),
-        outcome("complete", "blake3:changed", None),
-        outcome("page-again", "blake3:changed", Some(50)),
-    ];
-    store.append(&mut events).await.expect("append changed");
-    let state = durable_session_tool_state(&store, &session_id)
-        .await
-        .expect("durable state");
-    let record = state.freshness.get("large.txt").expect("coverage");
-    assert_eq!(record.digest, "blake3:changed");
-    assert_eq!(record.shown_prefix_bytes, None);
 }
 
 fn create_durable_session(store: &Store, session_id: &SessionId) {
@@ -2485,40 +2199,6 @@ fn agent_type_identity_line_is_bounded_and_names_the_signature() {
         line.len()
     );
 }
-
-#[test]
-fn masked_partial_read_remedy_never_offers_a_marker_as_an_executable_path() {
-    let error = ToolError::PartialRead(haider_tools::PartialReadGap {
-        path: "certs/prod server.pem".into(),
-        need: haider_tools::PartialReadNeed::Overwrite,
-        unread_from_line: 12,
-        unread_from_column: 3,
-        total_lines: 30,
-        shown_bytes: None,
-        total_bytes: None,
-    });
-    let result = typed_tool_result(&error).expect("typed refusal");
-    let body: serde_json::Value = serde_json::from_str(&result.preview).expect("JSON");
-    assert!(
-        body["error"]["details"]["continue_with"]
-            .get("path")
-            .is_none()
-    );
-    assert_eq!(body["error"]["details"]["continue_with"]["offset"], 12);
-    assert!(
-        body["error"]["details"]["remedy"]
-            .as_str()
-            .expect("remedy")
-            .contains("same path you used")
-    );
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .expect("message")
-            .contains("offset 12, column 3")
-    );
-}
-
 #[test]
 fn activity_is_derived_from_registered_routes_only() {
     use haider_protocol::activity::ActivityKind as A;

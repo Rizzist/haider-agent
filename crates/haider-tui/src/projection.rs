@@ -1736,16 +1736,16 @@ impl SessionProjection {
     }
 
     fn apply_tool_result(&mut self, call_id: &str, result: &haider_protocol::tool::BoundedResult) {
+        let reason = bounded_tool_reason(result);
         let item = self.entries.iter_mut().rev().find_map(|entry| match entry {
             TranscriptEntry::Item(block) => match &mut block.item {
                 TurnItem::ToolCall {
-                    name,
                     call_id: known,
                     status,
                     ..
                 } if known == call_id => {
                     *status = result.status.item_status();
-                    block.tool_reason = bounded_tool_reason(name, result);
+                    block.tool_reason = reason.clone();
                     block.tool_result = Some(Box::new(result.clone()));
                     Some((block.item_id.clone(), is_screen_control_item(&block.item)))
                 }
@@ -2867,10 +2867,7 @@ impl SessionProjection {
     }
 }
 
-fn bounded_tool_reason(
-    name: &str,
-    result: &haider_protocol::tool::BoundedResult,
-) -> Option<String> {
+fn bounded_tool_reason(result: &haider_protocol::tool::BoundedResult) -> Option<String> {
     if result.status.is_completed() {
         return result.reason.as_deref().map(|reason| {
             reason
@@ -2881,35 +2878,6 @@ fn bounded_tool_reason(
                 .take(240)
                 .collect()
         });
-    }
-    // Describe the follow-up on the same row as the rejected operation.
-    // The full page already lives in the result. Never copy it into a title.
-    if matches!(name, "fs_edit" | "edit" | "fs_write" | "write")
-        && result.status == haider_protocol::tool::ToolResultStatus::Rejected
-        && let Ok(body) = serde_json::from_str::<serde_json::Value>(&result.preview)
-    {
-        let error = &body["error"];
-        let cause = match error["kind"].as_str() {
-            Some("unread_file") => Some("File not read yet"),
-            Some("partial_read") => Some("File partly read"),
-            Some("stale_read") => Some("File changed"),
-            _ => None,
-        };
-        if let Some(cause) = cause {
-            let follow_up = if error["current_content"].is_string() {
-                Some("current page attached")
-            } else {
-                match error["content_withheld"].as_str() {
-                    Some("read_not_permitted") => Some("read not permitted"),
-                    Some("read_failed") => Some("read failed"),
-                    Some("no_new_content") => Some("no new content"),
-                    _ => None,
-                }
-            };
-            if let Some(follow_up) = follow_up {
-                return Some(format!("{cause} · {follow_up}"));
-            }
-        }
     }
     if let Some(presentation) = &result.presentation {
         return Some(format_error_presentation(presentation));
