@@ -19,6 +19,12 @@
 //! locate raw prose (and to classify it); they publish it only through
 //! `ProviderError::with_provider_detail`.
 
+mod local_canonical;
+mod local_diagnostics;
+mod local_redact;
+#[cfg(test)]
+mod local_redact_tests;
+
 use base64::Engine as _;
 use haider_protocol::error::PROVIDER_DETAIL_WITHHELD;
 use regex::Regex;
@@ -80,45 +86,41 @@ pub(crate) fn classify_provider_prose_with(
 /// Owner-local rendering of unknown provider text: the shared output
 /// redactor plus the credential scanner run even though the text never
 /// leaves this machine, then the personal-data pass
-/// ([`crate::local_redact`]: email addresses and echoed request data). The
+/// ([`local_redact`]: email addresses and echoed request data). The
 /// protocol layer then bounds it.
 pub(crate) fn local_raw_detail(raw: &str) -> String {
     // Strip invisible separators before either secret scanner sees the text.
     let neutral = haider_protocol::error::neutralize_local_text(raw);
-    let canonical = crate::local_canonical::CanonicalText::new(&neutral);
+    let canonical = local_canonical::CanonicalText::new(&neutral);
     canonical.project(
         &canonical.text,
         &scan_local_detail(&canonical.text, &canonical),
     )
 }
 
-fn scan_local_detail(
-    neutral: &str,
-    canonical: &crate::local_canonical::CanonicalText<'_>,
-) -> String {
+fn scan_local_detail(neutral: &str, canonical: &local_canonical::CanonicalText<'_>) -> String {
     // Shield spans are collected with canonical offsets. Scheme values must
     // be judged first without changing those offsets, so replace them only
     // after URI spans have been selected; the URI shield skips scheme values.
-    let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(neutral, Some(canonical));
-    let shielded = crate::local_redact::redact_scheme_tokens(&shielded);
-    let mail = crate::local_redact::redact_email_addresses(&shielded);
+    let (shielded, benign_uris) = local_redact::shield_benign_uris(neutral, Some(canonical));
+    let shielded = local_redact::redact_scheme_tokens(&shielded);
+    let mail = local_redact::redact_email_addresses(&shielded);
     let jwt = redact_jwt_credentials(&mail);
     let credentials = haider_tools::redact_known_credentials(&jwt);
-    let labeled_tokens = crate::local_redact::redact_labeled_tokens(&credentials);
-    let (context, mut values) = crate::local_redact::shield_scanner_context(&labeled_tokens);
+    let labeled_tokens = local_redact::redact_labeled_tokens(&credentials);
+    let (context, mut values) = local_redact::shield_scanner_context(&labeled_tokens);
     // Detect complete known credentials before the shared scanner can replace
     // only a prefix and leave its now-unrecognizable suffix behind.
     let credentials = redact_credentials(&context).unwrap_or_else(|| REDACTED.to_owned());
-    let numeric_metadata =
-        crate::local_redact::shield_timestamp_metadata(&credentials, &mut values);
+    let numeric_metadata = local_redact::shield_timestamp_metadata(&credentials, &mut values);
     // Judge complete atoms before scanning source-path components. Otherwise
     // masking an ASCII prefix could leave an opaque combining-mark tail behind.
     let redacted = haider_tools::redact_provider_diagnostic(&numeric_metadata);
-    let redacted = crate::local_redact::redact_diagnostic_atoms(&redacted);
-    let redacted = crate::local_redact::redact_prose_digits(&redacted);
-    let redacted = crate::local_redact::restore_scanner_context(redacted, &values);
-    let redacted = crate::local_redact::restore_benign_uris(redacted, &benign_uris);
-    crate::local_redact::redact_local_personal_data(&redacted)
+    let redacted = local_redact::redact_diagnostic_atoms(&redacted);
+    let redacted = local_redact::redact_prose_digits(&redacted);
+    let redacted = local_redact::restore_scanner_context(redacted, &values);
+    let redacted = local_redact::restore_benign_uris(redacted, &benign_uris);
+    local_redact::redact_local_personal_data(&redacted)
 }
 
 /// Provider error `type`/`code` values that may be published verbatim. Any
@@ -547,7 +549,7 @@ fn consume_credential_value(
             let token = &value[start..];
             ((token.starts_with("sk-")
                 && token.len() >= 12
-                && !crate::local_redact::masked_credential_hint(token))
+                && !local_redact::masked_credential_hint(token))
                 || ((token.starts_with("sess-") || token.starts_with("sess_"))
                     && token.len() >= 16)
                 || (token.starts_with("akia")

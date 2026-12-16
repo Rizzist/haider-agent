@@ -1,15 +1,18 @@
 //! Finite public diagnostic metadata. These predicates never restore arbitrary
-//! caller identifiers after entropy masking. See `public_diagnostics.md`.
+//! caller identifiers after entropy masking. See `../public_diagnostics.md`.
 
 use std::sync::LazyLock;
 
 static MODELS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    include_str!("public_diagnostic_models.txt")
+    include_str!("../public_diagnostic_models.txt")
         .lines()
         .collect()
 });
-static NODE_INTERNALS: LazyLock<Vec<&'static str>> =
-    LazyLock::new(|| include_str!("node_internal_modules.txt").lines().collect());
+static NODE_INTERNALS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    include_str!("../node_internal_modules.txt")
+        .lines()
+        .collect()
+});
 
 pub(crate) fn public_model(value: &str) -> bool {
     MODELS.binary_search(&value).is_ok()

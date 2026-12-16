@@ -156,7 +156,7 @@ static ROUTING_ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static URL_WORDS: LazyLock<HashSet<&'static str>> =
-    LazyLock::new(|| include_str!("url_words.txt").lines().collect());
+    LazyLock::new(|| include_str!("../url_words.txt").lines().collect());
 
 const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 
@@ -518,7 +518,7 @@ pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
             let start = caps.get(0).map_or(0, |found| found.start());
             let end = caps.get(0).map_or(0, |found| found.end());
             if !context_atom_starts(&clean[..start])
-                || !crate::local_diagnostics::public_model(found)
+                || !super::local_diagnostics::public_model(found)
                 || context_atom_continues(&clean[end..])
             {
                 return found.to_owned();
@@ -546,11 +546,11 @@ pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
             }
             if request_id
                 && (!context_atom_starts(&clean[..start])
-                    || crate::error_detail::safe_request_id(found).is_none())
+                    || super::safe_request_id(found).is_none())
             {
                 return found.to_owned();
             }
-            if crate::error_detail::contains_credential_format(found) {
+            if super::contains_credential_format(found) {
                 return "[REDACTED]".to_owned();
             }
             if !request_id {
@@ -1442,12 +1442,12 @@ fn api_route_segments(path: &str) -> usize {
 /// A parsed JWT header distinguishes that form from ordinary dotted hosts.
 fn credential_hostname(host: &str) -> bool {
     if host.split('.').any(|label| {
-        crate::error_detail::contains_credential_format(label)
+        super::contains_credential_format(label)
             || haider_tools::redact_known_credentials(label) != label
     }) {
         return true;
     }
-    crate::error_detail::contains_jwt_credential(host)
+    super::contains_jwt_credential(host)
 }
 
 fn sanitize_url(url: &str) -> String {
@@ -1638,7 +1638,7 @@ fn public_diagnostic_route(host: &str, path: &str) -> bool {
         ("console.groq.com", "/settings/billing"),
     ]
     .contains(&(host, path))
-        || crate::local_diagnostics::public_route(host, path)
+        || super::local_diagnostics::public_route(host, path)
         || fixed_endpoint_route(host, path)
 }
 
@@ -1675,7 +1675,7 @@ fn benign_stack_path(text: &str, start: usize, end: usize) -> Option<usize> {
         }
         path = rest;
     }
-    let known = crate::local_diagnostics::node_internal(path);
+    let known = super::local_diagnostics::node_internal(path);
     // The module constant is public. Line/column numbers still pass through
     // the prose digit rule, so a numeric suffix cannot acquire this exemption.
     known.then_some(start + "node:".len() + path.len())
@@ -1710,7 +1710,7 @@ fn unquote_uri<'a>(mut before: &str, mut uri: &'a str) -> &'a str {
 /// are removed before placeholders are generated.
 pub(crate) fn shield_benign_uris(
     text: &str,
-    canonical: Option<&crate::local_canonical::CanonicalText<'_>>,
+    canonical: Option<&super::local_canonical::CanonicalText<'_>>,
 ) -> (String, Vec<String>) {
     const OPEN: char = '\u{e000}';
     const CLOSE: char = '\u{e001}';
@@ -1738,7 +1738,7 @@ pub(crate) fn shield_benign_uris(
             let host = authority.split(':').next()?;
             // Empty or padded tuple components need not look like DNS labels.
             // Broaden URI matching only when the shared consumer recognizes it.
-            crate::error_detail::contains_jwt_credential(host).then_some((found, true))
+            super::contains_jwt_credential(host).then_some((found, true))
         }))
         .chain(SCHEMELESS_URL.find_iter(text).map(|found| (found, true)))
     {
@@ -1767,8 +1767,8 @@ pub(crate) fn shield_benign_uris(
         )
         .trim_end_matches(')')
         .len();
-        let trimmed_end = crate::error_detail::trailing_jwt_credential_end(url, punctuation_start)
-            .unwrap_or(punctuation_start);
+        let trimmed_end =
+            super::trailing_jwt_credential_end(url, punctuation_start).unwrap_or(punctuation_start);
         let trimmed = &url[..trimmed_end];
         let bare_ipv6 = trimmed
             .split_once("://")
@@ -1848,12 +1848,12 @@ pub(crate) fn shield_benign_uris(
             let identifier = value.trim_end_matches(['.', ':']);
             let after_identifier = &text[atom.start + identifier.len()..];
             let public_identifier = context_atom_starts(&text[..atom.start])
-                && ((crate::error_detail::safe_request_id(identifier).is_some()
+                && ((super::safe_request_id(identifier).is_some()
                     && !request_id_continues(after_identifier))
-                    || (crate::local_diagnostics::public_model(identifier)
+                    || (super::local_diagnostics::public_model(identifier)
                         && !context_atom_continues(after_identifier)));
             if public_identifier
-                || crate::error_detail::contains_jwt_credential(value)
+                || super::contains_jwt_credential(value)
                 || redact_labeled_tokens(value) != value
                 || (!frames.iter().any(|frame| frame.symbol == atom)
                     && haider_tools::redact_output_text(value) != value)
@@ -2459,11 +2459,12 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 SOURCE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
             });
             let (namespace, type_name) = candidate.rsplit_once('.').unwrap_or(("", candidate));
+            let mailbox_with_type_suffix = cue.is_some()
+                && matches!(type_name, "Exception" | "Error")
+                && namespace.chars().all(char::is_alphabetic)
+                && namespace.chars().next().is_some_and(char::is_lowercase);
             let exception = (type_name.ends_with("Exception") || type_name.ends_with("Error"))
-                && !(cue.is_some()
-                    && matches!(type_name, "Exception" | "Error")
-                    && namespace.chars().all(char::is_alphabetic)
-                    && namespace.chars().next().is_some_and(char::is_lowercase));
+                && !mailbox_with_type_suffix;
             if !strong_mail
                 && (model
                     || version
@@ -2487,16 +2488,14 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                     .all(|word| word.chars().next().is_some_and(char::is_lowercase));
             // A source suffix needs explicit mail evidence: a spelled domain,
             // email/mail cue, or contact plus an alphabetic/dotted/tagged local.
-            if SOURCE_EXTENSIONS.contains(&tld.as_str())
-                && !spelled
-                && !(strong_mail
-                    || cue.as_deref().is_some_and(|cue| cue != "contact")
-                    || cue.is_some()
-                        && (candidate.chars().all(char::is_alphabetic)
-                            || candidate.contains('.')
-                            || plus_tag
-                            || words.len() > 1))
-            {
+            let explicit_mail = strong_mail
+                || cue.as_deref().is_some_and(|cue| cue != "contact")
+                || cue.is_some()
+                    && (candidate.chars().all(char::is_alphabetic)
+                        || candidate.contains('.')
+                        || plus_tag
+                        || words.len() > 1);
+            if SOURCE_EXTENSIONS.contains(&tld.as_str()) && !spelled && !explicit_mail {
                 return None;
             }
             let dotted_local = words.len() == 1
@@ -2699,7 +2698,7 @@ fn structure_keys(text: &str) -> StructureKeys {
 }
 
 fn contains_request_key(span: &str) -> bool {
-    structure_keys(&crate::local_canonical::CanonicalText::new(span).text).request
+    structure_keys(&super::local_canonical::CanonicalText::new(span).text).request
 }
 
 fn request_key(value: &str) -> bool {
@@ -2754,7 +2753,7 @@ fn omit_json_spans(text: &str) -> String {
             let end = structure_end(text, open);
             let span = &text[open..end];
             let keys = structure_keys(span);
-            let canonical = crate::local_canonical::CanonicalText::new(span);
+            let canonical = super::local_canonical::CanonicalText::new(span);
             if keys.request
                 || (canonical.text != span && structure_keys(&canonical.text).request)
                 || (span.chars().count() >= LARGE_STRUCTURE_CHARS

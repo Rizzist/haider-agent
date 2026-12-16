@@ -2,8 +2,8 @@
 //! 973-provider-error-detail-fixes, B1): email addresses and echoed request
 //! data never reach the local journal, TUI or CLI print.
 
-use super::error_detail::{ProviderProse, classify_provider_prose, local_raw_detail};
 use super::local_redact::*;
+use super::{ProviderProse, classify_provider_prose, local_raw_detail};
 
 #[test]
 fn url_shield_rejects_segmented_random_material() {
@@ -899,8 +899,9 @@ fn round5_gate_corpus_matches_the_local_policy() -> Result<(), serde_json::Error
         expect: String,
         secret: String,
     }
-    let cases: Vec<Case> =
-        serde_json::from_str(include_str!("../tests/fixtures/local_redact_round5.json"))?;
+    let cases: Vec<Case> = serde_json::from_str(include_str!(
+        "../../tests/fixtures/local_redact_round5.json"
+    ))?;
     for case in cases {
         let output = local_raw_detail(&case.input);
         if case.expect == "keep" {

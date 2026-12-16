@@ -40,11 +40,6 @@ mod idle;
 mod limit_signal;
 #[cfg(test)]
 mod limit_signal_tests;
-mod local_canonical;
-mod local_diagnostics;
-mod local_redact;
-#[cfg(test)]
-mod local_redact_tests;
 mod model_limits;
 mod output_budget;
 pub use idle::{ProviderIdleDeadline, ProviderIdleTimeout};
