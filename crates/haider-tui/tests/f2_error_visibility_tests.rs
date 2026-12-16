@@ -667,3 +667,70 @@ fn a_mismatched_result_error_does_not_suppress_the_effect_row() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("effect failed") && errors[0].contains("ENOENT"));
 }
+
+#[test]
+fn edit_refusals_show_the_read_outcome_once_without_echoing_file_text() {
+    for (name, kind, expected) in [
+        ("fs_edit", "unread_file", "File not read yet"),
+        ("write", "partial_read", "File partly read"),
+        ("edit", "stale_read", "File changed"),
+        ("fs_write", "unread_file", "File not read yet"),
+    ] {
+        for (field, value, outcome) in [
+            (
+                "current_content",
+                "1: long file text",
+                "current page attached",
+            ),
+            (
+                "content_withheld",
+                "read_not_permitted",
+                "read not permitted",
+            ),
+            ("content_withheld", "read_failed", "read failed"),
+            ("content_withheld", "no_new_content", "no new content"),
+        ] {
+            let mut model = live_session();
+            let start = EventPayload::Item(ItemEvent::Started {
+                item_id: ItemId::new("edit-item"),
+                item: TurnItem::ToolCall {
+                    name: name.into(),
+                    args: serde_json::json!({"path":"story.txt"}),
+                    status: ToolStatus::InProgress,
+                    call_id: "edit-call".into(),
+                    activity: None,
+                },
+            });
+            model.route_raw(&raw(1, &start));
+            let mut intent = effect_intent("mutate", "edit story.txt");
+            if let EventPayload::Effect(EffectPhase::Intent(i)) = &mut intent {
+                i.class = haider_protocol::effect::EffectClass::FsWrite;
+            }
+            model.route_raw(&raw(2, &intent));
+            model.route_raw(&raw(3, &effect_failed("mutate", "refused edit")));
+            let mut result = failed_result("refused edit");
+            result.status = haider_protocol::tool::ToolResultStatus::Rejected;
+            // The core adds the same generic presentation to every rejection.
+            result.presentation = Some(
+                serde_json::from_value(serde_json::json!({
+                    "allowed_actions":["none"], "scope":"tool", "subcode":"tool-rejected",
+                    "title":"Tool request rejected", "detail":"The tool request was not authorized."
+                }))
+                .expect("standard rejection"),
+            );
+            result.preview = serde_json::json!({"error":{"kind":kind,(field):value}}).to_string();
+            model.route_raw(&raw(
+                4,
+                &EventPayload::ToolResult {
+                    call_id: "edit-call".into(),
+                    result,
+                },
+            ));
+            assert_eq!(
+                tool_reason_of(&model, "edit-item"),
+                Some(format!("{expected} · {outcome}"))
+            );
+            assert!(error_texts(&model).is_empty());
+        }
+    }
+}
