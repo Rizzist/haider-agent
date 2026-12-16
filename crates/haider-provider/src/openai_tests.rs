@@ -1950,6 +1950,35 @@ fn computer_tool_definition() -> ToolDefinition {
     }
 }
 
+/// Chat defaults to non-strict. Responses does not; retaining its explicit
+/// opt-out prevents optional fields from becoming required on upgrade.
+#[test]
+fn wire_schema_trim_strict_flag_follows_each_dialects_default() {
+    let mut request = probe_request("fake");
+    request.tools = vec![computer_tool_definition()];
+    for dialect in [
+        CompatibleDialect::Generic,
+        CompatibleDialect::KimiOAuth,
+        CompatibleDialect::DeepSeekApi,
+        CompatibleDialect::HaiderCodeApi,
+        CompatibleDialect::XaiApi,
+        CompatibleDialect::GrokOAuth,
+    ] {
+        let chat = chat_request_json(&request, dialect, None, None).expect("chat");
+        assert!(chat["tools"][0]["function"].get("strict").is_none());
+        assert_eq!(
+            chat["tools"][0]["function"]["parameters"],
+            request.tools[0].input_schema
+        );
+    }
+    let responses = responses_request_json(&request, false, None, false).expect("responses");
+    assert_eq!(responses["tools"][0]["strict"], false);
+    assert_eq!(
+        responses["tools"][0]["parameters"],
+        request.tools[0].input_schema
+    );
+}
+
 #[test]
 fn native_computer_negotiation_pins_preview_ga_generic_and_lite_shapes() {
     for model in ["computer-use-preview", "computer-use-preview-2025-03-11"] {
@@ -2482,6 +2511,7 @@ fn cm2_cache_metadata(provider: &str, stable_history_end: usize) -> PromptCacheM
         },
         cache_epoch: "epoch-a".into(),
         request_view_epoch: None,
+        request_local_start: None,
         header_epoch: "provider-header-a".into(),
         compaction_epoch: "compaction-a".into(),
         provider: provider.into(),

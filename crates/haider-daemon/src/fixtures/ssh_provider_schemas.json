@@ -15,11 +15,9 @@
         "additionalProperties": false,
         "properties": {
           "command": {
-            "minLength": 1,
             "type": "string"
           },
           "cwd": {
-            "minLength": 1,
             "type": "string"
           },
           "profile": {
@@ -42,5 +40,5 @@
       "name": "ssh_shell"
     }
   ],
-  "digest": "41ac132174ee70ee4083685902a6c9af4453652f8101633d07a92e8de1c461f8"
+  "digest": "0e81450e42df388befd163fdca6eb1a89eb27cba25bee71b83cf53e929c5f770"
 }

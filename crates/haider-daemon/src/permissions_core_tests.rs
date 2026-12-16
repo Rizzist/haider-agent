@@ -1380,8 +1380,8 @@ async fn recovery_dual_reads_historical_and_canonical_permission_states() {
 
 /// MUTATION CHECK: remove a description/bound, forget to recurse into
 /// items/properties, or drop a top-level combinator. Expected RUNTIME failure:
-/// removing nested structure, bounds, or parameter semantics would leave the
-/// caller without its action constraints now that the system manual is gone.
+/// removing nested structure, numeric bounds, or parameter semantics would
+/// leave the caller without its action contract. String bounds stay internal.
 #[test]
 fn native_schema_keeps_structure_parameter_semantics_and_bounds() {
     let full = serde_json::json!({
@@ -1425,10 +1425,16 @@ fn native_schema_keeps_structure_parameter_semantics_and_bounds() {
         stub["properties"]["edits"]["items"]["properties"]["old"]["type"],
         "string"
     );
-    assert_eq!(
-        stub, full,
-        "call constraints must survive without a system manual"
-    );
+    let mut expected = full.clone();
+    expected["properties"]["path"]
+        .as_object_mut()
+        .expect("path")
+        .remove("minLength");
+    expected["properties"]["edits"]["items"]["properties"]["old"]
+        .as_object_mut()
+        .expect("old")
+        .remove("minLength");
+    assert_eq!(stub, expected, "only internal string bounds are omitted");
 }
 
 #[test]
@@ -1498,15 +1504,29 @@ fn every_advertised_tool_has_native_semantics_without_a_duplicate_manual() {
             .find(|tool| tool.name == "todo_write")
             .expect("todo")
             .description
-            .contains("REPLACE the whole todo list")
+            .contains("Replace the whole plan")
     );
-    // Lane 967-P1 owner decision: the model must see the foreground ownership
-    // boundary, both default bounds, and the durable background alternative.
+    // 973 moves teardown detail to discovery, retaining bounds and background
+    // management in the short advertisement.
     let process = &root
         .iter()
         .find(|tool| tool.name == "process_exec")
         .expect("process")
         .description;
+    for required in [
+        "60 s / 1 MiB",
+        "observation",
+        "task_id",
+        "timeout_ms",
+        "task_output/task_kill",
+        "list_tools",
+    ] {
+        assert!(
+            process.contains(required),
+            "compact process guidance: {process}"
+        );
+    }
+    let process = crate::worker::tool_manual_line("process_exec").expect("discovery manual");
     for required in [
         "60 s / 1 MiB",
         "still_running + task_id",
@@ -1525,7 +1545,7 @@ fn every_advertised_tool_has_native_semantics_without_a_duplicate_manual() {
     }
 }
 
-/// DOCSYNC: keep the promoted native descriptions and full manifests honest
+/// DOCSYNC: keep native/discovery descriptions and full manifests honest
 /// about landed monitor runners, boundary wake delivery, and authorization.
 /// Mutating the semantic-suffix projection must fail even if the source manual
 /// line still contains the right words.
@@ -1609,11 +1629,20 @@ fn monitor_and_spawn_descriptions_match_runtime_capabilities() {
     assert!(manual.contains("update/pause/resume/trigger/remove need monitor_id"));
     assert!(manual.contains("timeout needs timeout_ms"));
     let spawn = haider_tools::spawn_subagent_manifest();
-    for text in [
+    assert_eq!(
         tools
             .iter()
             .find(|tool| tool.name == "spawn_subagent")
             .expect("promoted spawn_subagent")
+            .description,
+        haider_core::HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION
+    );
+    let details = factory.discovery_details().expect("registry discovery");
+    for text in [
+        details
+            .iter()
+            .find(|tool| tool.name == "spawn_subagent")
+            .expect("spawn_subagent discovery details")
             .description
             .as_str(),
         spawn.description.as_str(),
@@ -1673,8 +1702,10 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // Keep wave's stricter pre-diet comparator (before docsync's +304 bytes).
     // Provider-dialect JSON framing is measured separately by AHRB.
     const PRE_DIET_INSTRUCT_PIPE_BYTES: usize = 13_602;
-    // Child-handle and bounded-wait schemas plus foreground handoff and timeout_ms.
-    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 7_177;
+    // Compact background/wait_ms and foreground timeout controls; full
+    // manifests stay pinned independently below. Exclude only the platform's
+    // shell-syntax hint from this cross-platform advertisement ratchet.
+    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_472;
     let factory: Arc<dyn TurnToolFactory> = Arc::new(BrokerToolFactory);
     let authorized =
         advertised_tool_definitions(&factory, None, "fake", WebCapabilityDegrade::default());
@@ -1724,21 +1755,18 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     config.tools = authorized;
     config.enable_tool_discovery(Vec::new());
     let tools = config.tool_definitions();
-    let process_command_description = tools
+    let shell_hint = tools
         .iter()
         .find(|tool| tool.name == "process_exec")
-        .expect("advertised process_exec")
+        .expect("process shell hint")
         .input_schema["properties"]["command"]["description"]
         .as_str()
-        .expect("platform-specific process command description");
-    // Count JSON-escaped bytes because tool_bytes measures serialized schemas.
-    // Remove the two framing quotes, which remain in the invariant byte pin.
-    let process_command_description_bytes = serde_json::to_vec(process_command_description)
-        .expect("process command description JSON")
+        .expect("platform shell syntax");
+    let shell_hint_bytes = serde_json::to_vec(shell_hint)
+        .expect("escaped shell hint")
         .len()
         - 2;
-    let expected_pipe_bytes =
-        EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES + process_command_description_bytes;
+    let expected_pipe_bytes = EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES + shell_hint_bytes;
     assert_eq!(registered_tools().len(), 35);
     assert_eq!(
         tools.len(),
@@ -1763,10 +1791,21 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
         4
     );
     for name in ["task", "prompt", "background", "wait_ms"] {
-        assert_eq!(
-            spawn.input_schema["properties"][name],
-            full_spawn.input_schema["properties"][name]
-        );
+        let mut expected = stub_schema(&full_spawn.input_schema["properties"][name]);
+        if matches!(name, "background" | "wait_ms") {
+            expected
+                .as_object_mut()
+                .expect("parameter")
+                .remove("description");
+            let mut actual = spawn.input_schema["properties"][name].clone();
+            actual
+                .as_object_mut()
+                .expect("parameter")
+                .remove("description");
+            assert_eq!(actual, expected, "handle control validation: {name}");
+        } else {
+            assert_eq!(spawn.input_schema["properties"][name], expected);
+        }
     }
     let tool_bytes: usize = tools
         .iter()
@@ -1778,6 +1817,21 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
                     .len()
         })
         .sum();
+    for tool in tools {
+        eprintln!(
+            "wire-schema bytes: {} {}",
+            tool.name,
+            tool.name.len()
+                + tool.description.len()
+                + serde_json::to_vec(&tool.input_schema)
+                    .expect("schema")
+                    .len()
+        );
+    }
+    assert!(
+        tool_bytes <= 4_500,
+        "default Coding advertisement exceeds 4.5 KB: {tool_bytes}"
+    );
     use crate::worker::SystemPromptBuilder;
     let policy =
         SystemPromptBuilder::shared_immutable_base(&[], SystemPromptBuilder::UNSCOPED_GRANT_SCOPE);

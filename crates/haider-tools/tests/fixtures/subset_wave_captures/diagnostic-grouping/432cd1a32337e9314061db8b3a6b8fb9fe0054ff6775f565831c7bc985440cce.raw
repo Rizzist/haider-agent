@@ -1,0 +1,28 @@
+error: literal cause
+       ordinary first-detail
+ --> main.rs:1:1
+  |
+1 | compile_error!(include_str!("one.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: literal cause
+       ordinary second-detail
+ --> main.rs:2:1
+  |
+2 | compile_error!(include_str!("two.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: common issue
+ --> main.rs:3:1
+  |
+3 | compile_error!("common issue");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: common issue
+ --> main.rs:4:1
+  |
+4 | compile_error!("common issue");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: aborting due to 4 previous errors
+

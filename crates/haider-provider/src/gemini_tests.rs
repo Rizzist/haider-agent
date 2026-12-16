@@ -411,6 +411,7 @@ fn gemini_cache_request(model: &str) -> TurnRequest {
             },
             cache_epoch: "epoch-a".into(),
             request_view_epoch: None,
+            request_local_start: None,
             header_epoch: String::new(),
             compaction_epoch: "compaction-a".into(),
             provider: GEMINI_PROVIDER_NAME.into(),

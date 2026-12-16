@@ -1,0 +1,35 @@
+error: literal cause
+       seed detail
+       = note: `-D literal_detail` implied by `-D warnings`
+ --> main.rs:1:1
+  |
+1 | compile_error!(include_str!("seed.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: literal cause
+       = note: `-D literal_detail` implied by `-D warnings`
+ --> main.rs:2:1
+  |
+2 | compile_error!(include_str!("one.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: literal cause
+ --> main.rs:3:1
+  |
+3 | compile_error!(include_str!("two.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: common issue
+ --> main.rs:4:1
+  |
+4 | compile_error!("common issue");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: common issue
+ --> main.rs:5:1
+  |
+5 | compile_error!("common issue");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: aborting due to 5 previous errors
+

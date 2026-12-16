@@ -64,6 +64,9 @@ mod session_transcript_runtime_tests;
 #[path = "wd_pdf_runtime_tests.rs"]
 mod wd_pdf_runtime_tests;
 #[cfg(test)]
+#[path = "worker_tool_catalog_refresh_tests.rs"]
+mod worker_tool_catalog_refresh_tests;
+#[cfg(test)]
 #[path = "worker_tool_catalog_tests.rs"]
 mod worker_tool_catalog_tests;
 #[cfg(test)]
@@ -1267,6 +1270,7 @@ impl DaemonContextCompactor {
             prefix_digests,
             cache_epoch,
             request_view_epoch: None,
+            request_local_start: None,
             header_epoch: String::new(),
             compaction_epoch,
             provider: self.usage_scope.provider.clone(),
@@ -1817,7 +1821,7 @@ impl ContextCompactor for DaemonContextCompactor {
             self.agent_id.as_ref(),
         )
         .await?;
-        let previous_stable_history_end = previous_provider_view
+        let mut previous_stable_history_end = previous_provider_view
             .as_ref()
             .and_then(|view| usize::try_from(view.stable_history_end).ok())
             .or_else(|| {
@@ -1857,6 +1861,20 @@ impl ContextCompactor for DaemonContextCompactor {
             prefix_digests.clone(),
             latest_compaction_summary_end,
         );
+        // The replay resends durable history without the main lane's
+        // request-local snapshot: anchor on the newest entry the previous
+        // request wrote before that snapshot, not on its full extent.
+        if let Some(view) = previous_provider_view.as_ref() {
+            let reusable =
+                haider_provider::reusable_previous_history_end(view, &cache_metadata.cache_epoch);
+            if reusable != view.stable_history_end
+                && let Ok(reusable) = usize::try_from(reusable)
+            {
+                previous_stable_history_end =
+                    Some(reusable).filter(|end| *end <= covered_history_end);
+                cache_metadata.previous_stable_history_end = previous_stable_history_end;
+            }
+        }
         let mut request = TurnRequest {
             messages: replay_messages,
             model: self.model.clone(),
@@ -2797,9 +2815,8 @@ pub struct WorkerToolContext {
     /// The provider and static actor-owned tool pack were constructed with
     /// Loom's fail-closed restrictions before this turn started.
     pub(crate) loom_provider_fenced: bool,
-    /// Entry-time presentation ceiling for orchestration children. The
-    /// wrapper digest remains the published catalog revision, while source
-    /// names outside this snapshot fail admission before any child effect.
+    /// Initial presentation ceiling for orchestration children. Committed
+    /// discoveries re-project the authorized surface before later admission.
     pub(crate) orchestration_child_tools: Vec<String>,
     /// W-B: the client web_search executor for this turn (None = typed
     /// unavailable result).
@@ -2835,12 +2852,27 @@ pub trait TurnToolFactory: Send + Sync {
         ToolCapabilityProfile::Coding
     }
 
+    /// Injected profiles remain explicit. The production broker selects its
+    /// default from durable session mode, including after replay/compaction.
+    fn tool_capability_profile_for_mode(
+        &self,
+        _mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        self.tool_capability_profile()
+    }
+
     /// Immutable definition storage for turn-time filtering. Injected
     /// factories retain the owned compatibility hook above; the production
     /// registry overrides this so nested schemas are not rebuilt before every
     /// turn.
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         self.definitions().into()
+    }
+
+    /// Optional rich documentation for this factory's own catalog. Injected
+    /// factories keep their declared descriptions/schemas unless they opt in.
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        None
     }
 
     async fn create(
@@ -2981,6 +3013,10 @@ impl TurnToolFactory for ConfiguredToolExposureFactory {
         self.inner.shared_definitions()
     }
 
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        self.inner.discovery_details()
+    }
+
     fn initial_tool_exposure(&self) -> Option<Vec<String>> {
         self.names.clone()
     }
@@ -2988,6 +3024,14 @@ impl TurnToolFactory for ConfiguredToolExposureFactory {
     fn tool_capability_profile(&self) -> ToolCapabilityProfile {
         self.profile
             .unwrap_or_else(|| self.inner.tool_capability_profile())
+    }
+
+    fn tool_capability_profile_for_mode(
+        &self,
+        mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        self.profile
+            .unwrap_or_else(|| self.inner.tool_capability_profile_for_mode(mode))
     }
 
     async fn create(
@@ -7852,8 +7896,12 @@ pub(crate) async fn perform_manual_compaction(
     };
     let durable_tools = durable_session_tool_state(lease, lease.session_id()).await?;
     let mobile_use_active = durable_tools.mobile_use_active;
+    let tool_profile = dependencies
+        .tool_factory
+        .tool_capability_profile_for_mode(metadata.interaction_mode);
     let orchestration_child_tools = orchestration_entry_child_tools(
         dependencies.tool_factory.as_ref(),
+        tool_profile,
         grant,
         lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
         &durable_tools.promoted_tools,
@@ -7894,10 +7942,7 @@ pub(crate) async fn perform_manual_compaction(
         lockdown.is_some(),
         durable_tools.promoted_tools,
     ) {
-        post_compaction_config.enable_tool_discovery_with_profile(
-            dependencies.tool_factory.tool_capability_profile(),
-            configured,
-        );
+        post_compaction_config.enable_tool_discovery_with_profile(tool_profile, configured);
     }
     let post_compaction_tools = post_compaction_config.shared_tool_definitions();
     let post_compaction_tool_digest = post_compaction_config.canonical_tool_pack_digest();
@@ -9960,8 +10005,12 @@ async fn start_turn(
         .as_ref()
         .map(|execution| &execution.grant)
         .or(delegation_grant.as_ref());
+    let tool_profile = dependencies
+        .tool_factory
+        .tool_capability_profile_for_mode(metadata.interaction_mode);
     let orchestration_child_tools = orchestration_entry_child_tools(
         dependencies.tool_factory.as_ref(),
+        tool_profile,
         orchestration_grant,
         lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
         &promoted_tools,
@@ -10187,29 +10236,31 @@ async fn start_turn(
     let provider_grant_snapshot = ToolPackGrantSnapshot::new(provider_grant)?;
     let provider_grant_scope = provider_grant_snapshot.cache_scope_digest()?;
     let tool_registry_revision = dependencies.tool_factory.shared_definitions();
-    let shared_tool_packs = cached_turn_tool_packs(
-        turn_tool_pack_cache(),
-        TurnToolPackInputs {
-            provider_name: &resolved.provider_name,
-            provider_request_state: &provider_request_state,
-            grant: provider_grant_snapshot,
-            lockdown_tools: lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
-            registry_revision: tool_registry_revision,
-            mobile_use_active,
-            orchestration_child_tools: Some(&orchestration_child_tools),
-        },
-    );
-    config.install_shared_tool_packs((*shared_tool_packs).clone(), &provider_request_state);
-    if let Some(configured) = initial_tool_exposure_for_turn(
+    let inputs = TurnToolPackInputs {
+        provider_name: &resolved.provider_name,
+        provider_request_state: &provider_request_state,
+        grant: provider_grant_snapshot,
+        lockdown_tools: lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
+        registry_revision: tool_registry_revision,
+        mobile_use_active,
+        orchestration_child_tools: Some(&orchestration_child_tools),
+    };
+    let discovery = initial_tool_exposure_for_turn(
         dependencies.tool_factory.as_ref(),
         provider_grant,
         lockdown.is_some(),
         promoted_tools,
-    ) {
-        config.enable_tool_discovery_with_profile(
-            dependencies.tool_factory.tool_capability_profile(),
-            configured,
-        );
+    )
+    .map(|configured| (tool_profile, configured));
+    install_turn_tool_catalog(
+        &mut config,
+        tool_catalog_projection_for_turn(dispatcher.as_ref()),
+        turn_tool_pack_cache(),
+        inputs,
+        discovery,
+    );
+    if let Some(details) = dependencies.tool_factory.discovery_details() {
+        config.install_tool_discovery_details(details);
     }
     // Cache prefix law: common policy is the complete system prompt; native
     // semantics follow in the advertised schemas. Session/task/identity state
@@ -15029,6 +15080,7 @@ pub(crate) struct RegisteredTool {
 struct RegisteredToolCatalog {
     tools: Arc<[RegisteredTool]>,
     provider_definitions: Arc<[ToolDefinition]>,
+    discovery_definitions: Arc<[ToolDefinition]>,
     provider_definition_pack: Arc<ToolDefinitionPack>,
     routes: HashMap<String, RegisteredToolRoute>,
     tool_indices: HashMap<String, usize>,
@@ -15154,8 +15206,65 @@ struct TurnToolPackCacheKey {
 
 const TURN_TOOL_PACK_CACHE_CAPACITY: usize = 128;
 
+type ToolCatalogPresentations = VecDeque<(
+    ToolCatalogPresentation,
+    Arc<haider_core::PreparedToolCatalog>,
+)>;
+
+struct CachedTurnToolCatalog {
+    packs: Arc<SharedToolPacks>,
+    projection: Arc<OrchestrationCatalogProjection>,
+    presentations: StdMutex<ToolCatalogPresentations>,
+}
+
+impl CachedTurnToolCatalog {
+    fn starting_catalog(
+        &self,
+        discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+    ) -> Arc<haider_core::PreparedToolCatalog> {
+        let presentation = ToolCatalogPresentation::new(&discovery);
+        let mut presentations = self
+            .presentations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, catalog)) = presentations.iter().find(|(key, _)| key == &presentation) {
+            Arc::clone(catalog)
+        } else {
+            let snapshot: Arc<dyn haider_core::ToolCatalogSnapshot> = self.projection.clone();
+            let catalog = Arc::new(haider_core::PreparedToolCatalog::new(
+                &self.packs,
+                discovery,
+                snapshot,
+            ));
+            if presentations.len() == 8 {
+                presentations.pop_front();
+            }
+            presentations.push_back((presentation, Arc::clone(&catalog)));
+            catalog
+        }
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct ToolCatalogPresentation {
+    profile: Option<ToolCapabilityProfile>,
+    promoted: BTreeSet<String>,
+}
+
+impl ToolCatalogPresentation {
+    fn new(discovery: &Option<(ToolCapabilityProfile, Vec<String>)>) -> Self {
+        Self {
+            profile: discovery.as_ref().map(|(profile, _)| *profile),
+            promoted: discovery
+                .as_ref()
+                .map(|(_, names)| names.iter().cloned().collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 struct TurnToolPackCache {
-    packs: HashMap<TurnToolPackCacheKey, Arc<SharedToolPacks>>,
+    packs: HashMap<TurnToolPackCacheKey, Arc<CachedTurnToolCatalog>>,
     insertion_order: VecDeque<TurnToolPackCacheKey>,
 }
 
@@ -15167,7 +15276,7 @@ impl TurnToolPackCache {
         }
     }
 
-    fn get(&self, key: &TurnToolPackCacheKey) -> Option<Arc<SharedToolPacks>> {
+    fn get(&self, key: &TurnToolPackCacheKey) -> Option<Arc<CachedTurnToolCatalog>> {
         self.packs.get(key).map(Arc::clone)
     }
 
@@ -15175,7 +15284,7 @@ impl TurnToolPackCache {
         &mut self,
         key: TurnToolPackCacheKey,
         packs: Arc<SharedToolPacks>,
-    ) -> Arc<SharedToolPacks> {
+    ) -> Arc<CachedTurnToolCatalog> {
         if let Some(existing) = self.packs.get(&key) {
             return Arc::clone(existing);
         }
@@ -15187,9 +15296,65 @@ impl TurnToolPackCache {
             self.packs.remove(&evicted);
         }
         self.insertion_order.push_back(key.clone());
-        self.packs.insert(key, Arc::clone(&packs));
-        packs
+        let children = OrchestrationToolCatalog::child_names(&packs.current);
+        let children = children
+            .into_iter()
+            .filter(|name| {
+                key.orchestration_child_tools
+                    .as_ref()
+                    .is_none_or(|names| names.contains(name))
+            })
+            .collect::<Vec<_>>();
+        let projection = Arc::new(OrchestrationCatalogProjection {
+            definition: packs
+                .current
+                .iter()
+                .find(|tool| tool.name == "tool_script")
+                .cloned()
+                .unwrap_or_else(|| {
+                    advertised_tool_script_definition_for_names(registered_tools(), Some(&children))
+                }),
+            snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
+            children,
+        });
+        let entry = Arc::new(CachedTurnToolCatalog {
+            packs,
+            projection,
+            presentations: StdMutex::new(VecDeque::new()),
+        });
+        self.packs.insert(key, Arc::clone(&entry));
+        entry
     }
+}
+
+/// The pack key and its 128-entry bound are unchanged. Each entry also owns
+/// immutable admission state and up to eight initial presentations. Presentation
+/// names are separate because non-bindable tools and optional delegation fields
+/// do not change the child-tool key. Discovery never reads or writes this cache.
+fn install_turn_tool_catalog(
+    config: &mut HarnessConfig,
+    projection: Arc<dyn haider_core::ToolCatalogProjection>,
+    cache: &StdMutex<TurnToolPackCache>,
+    inputs: TurnToolPackInputs<'_>,
+    discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+) {
+    let state = inputs.provider_request_state;
+    let entry = cached_turn_tool_catalog(cache, inputs);
+    // Retain packs and projection together through installation. Eviction from
+    // the bounded map cannot turn this hit into a reconstruction or lose state.
+    install_cached_turn_tool_catalog(config, projection, &entry, state, discovery);
+}
+
+fn install_cached_turn_tool_catalog(
+    config: &mut HarnessConfig,
+    projection: Arc<dyn haider_core::ToolCatalogProjection>,
+    entry: &CachedTurnToolCatalog,
+    state: &ProviderDerivedRequestState,
+    discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+) {
+    let catalog = entry.starting_catalog(discovery);
+    config.tool_catalog_projection = Some(projection);
+    config.install_prepared_tool_catalog((*entry.packs).clone(), state, &catalog);
 }
 
 fn turn_tool_pack_cache() -> &'static StdMutex<TurnToolPackCache> {
@@ -15674,7 +15839,14 @@ fn orchestration_catalog_digest_for_names(
     format!("blake3:{}", hasher.finalize().to_hex())
 }
 
+#[cfg(test)]
+thread_local! {
+    static TOOL_CATALOG_SNAPSHOT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn orchestration_wrapper_snapshot(child_tools: &[String]) -> crate::orchestration::WrapperSnapshot {
+    #[cfg(test)]
+    TOOL_CATALOG_SNAPSHOT_BUILDS.with(|builds| builds.set(builds.get() + 1));
     let entries = registered_tools();
     crate::orchestration::WrapperSnapshot {
         catalog_digest: orchestration_catalog_digest_for_names(entries, Some(child_tools)),
@@ -15701,8 +15873,211 @@ fn orchestration_wrapper_snapshot(child_tools: &[String]) -> crate::orchestratio
     }
 }
 
+#[derive(Debug)]
+struct OrchestrationToolCatalog {
+    active: StdMutex<Option<Arc<crate::orchestration::WrapperSnapshot>>>,
+    initial_children: Vec<String>,
+    prepared: StdMutex<Vec<PreparedOrchestrationCatalog>>,
+    #[cfg(test)]
+    builds: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    activations: std::sync::atomic::AtomicUsize,
+}
+
+#[derive(Debug)]
+struct PreparedOrchestrationCatalog {
+    projection: Arc<OrchestrationCatalogProjection>,
+    definitions: Vec<Arc<[ToolDefinition]>>,
+}
+
+/// Shared by cached packs and turn-local views; discovery never mutates it.
+#[derive(Debug)]
+struct OrchestrationCatalogProjection {
+    children: Vec<String>,
+    definition: ToolDefinition,
+    snapshot: Arc<crate::orchestration::WrapperSnapshot>,
+}
+
+impl haider_core::ToolCatalogSnapshot for OrchestrationCatalogProjection {
+    fn into_any(self: Arc<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+        self
+    }
+}
+
+fn tool_catalog_projection_for_turn(
+    dispatcher: Option<&Arc<dyn ToolDispatcher>>,
+) -> Arc<dyn haider_core::ToolCatalogProjection> {
+    dispatcher
+        .and_then(|dispatcher| dispatcher.tool_catalog_projection())
+        .unwrap_or_else(|| Arc::new(OrchestrationToolCatalog::empty()))
+}
+
+impl OrchestrationToolCatalog {
+    fn empty() -> Self {
+        Self::new(&[])
+    }
+
+    fn new(child_tools: &[String]) -> Self {
+        Self {
+            active: StdMutex::new(None),
+            initial_children: child_tools.to_vec(),
+            prepared: StdMutex::new(Vec::new()),
+            #[cfg(test)]
+            builds: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            activations: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    fn with_prepared<T>(
+        &self,
+        children: Vec<String>,
+        use_catalog: impl FnOnce(&mut PreparedOrchestrationCatalog) -> T,
+    ) -> T {
+        let mut prepared = self
+            .prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(catalog) = prepared
+            .iter_mut()
+            .find(|catalog| catalog.projection.children == children)
+        {
+            return use_catalog(catalog);
+        }
+        #[cfg(test)]
+        self.builds.fetch_add(1, Ordering::Relaxed);
+        let mut catalog = PreparedOrchestrationCatalog {
+            definitions: Vec::new(),
+            projection: Arc::new(OrchestrationCatalogProjection {
+                definition: advertised_tool_script_definition_for_names(
+                    registered_tools(),
+                    Some(&children),
+                ),
+                snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
+                children,
+            }),
+        };
+        let result = use_catalog(&mut catalog);
+        // Only turn-local state; bounded independently of discovery call count.
+        if prepared.len() == 8 {
+            prepared.remove(0);
+        }
+        prepared.push(catalog);
+        result
+    }
+
+    fn snapshot(&self) -> Arc<crate::orchestration::WrapperSnapshot> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(active.get_or_insert_with(|| {
+            // Direct broker construction retains its initial ceiling. Ordinary
+            // turn setup installs the cached snapshot before any admission.
+            #[cfg(test)]
+            self.builds.fetch_add(1, Ordering::Relaxed);
+            Arc::new(orchestration_wrapper_snapshot(&self.initial_children))
+        }))
+    }
+
+    fn child_names(exposed: &[ToolDefinition]) -> Vec<String> {
+        exposed
+            .iter()
+            .filter(|tool| {
+                registered_tool_by_name(&tool.name)
+                    .is_some_and(|entry| orchestration_bindable(entry.route))
+            })
+            .map(|tool| tool.name.clone())
+            .collect()
+    }
+}
+
+impl haider_core::ToolCatalogProjection for OrchestrationToolCatalog {
+    fn project(
+        &self,
+        authorized: &[ToolDefinition],
+        exposed: &[ToolDefinition],
+    ) -> Arc<[ToolDefinition]> {
+        self.with_prepared(Self::child_names(exposed), |catalog| {
+            if let Some(definitions) = catalog.definitions.iter().find(|definitions| {
+                definitions.len() == authorized.len()
+                    && definitions.iter().zip(authorized).all(|(projected, tool)| {
+                        projected.name == tool.name
+                            && (tool.name == "tool_script" || projected == tool)
+                    })
+            }) {
+                return Arc::clone(definitions);
+            }
+            let definitions: Arc<[ToolDefinition]> = authorized
+                .iter()
+                .map(|tool| {
+                    if tool.name == "tool_script" {
+                        catalog.projection.definition.clone()
+                    } else {
+                        tool.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .into();
+            if catalog.definitions.len() == 8 {
+                catalog.definitions.remove(0);
+            }
+            catalog.definitions.push(Arc::clone(&definitions));
+            definitions
+        })
+    }
+
+    fn activate(&self, exposed: &[ToolDefinition]) {
+        #[cfg(test)]
+        self.activations.fetch_add(1, Ordering::Relaxed);
+        let snapshot = self.with_prepared(Self::child_names(exposed), |catalog| {
+            Arc::clone(&catalog.projection.snapshot)
+        });
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(snapshot);
+    }
+
+    fn install(
+        &self,
+        snapshot: &Arc<dyn haider_core::ToolCatalogSnapshot>,
+        authorized: Arc<[ToolDefinition]>,
+    ) {
+        let Ok(projection) = Arc::clone(snapshot)
+            .into_any()
+            .downcast::<OrchestrationCatalogProjection>()
+        else {
+            unreachable!("tool catalog snapshot belongs to its projection implementation")
+        };
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(Arc::clone(&projection.snapshot));
+        *self
+            .prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            vec![PreparedOrchestrationCatalog {
+                projection,
+                definitions: vec![authorized],
+            }];
+    }
+}
+
 fn tool_script_definition(entries: &[RegisteredTool]) -> ToolDefinition {
     tool_script_definition_for_names(entries, None)
+}
+
+/// Compact model-facing wrappers; runtime snapshots keep the full manifests.
+fn advertised_tool_script_definition_for_names(
+    entries: &[RegisteredTool],
+    child_tools: Option<&[String]>,
+) -> ToolDefinition {
+    let mut definition = tool_script_definition_for_names(entries, child_tools);
+    definition.input_schema = advertised_input_schema(&definition.name, &definition.input_schema);
+    definition
 }
 
 fn tool_script_definition_for_names(
@@ -15776,6 +16151,21 @@ fn tool_script_definition_for_names(
     }
 }
 
+fn configured_tool_profile(
+    value: Option<&str>,
+    mode: SessionInteractionModeV1,
+) -> ToolCapabilityProfile {
+    value
+        .and_then(ToolCapabilityProfile::from_name)
+        .unwrap_or_else(|| {
+            if mode.is_interactive() {
+                ToolCapabilityProfile::Coding
+            } else {
+                ToolCapabilityProfile::HeadlessCoding
+            }
+        })
+}
+
 fn configured_tool_exposure(value: Option<&str>) -> Option<Vec<String>> {
     let names = value
         .unwrap_or_default()
@@ -15812,6 +16202,7 @@ fn initial_tool_exposure_for_turn(
 
 fn orchestration_entry_child_tools(
     factory: &dyn TurnToolFactory,
+    profile: ToolCapabilityProfile,
     grant: Option<&Grant>,
     lockdown_tools: Option<&[String]>,
     promoted: &[String],
@@ -15821,8 +16212,7 @@ fn orchestration_entry_child_tools(
         initial_tool_exposure_for_turn(factory, grant, lockdown_tools.is_some(), promoted.to_vec())
             .map(|mut names| {
                 names.extend(
-                    factory
-                        .tool_capability_profile()
+                    profile
                         .initial_tools()
                         .iter()
                         .map(|name| (*name).to_owned()),
@@ -15862,8 +16252,18 @@ fn scoped_orchestration_tool_packs(
 ) -> SharedToolPacks {
     let _phase =
         haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
-    let definition = tool_script_definition_for_names(registered_tools(), Some(child_tools));
-    let replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
+    let mut scoped_definitions = HashMap::new();
+    let mut replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
+        let children = child_tools
+            .iter()
+            .filter(|name| definitions.iter().any(|tool| &tool.name == *name))
+            .cloned()
+            .collect::<Vec<_>>();
+        let definition = scoped_definitions
+            .entry(children)
+            .or_insert_with_key(|children| {
+                advertised_tool_script_definition_for_names(registered_tools(), Some(children))
+            });
         definitions
             .iter()
             .map(|candidate| {
@@ -15920,6 +16320,18 @@ fn registered_tool_catalog() -> &'static RegisteredToolCatalog {
             .map(|entry| provider_definition(&entry.manifest))
             .collect::<Vec<_>>()
             .into();
+        let discovery_definitions = tools
+            .iter()
+            // Its wrapper catalog is grant-scoped per turn. Discovery must use
+            // that scoped definition, never the global wrapper inventory.
+            .filter(|entry| entry.route != RegisteredToolRoute::ToolScript)
+            .map(|entry| ToolDefinition {
+                name: entry.manifest.name.clone(),
+                description: discovery_description(&entry.manifest),
+                input_schema: entry.manifest.input_schema.clone(),
+            })
+            .collect::<Vec<_>>()
+            .into();
         let provider_definition_pack = Arc::new(ToolDefinitionPack {
             digest: canonical_tool_definitions_digest(&provider_definitions),
             definitions: Arc::clone(&provider_definitions),
@@ -15936,6 +16348,7 @@ fn registered_tool_catalog() -> &'static RegisteredToolCatalog {
         RegisteredToolCatalog {
             tools,
             provider_definitions,
+            discovery_definitions,
             provider_definition_pack,
             routes,
             tool_indices,
@@ -16674,10 +17087,13 @@ fn bounded_search_preview(text: String) -> (String, bool) {
     }
 }
 
-/// Compact native schema. Keep call constraints and parameter semantics:
-/// with no duplicate manual these are the model's only bound disclosures.
-/// Presentation metadata such as titles/examples is omitted.
+/// Model-facing schema only. The registry retains the complete manifest for
+/// dispatch/validation and discovery. String bounds and defaults need not be
+/// repeated on every provider request; structure and parameter semantics do.
 pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
+    if let serde_json::Value::Array(schemas) = schema {
+        return serde_json::Value::Array(schemas.iter().map(stub_schema).collect());
+    }
     let serde_json::Value::Object(map) = schema else {
         return schema.clone();
     };
@@ -16685,24 +17101,14 @@ pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
     for key in [
         "type",
         "enum",
+        "const",
         "required",
         "description",
         "minimum",
         "maximum",
-        "minLength",
-        "maxLength",
         "minItems",
         "maxItems",
         "pattern",
-        "default",
-        "additionalProperties",
-        "anyOf",
-        "oneOf",
-        "allOf",
-        "not",
-        "if",
-        "then",
-        "else",
     ] {
         if let Some(value) = map.get(key) {
             out.insert(key.to_owned(), value.clone());
@@ -16717,6 +17123,19 @@ pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
     }
     if let Some(items) = map.get("items") {
         out.insert("items".to_owned(), stub_schema(items));
+    }
+    for key in ["additionalProperties", "not", "if", "then", "else"] {
+        if let Some(value) = map.get(key) {
+            out.insert(key.to_owned(), stub_schema(value));
+        }
+    }
+    for key in ["anyOf", "oneOf", "allOf"] {
+        if let Some(serde_json::Value::Array(schemas)) = map.get(key) {
+            out.insert(
+                key.to_owned(),
+                serde_json::Value::Array(schemas.iter().map(stub_schema).collect()),
+            );
+        }
     }
     serde_json::Value::Object(out)
 }
@@ -16858,11 +17277,11 @@ pub(crate) fn loom_run_tail(workflow: &haider_protocol::loom::LoomWorkflow) -> S
         .map_or(tail, |elided| elided.text)
 }
 
-fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
+fn usage_description(manifest: &ToolManifest) -> String {
     // One native description per tool, with structural schemas. Preserve the
     // actbias what/when descriptions verbatim. Other tools inherit the former
     // manual's semantics without repeating signatures already in the schema.
-    let description = match manifest.name.as_str() {
+    match manifest.name.as_str() {
         // Act-bias: keep the model-native discovery and mutation affordances
         // self-explanatory. These descriptions are pinned verbatim.
         "fs_glob" | "fs_search" | "fs_write" | "fs_edit" | "write" | "edit" | "fs_path" => {
@@ -16871,12 +17290,144 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
         _ => tool_manual_line(&manifest.name)
             .and_then(|line| line.split_once(" — ").map(|(_, usage)| usage.to_owned()))
             .unwrap_or_else(|| manifest.description.clone()),
+    }
+}
+
+fn discovery_description(manifest: &ToolManifest) -> String {
+    let usage = usage_description(manifest);
+    if manifest.name == "spawn_subagent" {
+        // Keep landed child-lifetime/cancel guidance and selector/workflow
+        // keywords in explicit discovery, outside the provider's native prose.
+        format!("{} {usage}", manifest.description)
+    } else {
+        usage
+    }
+}
+
+fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
+    let description = match manifest.name.as_str() {
+        "spawn_subagent" => HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION.into(),
+        "process_exec" if crate::android_policy::enabled() => {
+            "Run an Android system-shell command as the app UID; Ask by default, 600 s / 1 MiB. Foreground only. Call list_tools for containment details.".into()
+        }
+        "process_exec" => {
+            "Run a shell command; 60 s / 1 MiB observation, then task_id. task_output/task_kill manage it; timeout_ms sets a hard wall. list_tools has teardown details.".into()
+        }
+        "list_tools" => {
+            "List authorized tool names; filter by name/keyword to describe and enable matching tools for this session. Permissions are unchanged.".into()
+        }
+        "task_outcome" => {
+            "End this run with failure (exit 1) and a reason. Call alone with no pending tools; finish normally for success.".into()
+        }
+        "fs_read" => {
+            "Read numbered UTF-8 lines (64 KiB / 2,000 lines); offset/limit page lines, column continues long lines. Secrets stay redacted.".into()
+        }
+        "todo_write" => {
+            "Replace the whole plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.".into()
+        }
+        _ => usage_description(manifest),
     };
     ToolDefinition {
         name: manifest.name.clone(),
         description,
-        input_schema: stub_schema(&manifest.input_schema),
+        input_schema: advertised_input_schema(&manifest.name, &manifest.input_schema),
     }
+}
+
+fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json::Value {
+    let mut input_schema = stub_schema(schema);
+    if let Some(mut orchestration) = schema.get("x-haider-orchestration").cloned() {
+        if let Some(wrappers) = orchestration["wrappers"].as_array_mut() {
+            for wrapper in wrappers {
+                if let Some(name) = wrapper["tool"].as_str().map(str::to_owned) {
+                    wrapper["input_schema"] =
+                        advertised_input_schema(&name, &wrapper["input_schema"]);
+                }
+            }
+        }
+        input_schema["x-haider-orchestration"] = orchestration;
+    }
+    if name == "fs_search" {
+        if let Some(properties) = input_schema["properties"].as_object_mut() {
+            for alias in ["query", "root", "file_glob"] {
+                properties.remove(alias);
+            }
+        }
+        if let Some(schema) = input_schema.as_object_mut() {
+            schema.remove("anyOf");
+        }
+        input_schema["required"] = serde_json::json!(["pattern"]);
+    }
+    // Repeated prose for self-explanatory fields belongs in discovery. Keep
+    // guidance for fields whose names do not specify their call semantics.
+    let redundant_descriptions: &[&str] = match name {
+        "process_exec" => &["cwd", "background", "name", "timeout_ms"],
+        _ => &[],
+    };
+    for field in redundant_descriptions {
+        if let Some(property) = input_schema
+            .get_mut("properties")
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|properties| properties.get_mut(*field))
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            property.remove("description");
+        }
+    }
+    if name == "process_exec"
+        && let Some(description) = input_schema
+            .get_mut("properties")
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|properties| properties.get_mut("command"))
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|command| command.get_mut("description"))
+    {
+        // Shell syntax is needed to form a valid command, especially on
+        // Windows. Android already names its system shell in the tool prose.
+        #[cfg(unix)]
+        let shell_hint = "POSIX shell program";
+        #[cfg(windows)]
+        let shell_hint = "Windows PowerShell program";
+        *description = shell_hint.into();
+    }
+    if name == "fs_search" {
+        input_schema["properties"]["mode"]["description"] = "Regex: max 1024 UTF-8 bytes.".into();
+        input_schema["properties"]["multiline"]["description"] =
+            "^/$ anchor each physical line.".into();
+    }
+    if name == "spawn_subagent" {
+        for (field, description) in [
+            ("background", "Return a durable child handle immediately."),
+            (
+                "wait_ms",
+                "Wait up to this many ms; expiry leaves the child running.",
+            ),
+        ] {
+            if let Some(property) = input_schema
+                .get_mut("properties")
+                .and_then(serde_json::Value::as_object_mut)
+                .and_then(|properties| properties.get_mut(field))
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                property.insert("description".into(), description.into());
+            }
+        }
+    }
+    if name == "todo_write" {
+        if let Some(schema) = input_schema["properties"]["items"].as_object_mut() {
+            schema.remove("description");
+        }
+        if let Some(fields) =
+            input_schema["properties"]["items"]["items"]["properties"].as_object_mut()
+        {
+            for field in fields.values_mut() {
+                if let Some(schema) = field.as_object_mut() {
+                    schema.remove("description");
+                }
+            }
+        }
+    }
+    input_schema
 }
 
 struct ToolDefinitionView {
@@ -17022,10 +17573,18 @@ impl TurnToolPackInputs<'_> {
     }
 }
 
+#[cfg(test)]
 fn cached_turn_tool_packs(
     cache: &StdMutex<TurnToolPackCache>,
     inputs: TurnToolPackInputs<'_>,
 ) -> Arc<SharedToolPacks> {
+    Arc::clone(&cached_turn_tool_catalog(cache, inputs).packs)
+}
+
+fn cached_turn_tool_catalog(
+    cache: &StdMutex<TurnToolPackCache>,
+    inputs: TurnToolPackInputs<'_>,
+) -> Arc<CachedTurnToolCatalog> {
     let key = inputs.cache_key();
     {
         let cache = cache
@@ -17036,6 +17595,8 @@ fn cached_turn_tool_packs(
         }
     }
 
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCacheBuild);
     let packs = build_turn_tool_packs(&inputs);
     // The scoped wrapper schema and all its digests are immutable for these
     // inputs too. Retain them in the existing bounded cache instead of
@@ -17502,6 +18063,9 @@ impl TurnToolFactory for AndroidToolFactory {
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         registered_provider_definitions()
     }
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
+    }
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -17545,11 +18109,14 @@ impl TurnToolFactory for AndroidToolFactory {
 #[async_trait]
 impl TurnToolFactory for BrokerToolFactory {
     fn tool_capability_profile(&self) -> ToolCapabilityProfile {
-        std::env::var("HAIDER_TOOL_PROFILE")
-            .ok()
-            .as_deref()
-            .and_then(ToolCapabilityProfile::from_name)
-            .unwrap_or_default()
+        self.tool_capability_profile_for_mode(SessionInteractionModeV1::Interactive)
+    }
+
+    fn tool_capability_profile_for_mode(
+        &self,
+        mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        configured_tool_profile(std::env::var("HAIDER_TOOL_PROFILE").ok().as_deref(), mode)
     }
 
     fn initial_tool_exposure(&self) -> Option<Vec<String>> {
@@ -17562,6 +18129,10 @@ impl TurnToolFactory for BrokerToolFactory {
 
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         registered_provider_definitions()
+    }
+
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
     }
 
     async fn create(
@@ -17623,6 +18194,10 @@ impl TurnToolFactory for InjectedComputerBrokerToolFactory {
         registered_provider_definitions()
     }
 
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
+    }
+
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -17678,6 +18253,10 @@ impl TurnToolFactory for InjectedMobileBrokerToolFactory {
 
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         registered_provider_definitions()
+    }
+
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
     }
 
     async fn create(
@@ -17871,7 +18450,9 @@ async fn create_broker_tool_dispatcher(
         lockdown: context.lockdown,
         deferred: Mutex::new(HashMap::new()),
         orchestrations: Mutex::new(HashMap::new()),
-        orchestration_wrappers: orchestration_wrapper_snapshot(&context.orchestration_child_tools),
+        orchestration_catalog: Arc::new(OrchestrationToolCatalog::new(
+            &context.orchestration_child_tools,
+        )),
         active_tool_name,
     })))
 }
@@ -18149,7 +18730,7 @@ struct BrokerToolDispatcher {
     lockdown: Option<crate::lockdown::LockdownTurn>,
     deferred: Mutex<HashMap<AgentId, DeferredTicket>>,
     orchestrations: Mutex<HashMap<OrchestrationExecutionKey, crate::orchestration::RuntimeStateV1>>,
-    orchestration_wrappers: crate::orchestration::WrapperSnapshot,
+    orchestration_catalog: Arc<OrchestrationToolCatalog>,
     /// The journal sink reads this only while `broker` is held. Setting it
     /// after acquiring that mutex keeps concurrent tool calls correctly named.
     active_tool_name: Arc<StdMutex<Option<String>>>,
@@ -20625,6 +21206,7 @@ impl BrokerToolDispatcher {
         group: &haider_protocol::orchestration::ReadGroupV1,
         cancel: &CancelToken,
     ) -> Result<Option<ToolDispatchResult>, HaiderError> {
+        let orchestration_wrappers = self.orchestration_catalog.snapshot();
         let resume_slot = state.next_slot.saturating_add(1);
         let mut pending = Vec::new();
         let mut starts = Vec::new();
@@ -20672,17 +21254,13 @@ impl BrokerToolDispatcher {
                 )
             })?;
             let tool = node.config.0["tool"].as_str().unwrap_or_default();
-            let wrapper = self
-                .orchestration_wrappers
-                .wrappers
-                .get(tool)
-                .ok_or_else(|| {
-                    HaiderError::new(
-                        ErrorCode::StoreCorrupt,
-                        "admitted read-group wrapper disappeared",
-                        false,
-                    )
-                })?;
+            let wrapper = orchestration_wrappers.wrappers.get(tool).ok_or_else(|| {
+                HaiderError::new(
+                    ErrorCode::StoreCorrupt,
+                    "admitted read-group wrapper disappeared",
+                    false,
+                )
+            })?;
             if let Err(reason) = crate::orchestration::validate_wrapper_argument(wrapper, &args) {
                 let terminal = orchestration_terminal(
                     state,
@@ -20716,7 +21294,7 @@ impl BrokerToolDispatcher {
         }
 
         let approval_may_pause = pending.iter().any(|(_, call)| {
-            self.orchestration_wrappers
+            orchestration_wrappers
                 .wrappers
                 .get(&call.tool)
                 .is_some_and(|wrapper| wrapper.may_ask)
@@ -20901,6 +21479,7 @@ impl BrokerToolDispatcher {
         args: &serde_json::Value,
         cancel: &CancelToken,
     ) -> Result<ToolDispatchResult, HaiderError> {
+        let orchestration_wrappers = self.orchestration_catalog.snapshot();
         let raw = match args.as_str() {
             Some(raw) => raw.as_bytes(),
             None => {
@@ -20969,7 +21548,7 @@ impl BrokerToolDispatcher {
         } else if let Some(state) = crate::orchestration::recover_checkpoint(
             &self.output.store,
             &script_id,
-            Some(&self.orchestration_wrappers),
+            Some(&orchestration_wrappers),
         )
         .await?
         {
@@ -20980,7 +21559,7 @@ impl BrokerToolDispatcher {
             let admission_started = Instant::now();
             match crate::orchestration::admit(
                 raw,
-                &self.orchestration_wrappers,
+                &orchestration_wrappers,
                 &self.output.store,
                 script_id.clone(),
                 admitted_at_ms,
@@ -21054,8 +21633,7 @@ impl BrokerToolDispatcher {
             state.interaction_observation_invalidated = true;
             let pending_calls = state.pending_calls.values().cloned().collect::<Vec<_>>();
             for pending in pending_calls {
-                let effectless_actor = self
-                    .orchestration_wrappers
+                let effectless_actor = orchestration_wrappers
                     .wrappers
                     .get(&pending.tool)
                     .is_some_and(|wrapper| wrapper.effectless_actor);
@@ -21218,17 +21796,13 @@ impl BrokerToolDispatcher {
                     .as_str()
                     .unwrap_or_default()
                     .to_owned();
-                let wrapper = self
-                    .orchestration_wrappers
-                    .wrappers
-                    .get(&tool)
-                    .ok_or_else(|| {
-                        HaiderError::new(
-                            ErrorCode::StoreCorrupt,
-                            "admitted orchestration wrapper disappeared",
-                            false,
-                        )
-                    })?;
+                let wrapper = orchestration_wrappers.wrappers.get(&tool).ok_or_else(|| {
+                    HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        "admitted orchestration wrapper disappeared",
+                        false,
+                    )
+                })?;
                 if let Err(reason) = crate::orchestration::validate_wrapper_argument(wrapper, &args)
                 {
                     let terminal = orchestration_terminal(
@@ -22035,6 +22609,10 @@ fn live_activity_respects_lockdown_and_backend_availability() {
 
 #[async_trait]
 impl ToolDispatcher for BrokerToolDispatcher {
+    fn tool_catalog_projection(&self) -> Option<Arc<dyn haider_core::ToolCatalogProjection>> {
+        Some(self.orchestration_catalog.clone())
+    }
+
     fn activity_for_route(&self, name: &str) -> Option<haider_protocol::activity::ActivityKind> {
         registered_tool_route(name).and_then(RegisteredToolRoute::activity)
     }

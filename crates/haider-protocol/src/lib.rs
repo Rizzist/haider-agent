@@ -43,6 +43,7 @@ pub mod output_budget;
 pub mod peer;
 pub mod permission;
 pub mod pipe;
+pub mod presence;
 pub mod project_instructions;
 pub mod provider;
 pub mod queue;

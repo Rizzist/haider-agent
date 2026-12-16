@@ -642,14 +642,12 @@ fn normalize_body(body: &[u8], workspace: &Path) -> String {
     normalize_identities(&text.replace(escaped.trim_matches('"'), "<CWD>"))
 }
 
-const POSIX_PROCESS_COMMAND_DESCRIPTION: &str =
-    "Exact shell program passed to /bin/zsh -c when available, otherwise /bin/sh -c";
-const WINDOWS_PROCESS_COMMAND_DESCRIPTION: &str =
-    "Exact PowerShell program passed to the absolute System32 Windows PowerShell";
+const POSIX_PROCESS_COMMAND_DESCRIPTION: &str = "POSIX shell program";
+const WINDOWS_PROCESS_COMMAND_DESCRIPTION: &str = "Windows PowerShell program";
 
 /// The request golden is shared across platforms. Only this schema field is
-/// platform-specific: 78 POSIX bytes versus 75 Windows bytes. Validate the
-/// native manual before replacing its exact JSON string; preserve every other
+/// platform-specific: compact POSIX versus Windows PowerShell syntax. Validate
+/// the native hint before replacing its exact JSON string; preserve every other
 /// request byte, including field order and formatting, for the golden check.
 fn normalize_process_command_description(body: &str, native_description: &str) -> String {
     let parsed: serde_json::Value = serde_json::from_str(body).expect("chat body JSON");
@@ -1086,8 +1084,6 @@ fn provider_request_body_is_budget_independent_and_matches_the_golden_ledger() {
             .collect::<Vec<_>>(),
         [
             "list_tools",
-            "todo_write",
-            "task_outcome",
             "fs_read",
             "fs_glob",
             "fs_search",
@@ -1096,7 +1092,7 @@ fn provider_request_body_is_budget_independent_and_matches_the_golden_ledger() {
             "process_exec",
             "spawn_subagent",
         ],
-        "cold, warm and budgeted coding turns retain the exact core tier"
+        "cold, warm and budgeted headless turns retain the exact core tier"
     );
     let native_command_description = if cfg!(windows) {
         WINDOWS_PROCESS_COMMAND_DESCRIPTION

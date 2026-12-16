@@ -8,13 +8,15 @@ mod planner;
 mod provider_view;
 mod telemetry;
 
+pub(crate) use planner::{anthropic_cache_endpoint_eligible, plan_anthropic_request_breakpoints};
+
 pub use planner::{
     CacheMarkerMode, CachePlacementCapabilities, CacheWritePrice, InlineBreakpointPlan,
     cache_placement_capabilities, plan_inline_breakpoints,
 };
 pub use provider_view::{
     PreparedProviderView, ProviderViewContinuity, ProviderViewInvariantError,
-    validate_provider_view_prefix,
+    reusable_previous_history_end, validate_provider_view_prefix,
 };
 pub use telemetry::{CacheEconomicSample, CacheScenario, economic_cache_hit_rate};
 

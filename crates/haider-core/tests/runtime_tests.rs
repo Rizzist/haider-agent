@@ -2255,8 +2255,10 @@ async fn soft_threshold_preannounces_compacts_and_publishes_the_reset_before_pro
 
 #[tokio::test]
 async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_not() {
+    // Thirty-six stale pairs: tier one trims only once a full batch (12)
+    // has aged beyond the 24 retained pairs, then keeps exactly 24.
     let mut messages = Vec::new();
-    for ordinal in 0..30 {
+    for ordinal in 0..36 {
         let call_id = format!("structural-runtime-{ordinal:02}");
         messages.push(Message::assistant(vec![Block::ToolCall {
             call_id: call_id.clone(),
@@ -2265,7 +2267,7 @@ async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_
         }]));
         messages.push(Message::tool_result(
             &call_id,
-            format!("runtime-output-{ordinal:02}-{}", "r".repeat(8_192)),
+            format!("runtime-output-{ordinal:02}-{}", "r".repeat(6_800)),
             false,
         ));
     }
@@ -2331,7 +2333,7 @@ async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_
         .conversation()
         .expect("structural saving is conversation-level");
     assert_eq!(tier, ContextCompactionTier::StructuralTrim24);
-    assert_eq!(removed_tool_call_ids.len(), 6);
+    assert_eq!(removed_tool_call_ids.len(), 12);
     assert!(savings.estimated_tokens_saved > 0);
 
     let default_provider = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
@@ -2363,8 +2365,116 @@ async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_
             .flat_map(|message| &message.blocks)
             .filter(|block| matches!(block, Block::ToolCall { .. }))
             .count(),
-        30
+        36
     );
+}
+
+/// Partial batches must be admitted by the actual request policy, at both
+/// accepted-turn entry and the request after tool-result growth.
+#[tokio::test]
+async fn partial_trim_avoids_compaction_at_both_request_boundaries() {
+    for excess in 1..=5 {
+        for growing in [false, true] {
+            let mut messages = Vec::new();
+            for n in 0..12 + excess {
+                let id = format!("partial-{n:02}");
+                messages.push(Message::assistant(vec![Block::ToolCall {
+                    call_id: id.clone(),
+                    name: "read_file".into(),
+                    args: serde_json::json!({}),
+                }]));
+                messages.push(Message::tool_result(&id, "old output ".repeat(900), false));
+            }
+            messages.push(Message::user_text("accepted current turn"));
+            let used = estimate_provider_request_input_tokens(&messages, &None, &[], &[]);
+            let mut cfg = config();
+            cfg.context_window = Some(used + 30_000 + if growing { 100 } else { 0 });
+            cfg.reserved_output_tokens = 30_000;
+            cfg.context_compaction_v1 = true;
+            cfg.structural_context_trimming = true;
+            // No compactor: choosing compaction instead of the safe trim errors.
+            let mut script = Vec::new();
+            if growing {
+                script.extend([
+                    FakeStep::EmitToolCall {
+                        call_id: "active".into(),
+                        name: "read_file".into(),
+                        args: serde_json::json!({}),
+                    },
+                    FakeStep::Finish {
+                        reason: FinishReason::ToolUse,
+                    },
+                ]);
+            }
+            script.push(FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            });
+            let provider = Arc::new(FakeProvider::new(script));
+            let store = Arc::new(MemoryStore::new());
+            let (actor, handle) = HarnessActor::new_with_dispatcher(
+                cfg,
+                provider.clone(),
+                store.clone(),
+                Some(Arc::new(LargeResultDispatcher {
+                    preview: "new output ".repeat(300),
+                })),
+            );
+            let task = tokio::spawn(actor.run());
+            let outcome = handle
+                .submit_committed_turn(SubmitCommittedTurn {
+                    run_id: RunId::new(format!("partial-{excess}-{growing}")),
+                    messages,
+                })
+                .await
+                .expect("accepted")
+                .wait()
+                .await
+                .expect("completed");
+            assert_eq!(
+                outcome.state,
+                RunState::Done,
+                "safe trim must avoid compaction"
+            );
+            let requests = provider.requests();
+            assert_eq!(requests.len(), if growing { 2 } else { 1 });
+            let last = requests.last().expect("provider request");
+            let ids = last
+                .messages
+                .iter()
+                .flat_map(|m| &m.blocks)
+                .filter_map(|b| match b {
+                    Block::ToolCall { call_id, .. } => Some(call_id.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(!ids.contains(&"partial-00"));
+            assert!(ids.contains(&"partial-01"), "only one pair is needed");
+            assert_eq!(ids.len(), 12 + excess - 1 + usize::from(growing));
+            assert_eq!(
+                ids.contains(&"active"),
+                growing,
+                "current-turn pair protected"
+            );
+            let events = store.events(&SessionId::new(SESSION)).await;
+            let savings = events
+                .iter()
+                .filter_map(|event| match typed(event) {
+                    EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { kind, data },
+                        ..
+                    }) if kind == CONTEXT_SAVINGS_EXTENSION_KIND => {
+                        serde_json::from_value::<ContextSavingsEvent>(data).ok()
+                    }
+                    _ => None,
+                })
+                .filter(|event| event.conversation().is_some())
+                .collect::<Vec<_>>();
+            assert_eq!(savings.len(), 1, "exactly one history rewrite");
+            assert_eq!(savings[0].conversation().expect("trim").1, ["partial-00"]);
+            handle.stop().await.expect("stop");
+            task.await.expect("join");
+        }
+    }
 }
 
 /// MUTATION CHECK: substitute any default model window for `None`. Expected

@@ -2,12 +2,11 @@
   "automation": [
     {
       "name": "list_tools",
-      "description": "Tools whose schemas are already advertised are callable directly. With no filter, list authorized names; names alone are not enabled. With a name or keyword filter, describe and enable matches for later requests. Does not grant permissions.",
+      "description": "List authorized tool names; filter by name/keyword to describe and enable matching tools for this session. Permissions are unchanged.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "filter": {
-            "maxLength": 128,
             "type": "string"
           }
         },
@@ -16,7 +15,7 @@
     },
     {
       "name": "fs_read",
-      "description": "read up to 64 KiB / 2,000 numbered lines; offset/limit page lines, column continues a long line; explicit paths preserve identifiers, secrets stay redacted",
+      "description": "Read numbered UTF-8 lines (64 KiB / 2,000 lines); offset/limit page lines, column continues long lines. Secrets stay redacted.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -33,7 +32,6 @@
             "type": "integer"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -50,21 +48,16 @@
         "additionalProperties": false,
         "properties": {
           "include_hidden": {
-            "default": false,
             "type": "boolean"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           },
           "pattern": {
             "description": ".git paths are always excluded",
-            "maxLength": 1024,
-            "minLength": 1,
             "type": "string"
           },
           "respect_gitignore": {
-            "default": true,
             "type": "boolean"
           }
         },
@@ -79,18 +72,6 @@
       "description": "Search workspace file contents; use it to locate symbols or text before reading or editing a file",
       "input_schema": {
         "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "pattern"
-            ]
-          },
-          {
-            "required": [
-              "query"
-            ]
-          }
-        ],
         "properties": {
           "case": {
             "enum": [
@@ -116,37 +97,10 @@
             },
             "type": "object"
           },
-          "file_glob": {
-            "additionalProperties": false,
-            "properties": {
-              "exclude": {
-                "items": {
-                  "maxLength": 1024,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxItems": 32,
-                "type": "array"
-              },
-              "include": {
-                "items": {
-                  "maxLength": 1024,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxItems": 32,
-                "type": "array"
-              }
-            },
-            "type": "object"
-          },
           "glob": {
-            "maxLength": 1024,
-            "minLength": 1,
             "type": "string"
           },
           "include_hidden": {
-            "default": false,
             "type": "boolean"
           },
           "max_matches": {
@@ -155,7 +109,7 @@
             "type": "integer"
           },
           "mode": {
-            "description": "regex sources are additionally capped at 1024 UTF-8 bytes before Unicode expansion",
+            "description": "Regex: max 1024 UTF-8 bytes.",
             "enum": [
               "literal",
               "simple",
@@ -164,35 +118,22 @@
             "type": "string"
           },
           "multiline": {
-            "default": false,
-            "description": "Make ^ and $ match physical line boundaries in the line-streamed regex engine",
+            "description": "^/$ anchor each physical line.",
             "type": "boolean"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           },
           "pattern": {
-            "maxLength": 65536,
-            "minLength": 1,
-            "type": "string"
-          },
-          "query": {
-            "description": "Legacy alias for pattern",
-            "maxLength": 65536,
-            "minLength": 1,
             "type": "string"
           },
           "respect_gitignore": {
-            "default": true,
             "type": "boolean"
-          },
-          "root": {
-            "description": "Legacy alias for path",
-            "minLength": 1,
-            "type": "string"
           }
         },
+        "required": [
+          "pattern"
+        ],
         "type": "object"
       }
     },
@@ -206,7 +147,6 @@
             "type": "string"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -232,7 +172,6 @@
                 },
                 "old": {
                   "description": "Must match uniquely unless replace_all is true",
-                  "minLength": 1,
                   "type": "string"
                 },
                 "replace_all": {
@@ -249,7 +188,6 @@
             "type": "array"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -262,30 +200,21 @@
     },
     {
       "name": "process_exec",
-      "description": "Local: 60 s / 1 MiB observation; still_running + task_id keeps the same process. task_output/task_kill collect/stop. timeout_ms sets a hard wall; script walls govern steps. background=true starts now. Saved SSH: 600 s interim wall, no background, untrusted output. Local cancel/limits/teardown/failure sweep the live leader's group: TERM, 2 s, KILL. Leader exit closes pipes; descendants (shell & too) stay unmanaged through shutdown.",
+      "description": "Run a shell command; 60 s / 1 MiB observation, then task_id. task_output/task_kill manage it; timeout_ms sets a hard wall. list_tools has teardown details.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "background": {
-            "default": false,
-            "description": "Run as a long-lived background task detached from the turn",
             "type": "boolean"
           },
           "command": {
-            "description": "Exact PowerShell program passed to the absolute System32 Windows PowerShell",
-            "maxLength": 8192,
-            "minLength": 1,
+            "description": "Windows PowerShell program",
             "type": "string"
           },
           "cwd": {
-            "description": "Optional workspace-relative working directory",
-            "minLength": 1,
             "type": "string"
           },
           "name": {
-            "description": "Optional display label for a background task (defaults to the command's first token)",
-            "maxLength": 80,
-            "minLength": 1,
             "type": "string"
           },
           "profile": {
@@ -294,7 +223,6 @@
             "type": "string"
           },
           "timeout_ms": {
-            "description": "Opt-in hard wall in milliseconds; terminates the process group at the deadline",
             "maximum": 86400000,
             "minimum": 1,
             "type": "integer"
@@ -310,12 +238,11 @@
   "coding": [
     {
       "name": "list_tools",
-      "description": "Tools whose schemas are already advertised are callable directly. With no filter, list authorized names; names alone are not enabled. With a name or keyword filter, describe and enable matches for later requests. Does not grant permissions.",
+      "description": "List authorized tool names; filter by name/keyword to describe and enable matching tools for this session. Permissions are unchanged.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "filter": {
-            "maxLength": 128,
             "type": "string"
           }
         },
@@ -324,23 +251,19 @@
     },
     {
       "name": "todo_write",
-      "description": "REPLACE the whole todo list with the complete plan; keep exactly one item processing; dep = id this item is blocked on",
+      "description": "Replace the whole plan; keep stable ids and one processing item. dep waits for its id to complete; [] clears.",
       "input_schema": {
         "properties": {
           "items": {
-            "description": "The COMPLETE plan; this list replaces the previous one",
             "items": {
               "properties": {
                 "dep": {
-                  "description": "Optional id of the todo this one is blocked on",
                   "type": "integer"
                 },
                 "id": {
-                  "description": "Stable id for this todo, kept across calls",
                   "type": "integer"
                 },
                 "state": {
-                  "description": "listed = not started, processing = in progress (one at a time), completed = done",
                   "enum": [
                     "listed",
                     "processing",
@@ -349,9 +272,6 @@
                   "type": "string"
                 },
                 "text": {
-                  "description": "Short imperative description",
-                  "maxLength": 500,
-                  "minLength": 1,
                   "type": "string"
                 }
               },
@@ -374,13 +294,11 @@
     },
     {
       "name": "task_outcome",
-      "description": "End this run with an explicit task failure and exit 1. Call with status=failure and a concise reason when the requested task could not be completed. Use as a standalone call with no pending tools. V1 supports failure only; finish normally for success. Text, including JSON FAILURE, never selects an outcome.",
+      "description": "End this run with failure (exit 1) and a reason. Call alone with no pending tools; finish normally for success.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "reason": {
-            "maxLength": 1024,
-            "minLength": 1,
             "type": "string"
           },
           "status": {
@@ -399,7 +317,7 @@
     },
     {
       "name": "fs_read",
-      "description": "read up to 64 KiB / 2,000 numbered lines; offset/limit page lines, column continues a long line; explicit paths preserve identifiers, secrets stay redacted",
+      "description": "Read numbered UTF-8 lines (64 KiB / 2,000 lines); offset/limit page lines, column continues long lines. Secrets stay redacted.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -416,7 +334,6 @@
             "type": "integer"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -433,21 +350,16 @@
         "additionalProperties": false,
         "properties": {
           "include_hidden": {
-            "default": false,
             "type": "boolean"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           },
           "pattern": {
             "description": ".git paths are always excluded",
-            "maxLength": 1024,
-            "minLength": 1,
             "type": "string"
           },
           "respect_gitignore": {
-            "default": true,
             "type": "boolean"
           }
         },
@@ -462,18 +374,6 @@
       "description": "Search workspace file contents; use it to locate symbols or text before reading or editing a file",
       "input_schema": {
         "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "pattern"
-            ]
-          },
-          {
-            "required": [
-              "query"
-            ]
-          }
-        ],
         "properties": {
           "case": {
             "enum": [
@@ -499,37 +399,10 @@
             },
             "type": "object"
           },
-          "file_glob": {
-            "additionalProperties": false,
-            "properties": {
-              "exclude": {
-                "items": {
-                  "maxLength": 1024,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxItems": 32,
-                "type": "array"
-              },
-              "include": {
-                "items": {
-                  "maxLength": 1024,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxItems": 32,
-                "type": "array"
-              }
-            },
-            "type": "object"
-          },
           "glob": {
-            "maxLength": 1024,
-            "minLength": 1,
             "type": "string"
           },
           "include_hidden": {
-            "default": false,
             "type": "boolean"
           },
           "max_matches": {
@@ -538,7 +411,7 @@
             "type": "integer"
           },
           "mode": {
-            "description": "regex sources are additionally capped at 1024 UTF-8 bytes before Unicode expansion",
+            "description": "Regex: max 1024 UTF-8 bytes.",
             "enum": [
               "literal",
               "simple",
@@ -547,35 +420,22 @@
             "type": "string"
           },
           "multiline": {
-            "default": false,
-            "description": "Make ^ and $ match physical line boundaries in the line-streamed regex engine",
+            "description": "^/$ anchor each physical line.",
             "type": "boolean"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           },
           "pattern": {
-            "maxLength": 65536,
-            "minLength": 1,
-            "type": "string"
-          },
-          "query": {
-            "description": "Legacy alias for pattern",
-            "maxLength": 65536,
-            "minLength": 1,
             "type": "string"
           },
           "respect_gitignore": {
-            "default": true,
             "type": "boolean"
-          },
-          "root": {
-            "description": "Legacy alias for path",
-            "minLength": 1,
-            "type": "string"
           }
         },
+        "required": [
+          "pattern"
+        ],
         "type": "object"
       }
     },
@@ -589,7 +449,6 @@
             "type": "string"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -615,7 +474,6 @@
                 },
                 "old": {
                   "description": "Must match uniquely unless replace_all is true",
-                  "minLength": 1,
                   "type": "string"
                 },
                 "replace_all": {
@@ -632,7 +490,6 @@
             "type": "array"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -645,30 +502,21 @@
     },
     {
       "name": "process_exec",
-      "description": "Local: 60 s / 1 MiB observation; still_running + task_id keeps the same process. task_output/task_kill collect/stop. timeout_ms sets a hard wall; script walls govern steps. background=true starts now. Saved SSH: 600 s interim wall, no background, untrusted output. Local cancel/limits/teardown/failure sweep the live leader's group: TERM, 2 s, KILL. Leader exit closes pipes; descendants (shell & too) stay unmanaged through shutdown.",
+      "description": "Run a shell command; 60 s / 1 MiB observation, then task_id. task_output/task_kill manage it; timeout_ms sets a hard wall. list_tools has teardown details.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "background": {
-            "default": false,
-            "description": "Run as a long-lived background task detached from the turn",
             "type": "boolean"
           },
           "command": {
-            "description": "Exact PowerShell program passed to the absolute System32 Windows PowerShell",
-            "maxLength": 8192,
-            "minLength": 1,
+            "description": "Windows PowerShell program",
             "type": "string"
           },
           "cwd": {
-            "description": "Optional workspace-relative working directory",
-            "minLength": 1,
             "type": "string"
           },
           "name": {
-            "description": "Optional display label for a background task (defaults to the command's first token)",
-            "maxLength": 80,
-            "minLength": 1,
             "type": "string"
           },
           "profile": {
@@ -677,7 +525,6 @@
             "type": "string"
           },
           "timeout_ms": {
-            "description": "Opt-in hard wall in milliseconds; terminates the process group at the deadline",
             "maximum": 86400000,
             "minimum": 1,
             "type": "integer"
@@ -691,28 +538,24 @@
     },
     {
       "name": "spawn_subagent",
-      "description": "Delegate a child under AgentSpawn policy; waits for its report by default. Set background=true for an immediate handle or wait_ms for a bounded observation that leaves the child running. Use haider agent wait/list/message/cancel on the handle. Call list_tools(filter=\"spawn_subagent\") to expose optional model/provider and workflow controls.",
+      "description": "Delegate task; inherits model/provider. Waits by default; background/wait_ms override. list_tools(filter=\"spawn_subagent\").",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "background": {
-            "description": "Return a durable child handle immediately. Use haider agent wait/list/message/cancel with the returned parent session and child id.",
+            "description": "Return a durable child handle immediately.",
             "type": "boolean"
           },
           "prompt": {
             "description": "Complete task prompt for the child",
-            "maxLength": 32768,
-            "minLength": 1,
             "type": "string"
           },
           "task": {
             "description": "Short display label for the child",
-            "maxLength": 80,
-            "minLength": 1,
             "type": "string"
           },
           "wait_ms": {
-            "description": "Optional time to observe a blocking child. On expiry return child_still_running; the child continues.",
+            "description": "Wait up to this many ms; expiry leaves the child running.",
             "maximum": 86400000,
             "minimum": 1,
             "type": "integer"
@@ -729,12 +572,11 @@
   "discovery": [
     {
       "name": "list_tools",
-      "description": "Tools whose schemas are already advertised are callable directly. With no filter, list authorized names; names alone are not enabled. With a name or keyword filter, describe and enable matches for later requests. Does not grant permissions.",
+      "description": "List authorized tool names; filter by name/keyword to describe and enable matching tools for this session. Permissions are unchanged.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "filter": {
-            "maxLength": 128,
             "type": "string"
           }
         },
@@ -745,12 +587,11 @@
   "inspection": [
     {
       "name": "list_tools",
-      "description": "Tools whose schemas are already advertised are callable directly. With no filter, list authorized names; names alone are not enabled. With a name or keyword filter, describe and enable matches for later requests. Does not grant permissions.",
+      "description": "List authorized tool names; filter by name/keyword to describe and enable matching tools for this session. Permissions are unchanged.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "filter": {
-            "maxLength": 128,
             "type": "string"
           }
         },
@@ -759,7 +600,7 @@
     },
     {
       "name": "fs_read",
-      "description": "read up to 64 KiB / 2,000 numbered lines; offset/limit page lines, column continues a long line; explicit paths preserve identifiers, secrets stay redacted",
+      "description": "Read numbered UTF-8 lines (64 KiB / 2,000 lines); offset/limit page lines, column continues long lines. Secrets stay redacted.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -776,7 +617,6 @@
             "type": "integer"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -793,21 +633,16 @@
         "additionalProperties": false,
         "properties": {
           "include_hidden": {
-            "default": false,
             "type": "boolean"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           },
           "pattern": {
             "description": ".git paths are always excluded",
-            "maxLength": 1024,
-            "minLength": 1,
             "type": "string"
           },
           "respect_gitignore": {
-            "default": true,
             "type": "boolean"
           }
         },
@@ -822,18 +657,6 @@
       "description": "Search workspace file contents; use it to locate symbols or text before reading or editing a file",
       "input_schema": {
         "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "pattern"
-            ]
-          },
-          {
-            "required": [
-              "query"
-            ]
-          }
-        ],
         "properties": {
           "case": {
             "enum": [
@@ -859,37 +682,10 @@
             },
             "type": "object"
           },
-          "file_glob": {
-            "additionalProperties": false,
-            "properties": {
-              "exclude": {
-                "items": {
-                  "maxLength": 1024,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxItems": 32,
-                "type": "array"
-              },
-              "include": {
-                "items": {
-                  "maxLength": 1024,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxItems": 32,
-                "type": "array"
-              }
-            },
-            "type": "object"
-          },
           "glob": {
-            "maxLength": 1024,
-            "minLength": 1,
             "type": "string"
           },
           "include_hidden": {
-            "default": false,
             "type": "boolean"
           },
           "max_matches": {
@@ -898,7 +694,7 @@
             "type": "integer"
           },
           "mode": {
-            "description": "regex sources are additionally capped at 1024 UTF-8 bytes before Unicode expansion",
+            "description": "Regex: max 1024 UTF-8 bytes.",
             "enum": [
               "literal",
               "simple",
@@ -907,35 +703,22 @@
             "type": "string"
           },
           "multiline": {
-            "default": false,
-            "description": "Make ^ and $ match physical line boundaries in the line-streamed regex engine",
+            "description": "^/$ anchor each physical line.",
             "type": "boolean"
           },
           "path": {
-            "minLength": 1,
             "type": "string"
           },
           "pattern": {
-            "maxLength": 65536,
-            "minLength": 1,
-            "type": "string"
-          },
-          "query": {
-            "description": "Legacy alias for pattern",
-            "maxLength": 65536,
-            "minLength": 1,
             "type": "string"
           },
           "respect_gitignore": {
-            "default": true,
             "type": "boolean"
-          },
-          "root": {
-            "description": "Legacy alias for path",
-            "minLength": 1,
-            "type": "string"
           }
         },
+        "required": [
+          "pattern"
+        ],
         "type": "object"
       }
     }

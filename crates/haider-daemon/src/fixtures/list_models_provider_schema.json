@@ -7,8 +7,6 @@
         "properties": {
           "filter": {
             "description": "Optional case-insensitive model/provider/alias substring",
-            "maxLength": 128,
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -17,5 +15,5 @@
       "name": "list_models"
     }
   ],
-  "digest": "a2fbd21177aa83ac1f8b7ba1a34883beb987ae9f76fe7624e897e17291b2a217"
+  "digest": "cbda7d6b505ab0d5a30769da315caf5522129bfac473a3087ed035f71adbfff0"
 }

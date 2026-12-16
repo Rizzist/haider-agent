@@ -231,4 +231,6 @@ pub use worker::{
 pub const CRATE_NAME: &str = "haider-daemon";
 
 #[cfg(test)]
+mod anthropic_cache_runtime_tests;
+#[cfg(test)]
 mod prompt_cache_tests;
