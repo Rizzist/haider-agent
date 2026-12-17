@@ -1672,11 +1672,13 @@ impl EffectBroker {
         error: &ToolError,
         policy: &PermissionPolicy,
         cas: &mut C,
-    ) -> Option<(BoundedResult, FileFreshness)> {
+    ) -> Option<(BoundedResult, Arc<crate::RefusalPage>)> {
         let path = match error.source_error() {
             ToolError::UnreadFile { path } | ToolError::StaleRead { path, .. } => path,
             _ => return None,
         };
+        let relative = anchored_relative_path(self.workspace_root(), path).ok()?;
+        let file = self.refusal_file(&relative);
         let (page, record) = self
             .read_page(
                 &FsRead::new(path),
@@ -1692,7 +1694,10 @@ impl EffectBroker {
         if page.artifact.is_some() {
             return None;
         }
-        Some((page, record?))
+        Some((
+            page,
+            crate::broker::FilePages::stage(&file, record?, self.dispatch_sequence()),
+        ))
     }
 
     async fn read_page<C: CasSink>(
@@ -2080,7 +2085,7 @@ impl EffectBroker {
                 MutationRecordContext {
                     expected_digest: MutationRead {
                         durable: reads.durable.as_deref(),
-                        delivered: reads.delivered.as_deref(),
+                        pages: reads.pages.as_ref(),
                     },
                     ledger: &critical_ledger,
                     attribution,
@@ -2251,7 +2256,7 @@ impl EffectBroker {
                 MutationRecordContext {
                     expected_digest: MutationRead {
                         durable: reads.durable.as_deref(),
-                        delivered: reads.delivered.as_deref(),
+                        pages: reads.pages.as_ref(),
                     },
                     ledger: &critical_ledger,
                     attribution,
@@ -4479,6 +4484,10 @@ mod read_memo_tests {
 
     #[async_trait::async_trait]
     impl JournalSink for RecordingJournal {
+        fn dispatch_sequence(&self) -> u64 {
+            1
+        }
+
         async fn append(&mut self, _payload: EventPayload) -> ToolResult<()> {
             Ok(())
         }
@@ -4617,7 +4626,9 @@ mod read_memo_tests {
             "no journal credit"
         );
         assert!(
-            b.read_digests(Path::new("note")).delivered.is_none(),
+            b.read_digests(Path::new("note"))
+                .pages
+                .is_none_or(|file| file.delivered.is_none()),
             "no credit before delivery"
         );
     }
@@ -4654,7 +4665,7 @@ mod read_memo_tests {
             .read_for_refusal(&error, &policy, &mut WorkingCas)
             .await
             .expect("attached");
-        b.note_delivered_read(Arc::new(crate::DeliveredPage::new(record)));
+        b.note_delivered_read(record);
         fs::write(&path, original).expect("restore");
         b.fs_write(&write, &policy, &run, &ledger)
             .await
@@ -5158,14 +5169,27 @@ fn workspace_mutation(
 #[derive(Clone, Copy, Default)]
 struct MutationRead<'a> {
     durable: Option<&'a str>,
-    delivered: Option<&'a crate::DeliveredPage>,
+    pages: Option<&'a crate::broker::FilePages>,
 }
 
 impl<'a> MutationRead<'a> {
     fn for_snapshot(self, bytes: &[u8]) -> Option<&'a str> {
-        let Some(page) = self
+        let Some(file) = self.pages else {
+            return self.durable;
+        };
+        // A locked comparison can retire a waiting page, never authorize it.
+        for waiting in file.waiting.iter().filter_map(std::sync::Weak::upgrade) {
+            let digest = waiting.record.digest.as_str();
+            if waiting.can_count(file.newest_record)
+                && freshness_digest_for_expected(bytes, Some(digest)) != digest
+            {
+                waiting.retire();
+            }
+        }
+        let Some(page) = file
             .delivered
-            .filter(|page| !page.stale.load(Ordering::Acquire))
+            .as_ref()
+            .filter(|page| page.can_count(file.newest_record))
         else {
             return self.durable;
         };
@@ -5173,9 +5197,84 @@ impl<'a> MutationRead<'a> {
         if freshness_digest_for_expected(bytes, Some(digest)) == digest {
             return Some(digest);
         }
-        page.stale.store(true, Ordering::Release);
+        page.retire();
         // Keep the wave's explicit read and the first stale refusal.
         self.durable.or(Some(digest))
+    }
+}
+
+#[cfg(test)]
+mod refusal_page_tests {
+    use super::*;
+    use crate::broker::{FilePages, RefusalPages};
+
+    fn stage(pages: &RefusalPages, bytes: &[u8], seq: u64) -> Arc<crate::RefusalPage> {
+        let record = FileFreshness {
+            path: "draft".into(),
+            digest: mutation_digest(bytes),
+        };
+        FilePages::stage(&pages.file(Path::new("draft")), record, seq)
+    }
+
+    fn accepts(pages: &RefusalPages, bytes: &[u8]) -> bool {
+        let snapshot = pages.snapshot(Path::new("draft"));
+        let read = MutationRead {
+            durable: None,
+            pages: snapshot.as_ref(),
+        };
+        read.for_snapshot(bytes) == Some(mutation_digest(bytes).as_str())
+    }
+
+    #[test]
+    fn only_a_delivered_page_can_authorize_the_shared_mutation_snapshot() {
+        let pages = RefusalPages::default();
+        let pending = stage(&pages, b"one", 4);
+        assert!(!accepts(&pages, b"one"));
+        pages.deliver(pending);
+        assert!(accepts(&pages, b"one"));
+        assert!(!accepts(&pages, b"two"));
+        assert!(!accepts(&pages, b"one"));
+    }
+
+    #[test]
+    fn newest_read_wins_even_if_the_older_result_arrives_last() {
+        for reverse in [true, false] {
+            let pages = RefusalPages::default();
+            let first = stage(&pages, b"first", 4);
+            let last = stage(&pages, b"last", 12);
+            let order = if reverse {
+                [last, first]
+            } else {
+                [first, last]
+            };
+            for page in order {
+                pages.deliver(page);
+            }
+            assert!(accepts(&pages, b"last"));
+            assert!(!accepts(&pages, b"first"));
+        }
+    }
+
+    #[test]
+    fn replay_requires_a_strictly_older_file_record() {
+        for seq in [3, 4, 5] {
+            let pages = RefusalPages::default();
+            let page = stage(&pages, b"snapshot", 4);
+            pages.deliver(page);
+            pages.replay("draft", seq);
+            assert_eq!(accepts(&pages, b"snapshot"), seq < 4);
+        }
+    }
+
+    #[test]
+    fn delivery_cannot_redate_a_waiting_page_after_replay() {
+        let pages = RefusalPages::default();
+        let page = stage(&pages, b"snapshot", 4);
+        pages.replay("draft", 5);
+        let unknown = stage(&pages, b"snapshot", 0);
+        pages.deliver(unknown);
+        pages.deliver(page);
+        assert!(!accepts(&pages, b"snapshot"));
     }
 }
 
@@ -9935,7 +10034,7 @@ mod tests {
             &operation,
             MutationRead {
                 durable: Some(&expected),
-                delivered: None,
+                pages: None,
             },
             || {
                 fs::rename(&component, &escaped_component)
@@ -9991,7 +10090,7 @@ mod tests {
             &operation,
             MutationRead {
                 durable: Some(&expected),
-                delivered: None,
+                pages: None,
             },
             || {},
             || {
@@ -10034,7 +10133,7 @@ mod tests {
             &operation,
             MutationRead {
                 durable: Some(&expected),
-                delivered: None,
+                pages: None,
             },
             || {
                 fs::write(&target, "editor").expect("rewrite target in place");
@@ -10083,7 +10182,7 @@ mod tests {
             &operation,
             MutationRead {
                 durable: Some(&expected),
-                delivered: None,
+                pages: None,
             },
             || {
                 fs::rename(&target, &parked).expect("replace original target");

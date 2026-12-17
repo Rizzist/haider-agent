@@ -22,19 +22,21 @@ including when you request just a range of lines.
 
 ## When a retry can succeed
 
-Only a successful provider request carrying the complete result can grant
-credit. Two changes in one response cannot use each other's refusal pages.
+A page takes effect only after a successful provider request delivers it
+in full, and its age comes from the read that produced it.
+
+Two changes in one response cannot use each other's refusal pages. If the
+request carries several pages for one file, only the newest read counts.
 Stopping before the request, an unsuccessful open, or dropping or shortening
 the page leaves the file unread. A retry or a different provider must receive
 the full result to earn credit.
 
-Credit stays in memory for that session, branch and workspace. Selecting a
-workspace clears it, even when you select the same path or the page arrives
-late. A later read, edit or write that records new file contents replaces
-the page's credit. An edit or write that finds different bytes retires
-the old page, even if the new file is too large to attach. An earlier
-explicit read still counts if those bytes return and no
-later read or successful change replaced it.
+Credit stays in memory for that session, branch and workspace. A later read
+or successful change to the file supersedes the page, even while delivery is
+pending. Selecting a workspace clears credit, even for the same path. An edit
+or write that finds different bytes retires the old page, even if the new
+file is too large to attach. An earlier explicit read still counts if those
+bytes return and no later read or successful change replaced it.
 
 A child session starts without the parent's pages. Restarting the daemon
 loses automatic credit, even though the transcript still contains the page.

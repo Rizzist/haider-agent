@@ -76,7 +76,7 @@ fn leaf_replacement_after_content_verify_is_typed_path_change() {
         &operation,
         MutationRead {
             durable: Some(&expected),
-            delivered: None,
+            pages: None,
         },
         || {},
         || {
@@ -146,7 +146,7 @@ fn cooperating_edits_serialize_across_verify_and_rename() {
             &first_operation,
             MutationRead {
                 durable: Some(&first_expected),
-                delivered: None,
+                pages: None,
             },
             || {},
             || {
@@ -173,7 +173,7 @@ fn cooperating_edits_serialize_across_verify_and_rename() {
             &second_operation,
             MutationRead {
                 durable: Some(&expected),
-                delivered: None,
+                pages: None,
             },
         );
         second_result_sender

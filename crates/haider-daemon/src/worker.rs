@@ -8703,6 +8703,7 @@ async fn perform_shell_exec(
         }
     };
     let journal = HubJournalSink {
+        dispatch_seq: 0,
         store: lease.clone(),
         run_id: run_id.clone(),
         branch_id: pending.branch_id.clone(),
@@ -18694,17 +18695,15 @@ async fn create_broker_tool_dispatcher(
         crate::workspace::error(&unavailable)
     })?;
     broker.set_freshness_profile_scope(context.store.hub().peer_device_id());
-    let read_scope = (
+    let pages = context.store.hub().refusal_pages((
         session_id.clone(),
         context.branch_id.clone(),
         context.metadata.cwd.clone(),
-    );
-    let pages = context.store.hub().delivered_reads(&read_scope);
-    let valid_pages = pages
-        .into_values()
-        .filter(|page| durable_freshness.accepts(page))
-        .map(|page| page.contents)
-        .collect::<Vec<_>>();
+        durable_freshness.reset_seq,
+    ));
+    for (path, (seq, _)) in &durable_freshness.records {
+        pages.replay(path, *seq);
+    }
     broker
         .restore_freshness(
             durable_freshness
@@ -18713,9 +18712,7 @@ async fn create_broker_tool_dispatcher(
                 .map(|(_, record)| record),
         )
         .map_err(tool_error)?;
-    for page in valid_pages {
-        broker.note_delivered_read(page);
-    }
+    broker.set_refusal_pages(pages);
     let mut policy = initial_permission_policy(&context.metadata, context.lockdown.is_some());
     for grant in durable_grants
         .into_iter()
@@ -18753,7 +18750,6 @@ async fn create_broker_tool_dispatcher(
     )
     .with_actor(presence_actor);
     Ok(Some(Arc::new(BrokerToolDispatcher {
-        freshness_reset_seq: durable_freshness.reset_seq,
         pending_reads: StdMutex::default(),
         broker: Mutex::new(Some(broker)),
         pending_workspace: Mutex::new(pending_workspace),
@@ -19028,11 +19024,8 @@ pub(crate) fn initial_permission_policy(
 }
 
 struct BrokerToolDispatcher {
-    // Bind delivery to the workspace that produced the page, even if the
-    // provider finishes opening after a new workspace has been selected.
-    freshness_reset_seq: u64,
     // Only the dispatcher that refused the call may release its pending read.
-    pending_reads: StdMutex<HashMap<String, (blake3::Hash, FileFreshness)>>,
+    pending_reads: StdMutex<HashMap<String, (blake3::Hash, Arc<haider_tools::RefusalPage>)>>,
     broker: Mutex<Option<EffectBroker>>,
     /// Present only while the exact dated leaf is intentionally absent. The
     /// mutex serializes parallel first effects so exactly one anchored create
@@ -26476,31 +26469,13 @@ impl ToolDispatcher for BrokerToolDispatcher {
         let Some(broker) = broker.as_mut() else {
             return;
         };
-        let hub = self.output.store.hub();
-        let Ok(through_seq) = hub.latest_internal_session_seq(&self.session_id).await else {
-            return;
-        };
         let mut pending = self
             .pending_reads
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for id in call_ids {
-            if let Some((_, record)) = pending.remove(&id) {
-                let scope = (
-                    self.session_id.clone(),
-                    self.branch_id.clone(),
-                    self.metadata.cwd.clone(),
-                );
-                let contents = Arc::new(haider_tools::DeliveredPage::new(record));
-                hub.note_delivered_read(
-                    scope,
-                    crate::session_hub::DeliveredRead {
-                        reset_seq: self.freshness_reset_seq,
-                        through_seq,
-                        contents: Arc::clone(&contents),
-                    },
-                );
-                broker.note_delivered_read(contents);
+            if let Some((_, page)) = pending.remove(&id) {
+                broker.note_delivered_read(page);
             }
         }
     }
@@ -26534,14 +26509,6 @@ impl FreshnessSnapshot {
     fn reset(&mut self, seq: u64) {
         self.records.clear();
         self.reset_seq = seq;
-    }
-
-    fn accepts(&self, page: &crate::session_hub::DeliveredRead) -> bool {
-        page.reset_seq == self.reset_seq
-            && self
-                .records
-                .get(page.contents.path())
-                .is_none_or(|(seq, _)| *seq <= page.through_seq)
     }
 
     #[cfg(test)]
@@ -29351,6 +29318,7 @@ impl HubCommandOutputSink {
 }
 
 struct HubJournalSink {
+    dispatch_seq: u64,
     store: HubStoreHandle,
     run_id: RunId,
     branch_id: Option<BranchId>,
@@ -29371,6 +29339,7 @@ impl HubJournalSink {
         effect_dispatched: Arc<AtomicBool>,
     ) -> Self {
         Self {
+            dispatch_seq: 0,
             store: context.store.clone(),
             run_id: context.run_id.clone(),
             branch_id: context.branch_id.clone(),
@@ -29506,6 +29475,11 @@ impl HubJournalSink {
             }
             return Err(error);
         }
+        if effect_was_dispatched {
+            // The dispatch is committed immediately before the read. No later
+            // outcome or provider request can advance this read's position.
+            self.dispatch_seq = envelopes.last().map_or(0, |event| event.seq);
+        }
         if let Some(diagnostics) = &self.diagnostics {
             for breadcrumb in dispatched {
                 if let Err(error) = diagnostics.record_start(breadcrumb).await {
@@ -29538,6 +29512,10 @@ impl HubJournalSink {
 
 #[async_trait]
 impl JournalSink for HubJournalSink {
+    fn dispatch_sequence(&self) -> u64 {
+        self.dispatch_seq
+    }
+
     async fn append(&mut self, payload: EventPayload) -> ToolResult<()> {
         self.append_payloads(vec![payload]).await
     }

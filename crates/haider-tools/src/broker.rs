@@ -62,7 +62,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Port through which the actor will durably envelope effect payloads.
@@ -87,6 +88,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[async_trait]
 pub trait JournalSink: Send {
     async fn append(&mut self, payload: EventPayload) -> ToolResult<()>;
+
+    /// Sequence assigned to the last dispatch batch. Zero means no known
+    /// position, so delivery cannot establish freshness.
+    fn dispatch_sequence(&self) -> u64 {
+        0
+    }
 
     /// Appends an ordered group of payloads before the caller may act on the
     /// final one. Production sinks should commit the group atomically. The
@@ -626,32 +633,168 @@ struct OneShotRule {
     decision: PolicyDecision,
 }
 
-/// Shared by the session and its brokers. Once a locked comparison observes
-/// other bytes, this page stays stale even if no replacement page will fit.
-pub struct DeliveredPage {
+/// A refusal read has one immutable journal position. Sending its result
+/// changes visibility only. A retired page can never become current again.
+pub struct RefusalPage {
     pub(crate) record: FileFreshness,
-    pub(crate) stale: std::sync::atomic::AtomicBool,
+    read_seq: u64,
+    stale: AtomicBool,
 }
 
-impl DeliveredPage {
-    pub fn new(record: FileFreshness) -> Self {
-        Self {
+impl RefusalPage {
+    pub(crate) fn can_count(&self, after: u64) -> bool {
+        self.read_seq > after && !self.stale.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn retire(&self) {
+        self.stale.store(true, Ordering::Release);
+    }
+}
+
+/// One set per session, branch and workspace selection. Only the dispatcher
+/// that refused a call keeps its waiting page alive.
+#[derive(Default)]
+pub struct RefusalPages {
+    files: Mutex<HashMap<PathBuf, Arc<Mutex<FilePages>>>>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct FilePages {
+    pub(crate) newest_record: u64,
+    pub(crate) waiting: Vec<Weak<RefusalPage>>,
+    pub(crate) delivered: Option<Arc<RefusalPage>>,
+}
+
+impl FilePages {
+    pub(crate) fn stage(
+        file: &Mutex<Self>,
+        record: FileFreshness,
+        read_seq: u64,
+    ) -> Arc<RefusalPage> {
+        let page = Arc::new(RefusalPage {
             record,
-            stale: std::sync::atomic::AtomicBool::new(false),
+            read_seq,
+            stale: Default::default(),
+        });
+        let mut file = file
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        file.waiting.retain(|p| p.strong_count() != 0);
+        file.waiting.push(Arc::downgrade(&page));
+        page
+    }
+
+    fn observe(&mut self, seq: u64) {
+        self.newest_record = self.newest_record.max(seq);
+        if let Some(page) = &self.delivered
+            && !page.can_count(self.newest_record)
+        {
+            self.newest_record = self.newest_record.max(page.read_seq);
+            page.retire();
+            self.delivered = None;
         }
     }
 
-    pub fn path(&self) -> &str {
-        &self.record.path
+    fn deliver(&mut self, page: Arc<RefusalPage>) {
+        let pending = Arc::downgrade(&page);
+        let Some(i) = self.waiting.iter().position(|p| p.ptr_eq(&pending)) else {
+            return;
+        };
+        self.waiting.swap_remove(i);
+        let after = self.delivered.as_ref().map_or(self.newest_record, |old| {
+            old.read_seq.max(self.newest_record)
+        });
+        if page.can_count(after)
+            && let Some(old) = self.delivered.replace(page)
+        {
+            old.retire();
+        }
     }
 }
 
-/// A delivered page can supplement the durable observation. The next
-/// successful read or mutation replaces the entire entry in one step.
-#[derive(Clone, Default)]
+impl RefusalPages {
+    /// Reserve the file before reading. An intervening observation detaches
+    /// this slot, so a read still in flight cannot join the replacement.
+    pub(crate) fn file(&self, path: &Path) -> Arc<Mutex<FilePages>> {
+        self.files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(path.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    fn existing(&self, path: &Path) -> Option<Arc<Mutex<FilePages>>> {
+        self.files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(path)
+            .cloned()
+    }
+
+    pub(crate) fn snapshot(&self, path: &Path) -> Option<FilePages> {
+        Some(
+            self.existing(path)?
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        )
+    }
+
+    fn record(&self, path: &Path) {
+        if let Some(file) = self
+            .files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(path)
+        {
+            file.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .observe(u64::MAX);
+        }
+    }
+
+    pub fn reset(&self) {
+        for (_, file) in self
+            .files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain()
+        {
+            file.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .observe(u64::MAX);
+        }
+    }
+
+    pub fn replay(&self, path: &str, seq: u64) {
+        if let Some(file) = self.existing(Path::new(path)) {
+            file.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .observe(seq);
+        }
+    }
+
+    pub fn has_delivered(&self, path: &Path) -> bool {
+        self.snapshot(path).is_some_and(|file| {
+            file.delivered
+                .is_some_and(|p| p.can_count(file.newest_record))
+        })
+    }
+
+    pub(crate) fn deliver(&self, page: Arc<RefusalPage>) {
+        if let Some(file) = self.existing(Path::new(&page.record.path)) {
+            file.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .deliver(page);
+        }
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct ReadDigests {
     pub(crate) durable: Option<String>,
-    pub(crate) delivered: Option<Arc<DeliveredPage>>,
+    pub(crate) pages: Option<FilePages>,
 }
 
 struct BrokerJournalState {
@@ -661,18 +804,16 @@ struct BrokerJournalState {
     lifecycles: HashMap<EffectId, LifecycleRecord>,
     journaled_phases: Vec<EffectPhase>,
     terminal_errors: HashMap<EffectId, ToolError>,
-    freshness: HashMap<PathBuf, ReadDigests>,
+    freshness: HashMap<PathBuf, String>,
+    pages: Arc<RefusalPages>,
+    dispatch_seq: u64,
 }
 
 impl BrokerJournalState {
     fn record_freshness(&mut self, record: FileFreshness) {
-        self.freshness.insert(
-            record.path.into(),
-            ReadDigests {
-                durable: Some(record.digest),
-                delivered: None,
-            },
-        );
+        let path = PathBuf::from(record.path);
+        self.pages.record(&path);
+        self.freshness.insert(path, record.digest);
     }
 
     fn record_phase(&mut self, phase: EffectPhase) {
@@ -704,6 +845,8 @@ impl BrokerJournal {
                 journaled_phases: Vec::new(),
                 terminal_errors: HashMap::new(),
                 freshness: HashMap::new(),
+                pages: Arc::default(),
+                dispatch_seq: 0,
             })),
         }
     }
@@ -756,12 +899,14 @@ impl BrokerJournal {
 
     async fn append_phases(&self, phases: Vec<EffectPhase>) -> ToolResult<()> {
         let payloads = phases.iter().cloned().map(EventPayload::Effect).collect();
-        self.sink.lock().await.append_batch(payloads).await?;
-        self.state
+        let mut sink = self.sink.lock().await;
+        sink.append_batch(payloads).await?;
+        let mut state = self
+            .state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .journaled_phases
-            .extend(phases);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.dispatch_seq = sink.dispatch_sequence();
+        state.journaled_phases.extend(phases);
         Ok(())
     }
 
@@ -1491,28 +1636,50 @@ impl EffectBroker {
         Ok(())
     }
 
-    /// Admit only records whose full refusal page reached this session and branch.
-    pub fn note_delivered_read(&mut self, page: Arc<DeliveredPage>) {
-        let path = PathBuf::from(page.path());
+    pub fn set_refusal_pages(&mut self, pages: Arc<RefusalPages>) {
         self.journal
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .freshness
-            .entry(path)
-            .or_default()
-            .delivered = Some(page);
+            .pages = pages;
+    }
+
+    pub(crate) fn refusal_file(&self, path: &Path) -> Arc<Mutex<FilePages>> {
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pages
+            .file(path)
+    }
+
+    pub(crate) fn dispatch_sequence(&self) -> u64 {
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .dispatch_seq
+    }
+
+    pub fn note_delivered_read(&mut self, page: Arc<RefusalPage>) {
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pages
+            .deliver(page);
     }
 
     pub(crate) fn read_digests(&self, relative_path: &Path) -> ReadDigests {
-        self.journal
+        let state = self
+            .journal
             .state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .freshness
-            .get(relative_path)
-            .cloned()
-            .unwrap_or_default()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        ReadDigests {
+            durable: state.freshness.get(relative_path).cloned(),
+            pages: state.pages.snapshot(relative_path),
+        }
     }
 
     pub fn set_freshness_profile_scope(&mut self, profile_scope: impl Into<String>) {

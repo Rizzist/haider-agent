@@ -1140,19 +1140,9 @@ enum RunOutputPairChange {
     },
 }
 
-type ReadScope = (SessionId, Option<BranchId>, String);
-type DeliveredReads = HashMap<String, DeliveredRead>;
-
-#[derive(Clone)]
-pub(crate) struct DeliveredRead {
-    pub(crate) reset_seq: u64,
-    pub(crate) through_seq: u64,
-    pub(crate) contents: Arc<haider_tools::DeliveredPage>,
-}
+type ReadScope = (SessionId, Option<BranchId>, String, u64);
 
 struct HubInner {
-    // Successful deliveries survive ordinary turn changes, never daemon restart.
-    delivered_reads: Mutex<HashMap<ReadScope, DeliveredReads>>,
     provider_rebind_revision: Arc<AtomicU64>,
     unavailable_catalog_backoff: Mutex<HashMap<rpc::ProbeBackoffKey, rpc::UnavailableProbeBackoff>>,
     store: SqliteStoreHandle,
@@ -1390,6 +1380,8 @@ struct ResidentBindingState {
 }
 
 pub(crate) struct CommitProjection {
+    // All dispatchers of this workspace selection see the same page lifetimes.
+    refusal_pages: Mutex<HashMap<ReadScope, Arc<haider_tools::RefusalPages>>>,
     lockdown_saves: Arc<lockdown_save::SaveOwners>,
     hooks: Arc<Mutex<Option<crate::hooks::WeakHookService>>>,
     observe_digests: Arc<rpc::ObserveDigestCache>,
@@ -1400,8 +1392,29 @@ pub(crate) struct CommitProjection {
 }
 
 impl CommitProjection {
+    fn forget_pages(&self, session_id: &SessionId) {
+        self.refusal_pages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(session, _, _, _), pages| {
+                if session != session_id {
+                    return true;
+                }
+                pages.reset();
+                false
+            });
+    }
+
     pub(crate) fn observe_committed(&self, envelopes: &[RawEnvelope]) {
         for envelope in envelopes {
+            if envelope
+                .payload
+                .get("type")
+                .and_then(serde_json::Value::as_str)
+                == Some("workspace_selected")
+            {
+                self.forget_pages(&envelope.session_id);
+            }
             if let Some(run_id) = envelope.run_id.as_ref()
                 && let Ok(EventPayload::RunState(state)) = envelope.payload.decode_event()
                 && (state.is_terminal() || state == RunState::Cancelling)
@@ -2588,28 +2601,15 @@ tokio::task_local! {
 }
 
 impl SessionHub {
-    pub(crate) fn delivered_reads(&self, scope: &ReadScope) -> DeliveredReads {
+    pub(crate) fn refusal_pages(&self, scope: ReadScope) -> Arc<haider_tools::RefusalPages> {
         self.inner
-            .delivered_reads
+            .commit_projection
+            .refusal_pages
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(scope)
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn note_delivered_read(&self, scope: ReadScope, page: DeliveredRead) {
-        let mut reads = self
-            .inner
-            .delivered_reads
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let files = reads.entry(scope).or_default();
-        if files.get(page.contents.path()).is_none_or(|old| {
-            (old.reset_seq, old.through_seq) <= (page.reset_seq, page.through_seq)
-        }) {
-            files.insert(page.contents.path().to_owned(), page);
-        }
+            .entry(scope)
+            .or_default()
+            .clone()
     }
 
     pub(crate) fn limit_wait_settings(&self) -> (bool, Option<u64>) {
@@ -2836,6 +2836,7 @@ impl SessionHub {
         let warm_journal_projections = Arc::new(WarmJournalProjectionCache::default());
         let lockdown_saves = Arc::new(lockdown_save::SaveOwners::default());
         let commit_projection = Arc::new(CommitProjection {
+            refusal_pages: Mutex::default(),
             lockdown_saves: Arc::clone(&lockdown_saves),
             hooks: Arc::clone(&hooks),
             observe_digests: Arc::clone(&observe_digests),
@@ -2845,7 +2846,6 @@ impl SessionHub {
             haider_code_plan_changes: haider_code_plan_changes.clone(),
         });
         let inner = Arc::new(HubInner {
-            delivered_reads: Mutex::default(),
             provider_rebind_revision: Arc::new(AtomicU64::new(0)),
             unavailable_catalog_backoff: Mutex::new(HashMap::new()),
             store,
@@ -7362,11 +7362,7 @@ impl SessionHub {
         self.join_idle_release(session_id).await?;
         match self.inner.store.delete_session(session_id.clone()).await {
             Ok(()) => {
-                self.inner
-                    .delivered_reads
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .retain(|(session, _, _), _| session != session_id);
+                self.inner.commit_projection.forget_pages(session_id);
                 // Retire the durable projection before reconciliation can pass
                 // the monitor fence again. A failed delete must retain it.
                 self.inner
