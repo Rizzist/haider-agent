@@ -230,6 +230,9 @@ mod pipe_native;
 mod profile_vault;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod project_instructions;
+#[cfg(all(test, unix))]
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod refusal_tests;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod retained_size;
 #[cfg(test)]
@@ -334,8 +337,8 @@ pub use session_hub::{
     SessionHubMetrics, SessionHubObserver, SessionHubShutdownOutcome,
 };
 pub use worker::{
-    DaemonDependencies, ProviderFactory, ProviderFactoryConfig, ResolvedTurnProvider,
-    SystemPromptBuilder, TurnToolFactory, WorkerToolContext,
+    DaemonDependencies, FreshnessSnapshot, ProviderFactory, ProviderFactoryConfig,
+    ResolvedTurnProvider, SystemPromptBuilder, TurnToolFactory, WorkerToolContext,
 };
 
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]

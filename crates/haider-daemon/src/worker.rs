@@ -3038,7 +3038,7 @@ pub trait TurnToolFactory: Send + Sync {
         context: WorkerToolContext,
         _durable_grants: Vec<SessionGrant>,
         _durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        _durable_freshness: HashMap<String, FileFreshness>,
+        _durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         let dispatcher = self.create(context).await?;
@@ -3194,7 +3194,7 @@ impl TurnToolFactory for ConfiguredToolExposureFactory {
         context: WorkerToolContext,
         grants: Vec<SessionGrant>,
         bindings: HashMap<MenuId, (EffectClass, String)>,
-        freshness: HashMap<String, FileFreshness>,
+        freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         self.inner
@@ -8706,6 +8706,7 @@ async fn perform_shell_exec(
         }
     };
     let journal = HubJournalSink {
+        dispatch_seq: 0,
         store: lease.clone(),
         run_id: run_id.clone(),
         branch_id: pending.branch_id.clone(),
@@ -11775,7 +11776,8 @@ impl TurnSetupReduction {
                     // freshness receipts cannot authorize the new root.
                     self.instruction_facts.clear();
                     self.refresh_instruction_facts();
-                    self.durable_tools.reset_at_workspace_selection();
+                    self.durable_tools
+                        .reset_at_workspace_selection(envelope.seq);
                 }
                 _ => {}
             }
@@ -11822,7 +11824,7 @@ impl TurnSetupReduction {
         let Ok(payload) = envelope.payload.decode_event() else {
             return Ok(());
         };
-        self.durable_tools.observe(agent_id.as_ref(), &payload);
+        self.durable_tools.observe(seq, agent_id.as_ref(), &payload);
         match &payload {
             EventPayload::Usage(usage) => {
                 self.observe_usage(
@@ -18541,7 +18543,7 @@ impl TurnToolFactory for AndroidToolFactory {
         context: WorkerToolContext,
         grants: Vec<SessionGrant>,
         bindings: HashMap<MenuId, (EffectClass, String)>,
-        freshness: HashMap<String, FileFreshness>,
+        freshness: FreshnessSnapshot,
         dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         create_broker_tool_dispatcher(
@@ -18618,7 +18620,7 @@ impl TurnToolFactory for BrokerToolFactory {
         context: WorkerToolContext,
         durable_grants: Vec<SessionGrant>,
         durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        durable_freshness: HashMap<String, FileFreshness>,
+        durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         let redaction = haider_tools::configured_screenshot_redaction_policy()
@@ -18681,7 +18683,7 @@ impl TurnToolFactory for InjectedComputerBrokerToolFactory {
         context: WorkerToolContext,
         durable_grants: Vec<SessionGrant>,
         durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        durable_freshness: HashMap<String, FileFreshness>,
+        durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         create_broker_tool_dispatcher(
@@ -18742,7 +18744,7 @@ impl TurnToolFactory for InjectedMobileBrokerToolFactory {
         context: WorkerToolContext,
         durable_grants: Vec<SessionGrant>,
         durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        durable_freshness: HashMap<String, FileFreshness>,
+        durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         create_broker_tool_dispatcher(
@@ -18765,7 +18767,7 @@ async fn create_broker_tool_dispatcher(
     context: WorkerToolContext,
     durable_grants: Vec<SessionGrant>,
     durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-    durable_freshness: HashMap<String, FileFreshness>,
+    durable_freshness: FreshnessSnapshot,
     effect_dispatched: Arc<AtomicBool>,
     computer: Arc<dyn ComputerBackend>,
     mobile: Arc<dyn MobileBackend>,
@@ -18825,9 +18827,24 @@ async fn create_broker_tool_dispatcher(
         crate::workspace::error(&unavailable)
     })?;
     broker.set_freshness_profile_scope(context.store.hub().peer_device_id());
+    let pages = context.store.hub().refusal_pages((
+        session_id.clone(),
+        context.branch_id.clone(),
+        context.metadata.cwd.clone(),
+        durable_freshness.reset_seq,
+    ));
+    for (path, (seq, _)) in &durable_freshness.records {
+        pages.replay(path, *seq);
+    }
     broker
-        .restore_freshness(durable_freshness.into_values())
+        .restore_freshness(
+            durable_freshness
+                .records
+                .into_values()
+                .map(|(_, record)| record),
+        )
         .map_err(tool_error)?;
+    broker.set_refusal_pages(pages);
     let mut policy = initial_permission_policy(&context.metadata, context.lockdown.is_some());
     for grant in durable_grants
         .into_iter()
@@ -18865,6 +18882,7 @@ async fn create_broker_tool_dispatcher(
     )
     .with_actor(presence_actor);
     Ok(Some(Arc::new(BrokerToolDispatcher {
+        pending_reads: StdMutex::default(),
         broker: Mutex::new(Some(broker)),
         pending_workspace: Mutex::new(pending_workspace),
         web_search: context.web_search.clone(),
@@ -19138,6 +19156,8 @@ pub(crate) fn initial_permission_policy(
 }
 
 struct BrokerToolDispatcher {
+    // Only the dispatcher that refused the call may release its pending read.
+    pending_reads: StdMutex<HashMap<String, (blake3::Hash, Arc<haider_tools::RefusalPage>)>>,
     broker: Mutex<Option<EffectBroker>>,
     /// Present only while the exact dated leaf is intentionally absent. The
     /// mutex serializes parallel first effects so exactly one anchored create
@@ -26330,7 +26350,45 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     )
                     .await?;
                 }
-                match typed_tool_result(&error) {
+                let mut result = typed_tool_result(&error);
+                if let Some(refusal) = result.as_mut()
+                    && matches!(route, RegisteredToolRoute::FsEdit | RegisteredToolRoute::FsWrite)
+                    // Nested script values are JSON, not provider tool-result
+                    // blocks. They have no direct page delivery boundary.
+                    && crate::tasks::SCRIPT_PROCESS.try_with(|_| ()).is_err()
+                    && refusal_read_admitted(self.lockdown.is_some(), effective_grant)
+                    && let Some((page, record)) = broker.read_for_refusal(&error, &policy, &mut *self.cas.lock().await).await
+                {
+                    // Strip the same stale digests before appending plain text:
+                    // downstream JSON readers will no longer see a bare envelope.
+                    if let Some(stripped) =
+                        haider_protocol::pipe::stale_read_preview_without_digests(&refusal.preview)
+                    {
+                        refusal.preview = stripped;
+                    }
+                    let title = match error.source_error() {
+                        ToolError::StaleRead { .. } => "File changed",
+                        _ => "File unread",
+                    };
+                    refusal.presentation = Some(ErrorPresentation::new(
+                        "tool-rejected",
+                        title,
+                        "Full fs_read attached. Try again.",
+                        ErrorScope::Tool,
+                        [ErrorAction::Retry],
+                    ));
+                    refusal.preview.push_str(haider_core::REFUSAL_PAGE);
+                    refusal.preview.push_str(&page.preview);
+                    refusal.truncated = page.truncated;
+                    self.pending_reads
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(
+                            call_id.to_owned(),
+                            (blake3::hash(page.preview.as_bytes()), record),
+                        );
+                }
+                match result {
                     Some(result) => Ok(ToolDispatchResult::Completed(result)),
                     None => Err(tool_error(error)),
                 }
@@ -26498,6 +26556,62 @@ impl ToolDispatcher for BrokerToolDispatcher {
         Ok(())
     }
 
+    fn pending_tool_results(
+        &self,
+        messages: &[Message],
+    ) -> Vec<haider_provider::PendingToolResult> {
+        use haider_protocol::provider::Block;
+        let pending = self
+            .pending_reads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pending.is_empty() {
+            return Vec::new();
+        }
+        // An older turn may reuse the same provider call ID and text.
+        // Match only the results following the current assistant response.
+        let mut watched = Vec::new();
+        for block in messages
+            .iter()
+            .rev()
+            .take_while(|message| message.role != haider_provider::MessageRole::Assistant)
+            .flat_map(|message| &message.blocks)
+        {
+            if let Block::ToolResult {
+                call_id,
+                preview,
+                completion_status: Some(ToolResultStatus::Rejected),
+                ..
+            } = block
+                && let Some((digest, _)) = pending.get(call_id)
+                && let Some((_, page)) = preview.split_once(haider_core::REFUSAL_PAGE)
+                && blake3::hash(page.as_bytes()) == *digest
+            {
+                watched.push(haider_provider::PendingToolResult::new(call_id, preview));
+            }
+        }
+        watched
+    }
+
+    async fn note_delivered_tool_results(&self, call_ids: Vec<String>) {
+        if call_ids.is_empty() {
+            return;
+        }
+        let mut broker = self.broker.lock().await;
+        let Some(broker) = broker.as_mut() else {
+            return;
+        };
+        let mut pending = self
+            .pending_reads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for id in call_ids {
+            if let Some((_, page)) = pending.remove(&id) {
+                broker.note_delivered_read(page);
+            }
+        }
+    }
+
     async fn note_provider_request_after_tool_results(&self) {
         let mut delivered = self.terminal_failure_after_tool_results.lock().await;
         if delivered.is_none() {
@@ -26514,10 +26628,36 @@ impl ToolDispatcher for BrokerToolDispatcher {
     }
 }
 
+/// One timeline for both journal replay paths. The reset position distinguishes
+/// even successive selections of the very same directory. Each later file
+/// outcome supersedes earlier observations, even if its digest is unchanged.
+#[derive(Clone, Default)]
+pub struct FreshnessSnapshot {
+    reset_seq: u64,
+    records: HashMap<String, (u64, FileFreshness)>,
+}
+
+impl FreshnessSnapshot {
+    fn reset(&mut self, seq: u64) {
+        self.records.clear();
+        self.reset_seq = seq;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn get(&self, path: &str) -> Option<&FileFreshness> {
+        self.records.get(path).map(|(_, record)| record)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.records.len()
+    }
+}
+
 pub(crate) struct DurableToolState {
     pub(crate) grants: Vec<SessionGrant>,
     pub(crate) bindings: HashMap<MenuId, (EffectClass, String)>,
-    pub(crate) freshness: HashMap<String, FileFreshness>,
+    pub(crate) freshness: FreshnessSnapshot,
     pub(crate) mobile_use_active: bool,
     pub(crate) promoted_tools: Vec<String>,
 }
@@ -26528,7 +26668,7 @@ struct DurableToolStateReduction {
     opened: HashMap<MenuId, Menu>,
     grants: Vec<SessionGrant>,
     bindings: HashMap<MenuId, (EffectClass, String)>,
-    freshness: HashMap<String, FileFreshness>,
+    freshness: FreshnessSnapshot,
     explicit_computer_intent: bool,
     mobile_use_active: bool,
     discovery_calls: HashSet<String>,
@@ -26557,14 +26697,14 @@ impl DurableToolStateReduction {
         self.discovery_calls.clear();
     }
 
-    fn reset_at_workspace_selection(&mut self) {
+    fn reset_at_workspace_selection(&mut self, seq: u64) {
         // Discovery changes presentation only and lasts for this session.
         // The new root still requires fresh permission/capability consent.
         self.reset_workspace_consent();
-        self.freshness.clear();
+        self.freshness.reset(seq);
     }
 
-    fn observe(&mut self, agent_id: Option<&AgentId>, payload: &EventPayload) {
+    fn observe(&mut self, seq: u64, agent_id: Option<&AgentId>, payload: &EventPayload) {
         match payload {
             EventPayload::Item(ItemEvent::Started {
                 item: TurnItem::ToolCall { call_id, name, .. },
@@ -26611,7 +26751,9 @@ impl DurableToolStateReduction {
                 freshness: Some(record),
                 ..
             }) => {
-                self.freshness.insert(record.path.clone(), record.clone());
+                self.freshness
+                    .records
+                    .insert(record.path.clone(), (seq, record.clone()));
             }
             EventPayload::MenuOpened(menu) if matches!(menu.kind, MenuKind::Permission { .. }) => {
                 self.opened.insert(menu.id.clone(), menu.clone());
@@ -26755,7 +26897,7 @@ pub(crate) async fn durable_session_tool_state(
                     Some(WorkspaceEventPayload::WorkspaceSelected(_))
                 )
             {
-                reduction.reset_at_workspace_selection();
+                reduction.reset_at_workspace_selection(envelope.seq);
                 continue;
             }
             if envelope
@@ -26770,7 +26912,7 @@ pub(crate) async fn durable_session_tool_state(
             let Ok(payload) = envelope.payload.decode_event() else {
                 continue;
             };
-            reduction.observe(envelope.agent_id.as_ref(), &payload);
+            reduction.observe(envelope.seq, envelope.agent_id.as_ref(), &payload);
         }
     }
 }
@@ -26970,6 +27112,20 @@ pub(crate) fn typed_tool_result(error: &haider_tools::ToolError) -> Option<Bound
         error,
         serde_json::Value::Null,
     ))
+}
+
+/// The follow-up read is an fs_read call made on the session's behalf, so it
+/// passes the same per-tool gates as a dispatched fs_read: lockdown confines
+/// reads to its sandbox, and a grant ceiling must admit `fs_read` itself.
+/// Effect-class policy (deny, ask) is enforced by the broker.
+pub(crate) fn refusal_read_admitted(lockdown: bool, grant: Option<&Grant>) -> bool {
+    !lockdown
+        && grant.is_none_or(|grant| {
+            grant.tools.iter().any(|tool| tool == "fs_read")
+                && registered_tool_by_name("fs_read").is_some_and(|entry| {
+                    grant_admits_tool_manifest(grant, &entry.manifest.name, &entry.manifest.effects)
+                })
+        })
 }
 
 /// How long a Stop-refused CU action waits for the run's own turn
@@ -29294,6 +29450,7 @@ impl HubCommandOutputSink {
 }
 
 struct HubJournalSink {
+    dispatch_seq: u64,
     store: HubStoreHandle,
     run_id: RunId,
     branch_id: Option<BranchId>,
@@ -29314,6 +29471,7 @@ impl HubJournalSink {
         effect_dispatched: Arc<AtomicBool>,
     ) -> Self {
         Self {
+            dispatch_seq: 0,
             store: context.store.clone(),
             run_id: context.run_id.clone(),
             branch_id: context.branch_id.clone(),
@@ -29449,6 +29607,11 @@ impl HubJournalSink {
             }
             return Err(error);
         }
+        if effect_was_dispatched {
+            // The dispatch is committed immediately before the read. No later
+            // outcome or provider request can advance this read's position.
+            self.dispatch_seq = envelopes.last().map_or(0, |event| event.seq);
+        }
         if let Some(diagnostics) = &self.diagnostics {
             for breadcrumb in dispatched {
                 if let Err(error) = diagnostics.record_start(breadcrumb).await {
@@ -29481,6 +29644,10 @@ impl HubJournalSink {
 
 #[async_trait]
 impl JournalSink for HubJournalSink {
+    fn dispatch_sequence(&self) -> u64 {
+        self.dispatch_seq
+    }
+
     async fn append(&mut self, payload: EventPayload) -> ToolResult<()> {
         self.append_payloads(vec![payload]).await
     }

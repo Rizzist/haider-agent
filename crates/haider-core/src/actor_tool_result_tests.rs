@@ -1476,3 +1476,27 @@ fn legacy_process_marker_without_source_ranges_is_inexact() {
         assert!(savings.omitted_bytes_exact);
     }
 }
+
+#[test]
+fn refusal_keeps_the_complete_ordinary_page_at_the_model_boundary() {
+    let page = format!(
+        "1: {}\n2: Android-API-Reference-v2\r\n",
+        "水".repeat(12_000)
+    );
+    let reason = r#"{"error":{"kind":"unread_file"},"status":"rejected"}"#;
+    let attachment = format!("{}{page}", super::REFUSAL_PAGE);
+    let mut refusal = result(format!("{reason}{attachment}"));
+    refusal.status = ToolResultStatus::Rejected;
+    for name in ["fs_edit", "fs_write", "edit", "write"] {
+        let (model, truncated) = model_tool_result_preview(name, &refusal);
+        assert!(!truncated);
+        assert_eq!(model, refusal.preview);
+        assert_eq!(
+            super::refusal_parts(name, &refusal),
+            (reason, attachment.as_str())
+        );
+    }
+    assert!(super::refusal_parts("process_exec", &refusal).1.is_empty());
+    refusal.status = ToolResultStatus::Completed;
+    assert!(super::refusal_parts("fs_edit", &refusal).1.is_empty());
+}
