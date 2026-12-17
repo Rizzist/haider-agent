@@ -8,6 +8,8 @@ idle event are required before session.detach(close_session=true) is sent.
 
 from __future__ import annotations
 
+from run_seal import SCHEMA
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -17,7 +19,8 @@ import os
 from pathlib import Path
 import signal
 import shutil
-import statistics
+from time_units import CPU_KEYS, interval, reading
+from measurements import width_turns
 import subprocess
 import sys
 import tempfile
@@ -28,7 +31,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 from measure import Sampler, snapshot, slot_state  # noqa: E402
 sys.path.insert(0, str(REPO / "scripts/qa-gate"))
-from turnperf_support import cpu_accounting_self_check, process_cpu_times  # noqa: E402
+from turnperf_support import cpu_accounting_self_check  # noqa: E402
 
 AUDIT = REPO / "scripts/qa-gate/session-close-audit.py"
 SPEC = importlib.util.spec_from_file_location("session_close_audit", AUDIT)
@@ -41,12 +44,6 @@ POLICY = Path("/Users/rizzist/Developer/haiderharness/state/evidence/973-account
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def median_mad(values: list[int]) -> dict:
-    median = int(statistics.median(values))
-    return {"median": median, "mad": int(statistics.median(abs(v - median) for v in values)),
-            "min": min(values), "max": max(values)}
 
 
 def wait_endpoint(root: Path, process: subprocess.Popen) -> Path:
@@ -66,17 +63,23 @@ def turn(client: Client, session_id: str, generation: int, index: int) -> dict:
     submitted = client.call("turn.submit", session_id=session_id,
                             worker_generation=generation, command_id=command_id,
                             text=f"r8 short fixture {index}", attachments=[], mode="queue")
+    if submitted["session_id"] != session_id or submitted["worker_generation"] != generation:
+        raise RuntimeError("wrong session or generation")
     done = False
     idle = False
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
         frame = client.event()
-        payload = frame["envelope"]["payload"]
-        if payload.get("type") == "run_state" and frame["envelope"].get("run_id") == submitted["run_id"]:
+        event = frame["envelope"]
+        if frame["session_id"] != session_id or event["session_id"] != session_id:
+            raise RuntimeError("event for another session")
+        payload = event["payload"]
+        if payload.get("type") == "run_state" and event.get("run_id") == submitted["run_id"]:
             if payload.get("state") in {"errored", "cancelled"}:
                 raise RuntimeError(f"turn {index} ended {payload['state']}")
             done |= payload.get("state") == "done"
-        if done and payload.get("type") == "session_state" and payload.get("state") == "idle":
+        if (done and payload.get("type") == "session_state" and payload.get("state") == "idle"
+                and event.get("run_id", submitted["run_id"]) == submitted["run_id"]):
             idle = True
             break
     if not (done and idle):
@@ -85,13 +88,17 @@ def turn(client: Client, session_id: str, generation: int, index: int) -> dict:
             "done": done, "idle": idle}
 
 
+def fake_steps(width):
+    return [step for _ in range(width + 4)
+              for step in ({"step": "emit_text", "text": "retention-needle"},
+                           {"step": "finish", "reason": "end_turn"})]
+
+
 def one(args: argparse.Namespace, width: int, repeat: int, binary: Path) -> dict:
     root = Path(tempfile.mkdtemp(prefix="rc.", dir="/tmp"))
     (root / "home").mkdir()
     (root / "runtime").mkdir()
-    script = [step for _ in range(width + 4)
-              for step in ({"step": "emit_text", "text": "retention-needle"},
-                           {"step": "finish", "reason": "end_turn"})]
+    script = fake_steps(width)
     env = {key: value for key, value in os.environ.items()
            if not key.startswith("HAIDER_") and not key.endswith(("_API_KEY", "_TOKEN", "_SECRET"))}
     env.update(HOME=str(root / "home"), USERPROFILE=str(root / "home"), TMPDIR=str(root),
@@ -128,19 +135,21 @@ def one(args: argparse.Namespace, width: int, repeat: int, binary: Path) -> dict
                                        after_seq=0, mode="control")
                 clients.append((client, session_id, created["worker_generation"],
                                 attached["attachment_id"]))
-            cpu_before = process_cpu_times(process.pid)
-            started = time.monotonic_ns()
+            cpu_before = reading(process.pid)
             with Sampler(process.pid) as sampler:
                 with ThreadPoolExecutor(max_workers=width) as pool:
                     futures = [pool.submit(turn, client, session_id, generation, index)
                                for index, (client, session_id, generation, _) in enumerate(clients)]
                     result["turns"] = [future.result(timeout=60) for future in futures]
-            result["turn_wall_ns"] = time.monotonic_ns() - started
-            cpu_after = process_cpu_times(process.pid)
-            cpu_delta = cpu_after.delta(cpu_before)
-            result["turn_cpu_ms"] = cpu_delta.self_ms + cpu_delta.reaped_children_ms
-            result["turn_reaped_children_cpu_ms"] = cpu_delta.reaped_children_ms
-            result["cpu_accounting"] = "proc_pid_rusage user+sys plus reaped children; Mach timebase converted"
+            cpu_after = reading(process.pid)
+            result["readings"] = [cpu_before, cpu_after]
+            try:
+                wall, cpu = interval(cpu_before, cpu_after, "monotonic_ns", CPU_KEYS)
+                own, children = (round(sum(pair) * 10**6) for pair in (cpu[:2], cpu[2:]))
+                result.update(turn_wall_ns=int(wall * 10**6), turn_self_cpu_ns=own,
+                              turn_reaped_children_cpu_ns=children, turn_cpu_ns=own + children)
+            except ValueError as error:
+                result["timing_error"] = str(error)
             result["samples"] = sampler.samples
             if not sampler.samples:
                 raise RuntimeError("2 ms sampler got no concurrent-turn samples")
@@ -155,6 +164,7 @@ def one(args: argparse.Namespace, width: int, repeat: int, binary: Path) -> dict
                 if closed.get("closed_session_id") != session_id:
                     raise RuntimeError(f"native close not acknowledged: {closed}")
                 result["native_closes"].append(closed)
+            width_turns(result)
             result["post_close"] = snapshot(args.helper, process.pid, binary,
                                             args.output / f"{label}-post-close.json", args.diagnostics)
             if args.close_settle_seconds > 0:
@@ -201,19 +211,21 @@ def main() -> None:
     rows = []
     for width in args.width or [1, 2, 4, 8]:
         for repeat in range(1, args.repeats + 1):
-            row = one(args, width, repeat, args.binary)
+            try:
+                row = one(args, width, repeat, args.binary)
+            except Exception as error:
+                row = dict(width=width, repeat=repeat, outcome="FAIL", reason=str(error))
             rows.append(row)
             (args.output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
-            print(f"R8 width={width} repeat={repeat} peak={row['peak_rss_bytes']} close={row['post_close']['rusage_v6']['rss_bytes']}", flush=True)
-    summary = {str(width): {field: median_mad([r[field] for r in rows if r["width"] == width])
-                            for field in ("peak_rss_bytes", "peak_footprint_bytes", "turn_wall_ns")}
-               for width in args.width or [1, 2, 4, 8]}
+            print(f"R8 width={width} repeat={repeat} {row['outcome']}", flush=True)
     after = digest(args.binary)
-    report = {"schema": "rss-census-r8-v1", "binary": str(args.binary), "sha256_before": before,
+    report = {"schema": SCHEMA["r8"], "binary": str(args.binary), "sha256_before": before,
               "sha256_after": after, "hashes_unchanged": before == after,
               "cpu_accounting_self_check": cpu_check,
-              "sampler_cadence_ms": 2, "repeats": args.repeats, "widths": summary, "runs": rows}
+              "sampler_cadence_ms": 2, "repeats": args.repeats, "widths": args.width or [1, 2, 4, 8], "runs": rows}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    if any(row["outcome"] != "PASS" for row in rows):
+        raise RuntimeError("failed R8 repetition")
     if before != after:
         raise RuntimeError("binary changed during R8 measurement")
 

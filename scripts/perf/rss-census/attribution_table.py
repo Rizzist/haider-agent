@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-import json
+from run_seal import load_output
 from pathlib import Path
 
 MIB = 1 << 20
@@ -14,7 +14,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cells", type=Path)
     args = parser.parse_args()
-    document = json.loads(args.cells.read_text())
+    document = load_output(args.cells)
+    for key, reason in document["unavailable"].items():
+        print(f"{key} unavailable — {reason}")
     for heading, items in (("Measured cells", document["cells"]),
                            ("Explained deltas", document["deltas"])):
         print(f"### {heading}\n")

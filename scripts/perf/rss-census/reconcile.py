@@ -11,7 +11,7 @@ remaining RSS. Region and subsystem diagnostics may be attached under
 from __future__ import annotations
 
 import argparse
-import json
+from run_seal import load_output
 from pathlib import Path
 
 MIB = 1 << 20
@@ -90,7 +90,7 @@ def check_entry(entry: dict, *, delta: bool = False) -> None:
     if not delta and total < 0:
         raise ReconciliationError(f"{name}: negative absolute total")
     status = entry.get("status")
-    threshold = max(MIB, abs(total) * 0.05)
+    threshold = max(MIB, abs(total) // 20)
     if abs(residual) > threshold:
         if status != "UNRESOLVED" or not entry.get("reason") or not entry.get("next_measurement"):
             raise ReconciliationError(f"{name}: residual exceeds threshold without resolution plan")
@@ -157,9 +157,9 @@ def main() -> int:
     parser.add_argument("json", type=Path)
     args = parser.parse_args()
     try:
-        document = json.loads(args.json.read_text())
+        document = load_output(args.json)
         check_document(document)
-    except (OSError, json.JSONDecodeError, ReconciliationError) as error:
+    except (OSError, ReconciliationError) as error:
         parser.exit(1, f"reconciliation FAIL: {error}\n")
     print(f"reconciliation PASS: {len(document['cells'])} cells, {len(document['deltas'])} deltas")
     return 0

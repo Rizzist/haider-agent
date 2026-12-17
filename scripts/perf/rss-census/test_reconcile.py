@@ -135,13 +135,13 @@ class AccountingTests(unittest.TestCase):
             reconcile.check_entry(entry)
 
     def test_combined_counters_checked_even_off_peak(self):
-        from materialize import add_tui_pair
+        from materialize import paired_samples
         samples = [dict(rss_bytes=a, companion_rss_bytes=b, combined_rss_bytes=a+b,
                         footprint_bytes=1, companion_footprint_bytes=2, combined_footprint_bytes=3,
                         pair_read_span_ns=1) for a, b in [(1, 20), (10, 1)]]
         samples[1]["combined_rss_bytes"] += 1
         with self.assertRaisesRegex(ValueError, "same-iteration"):
-            add_tui_pair([], {"rows": [{"tui": {"samples": samples}}]}, "R9", "971", "t", "d")
+            paired_samples({"tui": {"samples": samples}}, "rss_bytes", True)
 
 
 if __name__ == "__main__":

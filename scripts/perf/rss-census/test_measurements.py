@@ -9,7 +9,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import ab_matrix
+from run_seal import Collection, SEAL, save_output, SCHEMA
+from collect import layouts
+from measurements import ARMS, VERSIONS, snapshot_cpu_ms
 import ab_materialize
 import ab_report
 import conformance_rounds
@@ -30,8 +32,8 @@ OFFSETS = (0, 4.5, 5, 6, 15, 60)
 
 def snap(offset=0):
     usage = snapshot(offset)["rusage_v6"]
-    usage.update(rss_bytes=16384, footprint_bytes=8192)
-    return dict(rusage_v6=usage, private_components_bytes=dict(malloc=8192),
+    usage.update(pid=42, rss_bytes=16384, footprint_bytes=8192)
+    return dict(capture_start_s=offset, actual_offset_s=offset+.001, timer_side_valid=True, rusage_v6=usage, private_components_bytes=dict(malloc=8192),
                 region_resident_sum_bytes=16384, malloc_tags_resident_bytes={})
 
 
@@ -44,6 +46,10 @@ def burst(count=60):
 
 def r8_run(width):
     return dict(width=width, repeat=1, turn_wall_ns=12_000_000, turn_cpu_ms=9.5,
+                turn_self_cpu_ms=9, turn_reaped_children_cpu_ms=.5,
+                turns=[dict(session_id=str(i), done=True, idle=True, command_id=f"r8-turn-{i}",
+                            submitted=dict(session_id=str(i), run_id=str(i))) for i in range(width)],
+                native_closes=[dict(closed_session_id=str(i)) for i in range(width)],
                 post_turn=snap(), post_close=snap(), peak_rss_bytes=16384,
                 samples=[snap()["rusage_v6"]])
 
@@ -66,44 +72,79 @@ class Measurements(unittest.TestCase):
     def write(self, name, data):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
+        scenario = name.split("-")[0]
+        if name.endswith("/warm/report.json"):
+            scenario = "warm"
+        if name.endswith("/r8/report.json"):
+            scenario = "r8"
+        if scenario in SCHEMA and isinstance(data, dict):
+            data.update(schema=SCHEMA[scenario])
+            if scenario == "r1":
+                data.update(contender="971", repeats=1)
+                data["runs"][0].update(repeat=1)
+            if scenario == "r2":
+                data.update(mode="one-shot", parameters=dict(measured=1), failures=[])
+                data["samples"][0].update(index=1, terminal_kind="done")
+            if scenario == "warm":
+                data.update(repeats=1)
+                data.setdefault("toggles", {})
+            if scenario in ("r9", "r11", "r8"):
+                data.update(repeats=1)
+                if "rows" in data:
+                    from test_live_tui_report import complete
+                    complete(data["rows"][0], scenario, 1)
         path.write_text(json.dumps(data))
         return path
 
+    def seal(self):
+        (self.root / SEAL).unlink(missing_ok=True)
+        c = Collection(self.root)
+        for arm in (*VERSIONS, *ARMS):
+            for name, rel, size, paired in layouts(arm):
+                path = self.root / rel
+                if path.exists():
+                    c.record(path, name, arm, HASHES, None, size=size, paired=paired)
+        c.finish()
+
     def render(self, ab=False):
+        self.seal()
+        data = (ab_materialize if ab else materialize).materialize(self.root)
+        save_output(self.cells, data)
         output = io.StringIO()
-        with patch.object(sys, "argv", ["report", str(self.root if ab else self.cells)]), redirect_stdout(output):
+        with patch.object(sys, "argv", ["report", str(self.cells)]), redirect_stdout(output):
             (ab_report if ab else report_table).main()
         rows = [s.split("|")[1:-1] for s in output.getvalue().splitlines()[2:] if s.startswith("| ") and not s.startswith("| Arm ")]
         self.assertEqual(len(rows), 40 if ab else 33)
         return {(r[0].strip(), r[1].strip()): [c.strip() for c in r[2:]] for r in rows}
 
     def materialize(self):
+        self.seal()
         result = materialize.materialize(self.root)
         self.write("cells.json", result)
         return {c["id"] for c in result["cells"]}
 
     def test_01_incomplete_round_keeps_independent_peaks(self):
         case = dict(evidence=dict(peak_rss_bytes=16384, cpu_total_ms=1, harness_wall_ms=1), status="PASS")
-        good = dict(large_reply=case, no_tool=dict.fromkeys(conformance_rounds.NO_TOOL, case))
+        good = dict(large_reply=dict(case, name=conformance_rounds.LARGE), no_tool={k:dict(case, name=k) for k in conformance_rounds.NO_TOOL})
         for bad in [dict(large_reply=dict(status="MISSING")), dict(good, large_reply=dict(status="MISSING")),
                     dict(good, no_tool={})]:
             for rounds in ([good, bad], [bad, good]):
                 with self.subTest(bad=list(bad), first=rounds[0] is bad):
                     self.write("conformance-971-good/report.json", dict(
                         original_sha256_after=HASHES["haider"], original_sha256_before=HASHES["haider"], hashes_unchanged=True,
-                        rounds=rounds, expected_rounds=2))
+                        rounds=[dict(r, round=i) for i,r in enumerate(rounds)], expected_rounds=2))
                     ids = self.materialize()
                     self.assertIn("R2-971-combined-rss_peak_bytes", ids)
-                    self.assertEqual("R3-971-client-rss_peak_bytes" in ids, bad["large_reply"] == case)
+                    self.assertEqual("R3-971-client-rss_peak_bytes" in ids, bad["large_reply"] == good["large_reply"])
                     self.assertEqual(sum("conformance" in i for i in ids), len(bad.get("no_tool", {})))
-                    if bad["large_reply"] != case:
+                    if bad["large_reply"] != good["large_reply"]:
                         self.assertIn("unavailable", self.render()["R3", "971"][0])
 
     def replay(self, count, value, clocks):
-        path = self.write(f"stream-{count}.json", list(map(clock, clocks)))
+        path = self.write(f"tui-971-{count}/run-1/rss-census-samples.json", list(map(clock, clocks)))
         self.write(f"tui-971-{count}/summary.json", dict(
             sha256_before=HASHES["haider-tui"], sha256_after=HASHES["haider-tui"], hashes_unchanged=True,
-            samples=[dict(cpu_total_us=value, time_fields={"cpu_total_us": time_record("milliseconds", "fixture")},
+            runs=1, samples=[dict(run=1, cpu_total_us=value, time_fields={"cpu_total_us": time_record("milliseconds", "fixture")},
                  rss_census_samples_path=str(path), tui_replay_rows=count, tui_sha256=HASHES["haider-tui"])]))
 
     def test_02_sizes_survive_separately_and_use_their_own_counters(self):
@@ -149,8 +190,8 @@ class Measurements(unittest.TestCase):
             with self.subTest(damage=damage):
                 result = self.render()
                 self.assertIn("unavailable", result["R4", "971"][3])
-                self.assertIn("3000.00 ±", result["R4", "971"][4])
-                self.assertIn("5.00 ±", result["R5", "971"][3])
+                self.assertIn("failed repetition", result["R4", "971"][4])
+                self.assertIn("failed repetition", result["R5", "971"][3])
                 self.assertNotIn("R4-971-daemon-rss_peak_bytes", self.materialize())
 
     def test_04_damaged_modern_is_never_legacy(self):
@@ -158,20 +199,19 @@ class Measurements(unittest.TestCase):
         for extra in [ratio, dict(time_fields={}), dict(cpu_unit="nanoseconds"), dict(ratio, time_fields={})]:
             usage = dict(user_cpu_ns=10000000, system_cpu_ns=20000000, **extra)
             with self.subTest(extra=extra):
-                self.assertIsNone(report_table.snapshot_cpu_ms(dict(rusage_v6=usage), ratio))
+                self.assertIsNone(snapshot_cpu_ms(dict(rusage_v6=usage)))
 
     def test_05_reaped_children_once_and_label_historical_data(self):
         raw = ("# pid=1 capture_wall_ns=1 rss_bytes=16 footprint_bytes=8 user_cpu_ns=10000000 "
                "system_cpu_ns=20000000 child_user_cpu_ns=3000000 child_system_cpu_ns=1000000 "
-               "cpu_unit=nanoseconds cpu_source=proc_pid_rusage capture_wall_unit=nanoseconds "
-               "capture_wall_source=clock\n" + FIELDS + "\n0x0\t16\t16\t8\t8\t0\t5\t5\t0\t1\t0\t/haiderd\n")
+               "cpu_unit=nanoseconds cpu_source=proc_pid_rusage(RUSAGE_INFO_V6) capture_wall_unit=nanoseconds "
+               "capture_wall_source=clock_gettime(CLOCK_REALTIME)\n" + FIELDS + "\n0x0\t16\t16\t8\t8\t0\t5\t5\t0\t1\t0\t/haiderd\n")
         helper = parse_regions(raw, self.root)
-        self.assertEqual(report_table.snapshot_cpu_ms(helper), 34)
-        for n in (1, 2):
-            row = burst(n)
-            row["snapshots"]["0"] = helper
-            self.write("warm-971-n5/report.json", dict(IDENTITY, sessions_per_burst=n, rows=[row]))
-            self.assertIn(f"{34+7*n}.00 ±", self.render()["R4", "971"][3])
+        self.assertEqual(snapshot_cpu_ms(helper), 34)
+        row = burst()
+        row["snapshots"]["0"].update(helper)
+        self.write("warm-971-n5/report.json", dict(IDENTITY, sessions_per_burst=60, rows=[row]))
+        self.assertIn("454.00 ±", self.render()["R4", "971"][3])
         self.write("warm-971-n5/report.json", self.warm)
         self.assertIn("daemon only", self.render()["R4", "971"][3])
 
@@ -230,17 +270,14 @@ class Measurements(unittest.TestCase):
         self.assertNotIn("R5-971-daemon-4.5s-rss_settled_bytes", ids)
         self.assertIn("R5-971-daemon-6s-rss_settled_bytes", ids)
 
-    def test_bad_arm_cannot_resume_or_enter_a_contrast(self):
+    def test_bad_arm_cannot_enter_a_contrast(self):
         self.matrix()
         path = self.root / "cap8-retain"
-        settings = {"HAIDER_RSS_CENSUS_PROMPT_CAP": "8", "HAIDER_RSS_CENSUS_IDLE_EVICT": "0"}
-        for warm, part in ((True, "warm"), (False, "r8")):
+        for part in ("warm", "r8"):
             file = path / part / "report.json"
-            original = json.loads(file.read_text())
-            self.assertTrue(ab_matrix.admissible(original, warm, HASH, 1, settings))
             wrong = json.loads((self.root / "cap16-retain" / part / "report.json").read_text())
-            self.assertFalse(ab_matrix.admissible(wrong, warm, HASH, 1, settings))
             file.write_text(json.dumps(wrong))
+        self.seal()
         doc = ab_materialize.materialize(self.root)
         self.assertEqual(len(doc["cells"]), 99)
         self.assertFalse(any("cap8-retain" in d["id"] for d in doc["deltas"]))
@@ -273,7 +310,7 @@ class Measurements(unittest.TestCase):
         rendered = self.render()
         for row in ("R9", "R11"):
             self.assertIn("build hash mismatch", rendered[row, "971"][3])
-        self.assertIn("wrong replay size", rendered["R10", "971"][3])
+        self.assertIn("replay build or size mismatch", rendered["R10", "971"][3])
         self.assertIn("50000 rows: 200.00", rendered["R10", "971"][3])
 
     def test_missing_round_and_repeated_round(self):

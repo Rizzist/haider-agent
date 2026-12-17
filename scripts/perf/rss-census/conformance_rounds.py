@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+from run_seal import SCHEMA, unique
+
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
-import statistics
+from time_units import median_mad
 import subprocess
 import sys
 
@@ -25,17 +27,11 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def median_mad(values: list[int]) -> dict:
-    median = int(statistics.median(values))
-    return {"median": median, "mad": int(statistics.median(abs(v - median) for v in values)),
-            "min": min(values), "max": max(values)}
-
-
 def round_result(path: Path) -> dict:
     """Include failed rounds in both the checkpoint and the final report."""
     missing = {"status": "MISSING", "reason": "missing report"}
     try:
-        report = json.loads(path.read_text())
+        report = json.loads(path.read_text(), object_pairs_hook=unique)
     except FileNotFoundError:
         return {"large_reply": missing}
     except (OSError, ValueError, RecursionError):
@@ -81,7 +77,7 @@ def main() -> None:
                 "--round-index", str(index), "--json-report", str(path)]
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("HAIDER_") and not key.endswith(("_API_KEY", "_TOKEN", "_SECRET"))}
-        env.update(PYTHONPATH=str(BENCH), PYTHONDONTWRITEBYTECODE="1", TMPDIR="/tmp")
+        env.update(HAIDER_DISCOVERY_DISABLED="1", PYTHONPATH=str(BENCH), PYTHONDONTWRITEBYTECODE="1", TMPDIR="/tmp")
         load_start = os.getloadavg()[0]
         slots_start = slot_state()
         done = subprocess.run(argv, cwd=BENCH, env=env, text=True, capture_output=True)
@@ -108,7 +104,7 @@ def main() -> None:
         and all(status not in (None, "MISSING") for status in row["status_set"].values())
         for row in rounds
     )
-    report = {"schema": "rss-census-conformance-v1", "original_binary": str(args.original),
+    report = {"schema": SCHEMA["conformance"], "original_binary": str(args.original),
               "original_sha256_before": original_before, "original_sha256_after": original_after,
               "hashes_unchanged": original_before == original_after,
               "adapter_source_sha256": digest(ADAPTER), "adapter_copy_sha256": digest(adapter_copy),

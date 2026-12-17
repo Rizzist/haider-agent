@@ -65,6 +65,8 @@ class RegionSnapshotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "regions.tsv"
             for old, new in [
+                ("capture_wall_unit=nanoseconds", "capture_wall_unit=milliseconds"),
+                ("CLOCK_REALTIME", "CLOCK_MONOTONIC"), ("cpu_unit=nanoseconds", "cpu_unit=mach_ticks"),
                 ("rss_bytes=16 ", ""), ("rss_bytes=16", "rss_bytes=1_6"),
                 ("mach_timebase_denom=3", "mach_timebase_denom=3.0"),
                 ("cpu_unit=nanoseconds", "cpu_unit="), ("pid=42", "pid=42 pid=42"),

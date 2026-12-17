@@ -8,13 +8,15 @@ profile lives under a short /tmp path to leave room for Unix sockets.
 
 from __future__ import annotations
 
+from run_seal import SCHEMA, unique
+
 import argparse
 import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
-import statistics
+from time_units import median_mad
 import subprocess
 import sys
 import tempfile
@@ -39,12 +41,6 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def median_mad(values: list[int]) -> dict[str, int]:
-    median = int(statistics.median(values))
-    return {"median": median, "mad": int(statistics.median(abs(v - median) for v in values)),
-            "min": min(values), "max": max(values)}
 
 
 def slot_state() -> dict:
@@ -99,7 +95,7 @@ class Sampler:
             usage = ctypes.create_string_buffer(1024)
             if self.lib.proc_pid_rusage(self.pid, RUSAGE_INFO_V6, usage) == 0:
                 fields = (ctypes.c_uint64 * 10).from_buffer(usage, 16)
-                sample = {"time_fields": self.time_fields, "monotonic_ns": time.monotonic_ns(),
+                sample = {"pid": self.pid, "start_ticks": int(fields[8]), "time_fields": self.time_fields, "monotonic_ns": time.monotonic_ns(),
                           "rss_bytes": int(fields[6]),
                           "footprint_bytes": int(fields[7]),
                           "cpu_mach_ticks": int(fields[0] + fields[1])}
@@ -140,7 +136,7 @@ def write_wrappers(directory: Path, binary_dir: Path, toggles: dict[str, str]) -
             continue
         # Environment assignments are fixed key/value literals parsed from
         # argparse, never a shell expansion of user-provided content.
-        env_prefix = " ".join(f"{key}={value}" for key, value in sorted(toggles.items()))
+        env_prefix = " ".join(f"{key}={value}" for key, value in sorted({**toggles, "HAIDER_DISCOVERY_DISABLED": "1"}.items()))
         command = f'exec /usr/bin/sandbox-exec -f "{POLICY}" "{source}" "$@"'
         script = "#!/bin/sh\n" + (f"export {env_prefix}\n" if env_prefix else "") + command + "\n"
         wrapper = directory / name
@@ -160,7 +156,7 @@ def snapshot(helper: Path, pid: int, binary: Path, output: Path, diagnostics: bo
     done = subprocess.run(argv, text=True, capture_output=True, timeout=80)
     if done.returncode:
         raise RuntimeError(f"snapshot {output} failed {done.returncode}: {done.stderr}")
-    return json.loads(output.read_text())
+    return json.loads(output.read_text(), object_pairs_hook=unique)
 
 
 def idle(args: argparse.Namespace) -> None:
@@ -213,7 +209,7 @@ def idle(args: argparse.Namespace) -> None:
             rows.append(row)
             (output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
     hashes_after = {name: sha256(binary_dir / name) for name in hashes_before}
-    report = {"schema": "rss-census-idle-v1", "contender": args.contender,
+    report = {"schema": SCHEMA["r1"], "contender": args.contender,
               "binary_dir": str(binary_dir), "binary_hashes_before": hashes_before,
               "binary_hashes_after": hashes_after, "hashes_unchanged": hashes_before == hashes_after,
               "sampler_cadence_ms": SAMPLE_SECONDS * 1000, "repeats": args.repeats,

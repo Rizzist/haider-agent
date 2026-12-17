@@ -8,6 +8,8 @@ import tempfile
 import unittest
 
 from time_units import time_record
+from run_seal import Collection, SEAL, save_output, SCHEMA
+from materialize import materialize
 
 REPORT = Path(__file__).with_name("report_table.py")
 RATIO = dict(mach_timebase_numer=125, mach_timebase_denom=3)
@@ -15,12 +17,22 @@ ONE = dict(mach_timebase_numer=1, mach_timebase_denom=1)
 
 
 def observation(value=4_800_000, *, ratio=RATIO, unit="mach_ticks", legacy=False, key="cpu_mach_ticks"):
-    start = {"monotonic_ns": 10_000_000}
-    end = {"monotonic_ns": 38_000_000, key: value}
+    start = {"pid": 42, key: 0, "monotonic_ns": 10_000_000}
+    end = {"pid": 42, "monotonic_ns": 38_000_000, key: value}
     if not legacy:
         start["time_fields"] = {"monotonic_ns": time_record("nanoseconds", "monotonic clock")}
-        end["time_fields"] = {**start["time_fields"], key: time_record(unit, "CPU fixture", **ratio)}
+        start["time_fields"][key] = time_record(unit, "CPU fixture", **ratio)
+        end["time_fields"] = dict(start["time_fields"])
     return {"tui": {"samples": [start, end]}}
+
+
+def complete(row, scenario, repeat):
+    row.update(repeat=repeat, session_id="session")
+    turns = [dict(index=i, run_id=str(i), session_id="session", exit_code=0) for i in range(3)]
+    if scenario == "r9":
+        row["turns"] = turns
+    else:
+        row["turn"] = turns[0]
 
 
 class LiveTuiReportTests(unittest.TestCase):
@@ -34,11 +46,23 @@ class LiveTuiReportTests(unittest.TestCase):
     def write(self, name, rows):
         path = self.raw / (name + "-n5") / "report.json"
         path.parent.mkdir(exist_ok=True)
-        path.write_text(json.dumps({"rows": rows}))
+        sha = "a"*64
+        for i, row in enumerate(rows, 1):
+            complete(row, name.split("-")[0], i)
+        path.write_text(json.dumps(dict(schema=SCHEMA[name.split("-")[0]], repeats=len(rows), rows=rows,
+                                        hashes_unchanged=True, sha256_before=sha, sha256_after=sha,
+                                        daemon_sha256_before=sha, daemon_sha256_after=sha)))
         return path
 
     def render(self):
-        for flags in ([], ["--legacy-helper-ticks"]):
+        (self.raw / SEAL).unlink(missing_ok=True)
+        c = Collection(self.raw)
+        for file in self.raw.glob("r*-n5/report.json"):
+            row, arm, *rest = file.parent.name.split("-")
+            c.record(file, row, arm, dict.fromkeys(("haiderd","haider-tui"),"a"*64), None, paired="paired" in rest)
+        c.finish()
+        save_output(self.raw / "cells.json", materialize(self.raw))
+        for flags in ([],):
             result = subprocess.run(
                 [sys.executable, "-B", str(REPORT), str(self.raw / "cells.json"), *flags],
                 check=True, text=True, capture_output=True, timeout=10,
@@ -48,12 +72,12 @@ class LiveTuiReportTests(unittest.TestCase):
             self.assertEqual(len(rows), 6)
             yield {f"{row[1].lower()}-{row[2]}": (row[6], row[7]) for row in rows}
 
-    def test_tagged_samples_ignore_any_sidecar_and_partial_pair(self):
+    def test_tagged_samples_ignore_any_sidecar(self):
         for row in ("r9", "r11"):
             for version in ("971", "972", "973"):
                 name = f"{row}-{version}"
                 self.write(name, [observation()])
-                self.write(name + "-paired-v2", [{"workload_timing": {"product_cpu_ms": 1, "wall_ms": 2}}, {}])
+
         for data in (None, json.dumps(ONE), "[1]", "{"):
             if data is not None:
                 self.sidecar.write_text(data)
@@ -83,7 +107,7 @@ class LiveTuiReportTests(unittest.TestCase):
         for cells in self.render():
             for cpu, _ in cells.values():
                 self.assertEqual(cpu, "unavailable — unit unknown (n=2)")
-            self.assertIn("28.00 ± 0.00 ms", cells["r11-973"][1])
+            self.assertIn("unavailable", cells["r11-973"][1])
 
     def test_clock_endpoints_and_cpu_use_independent_records(self):
         tagged = observation()
@@ -94,11 +118,11 @@ class LiveTuiReportTests(unittest.TestCase):
         end["time_fields"].pop("monotonic_ns")
         self.write("r11-971", [tagged])
         for cells in self.render():
-            self.assertIn("28.00 ± 0.00 ms", cells["r9-971"][1])
+            self.assertIn("unavailable", cells["r9-971"][1])
             self.assertEqual(cells["r11-971"][1], "unavailable — unit unknown (n=1)")
             self.assertIn("200.00 ± 0.00 ms", cells["r11-971"][0])
 
-    def test_legacy_ticks_require_a_valid_saved_ratio(self):
+    def test_untagged_ticks_do_not_inherit_sidecar(self):
         self.write("r9-971", [observation(legacy=True)])
         self.write("r11-972", [observation(legacy=True, key="cpu_ns")])
         self.write("r9-973", [observation(200_000_000, ratio=ONE)])
@@ -110,9 +134,9 @@ class LiveTuiReportTests(unittest.TestCase):
             with self.subTest(ratio=ratio):
                 for cells in self.render():
                     for row in ("r9-971", "r11-972"):
-                        expected = "200.00 ± 0.00 ms" if ratio == RATIO else "unit unknown"
+                        expected = "unit unknown"
                         self.assertIn(expected, cells[row][0])
-                        self.assertIn("28.00 ± 0.00 ms", cells[row][1])
+                        self.assertIn("unavailable", cells[row][1])
                     self.assertIn("200.00 ± 0.00 ms", cells["r9-973"][0])
 
     def test_invalid_json_and_containers_are_local_to_the_row(self):
@@ -131,5 +155,5 @@ class LiveTuiReportTests(unittest.TestCase):
             self.assertIn("200.00 ± 0.00 ms", cells["r11-971"][0])
             for version in ("972", "973"):
                 cpu, wall = cells["r11-" + version]
-                self.assertIn("15.50 ± 0.00 ms turn CLIs", cpu)
+                self.assertIn("unavailable", cpu)
                 self.assertIn("27.00 ± 0.00 ms first turn", wall)

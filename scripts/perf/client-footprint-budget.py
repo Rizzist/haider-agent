@@ -37,6 +37,7 @@ import time
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "rss-census"))
+from run_seal import RUN, SCHEMA, STREAM
 from time_units import mach_timebase, time_record  # noqa: E402
 
 
@@ -470,7 +471,7 @@ def measure_tui(
             if metrics.lib.proc_pidpath(pid, executable, len(executable)) <= 0:
                 raise RuntimeError("could not identify the replay TUI")
             sample["tui_sha256"] = sha256(Path(os.fsdecode(executable.value)))
-            sampler_path = artefact_dir / "rss-census-samples.json"
+            sampler_path = artefact_dir / STREAM
             sampler_path.write_text(json.dumps(sampler.samples) + "\n", encoding="utf-8")
             if not sampler.samples:
                 raise RuntimeError("RSS census TUI sampler captured no samples")
@@ -1175,7 +1176,7 @@ def main(argv: list[str] | None = None) -> int:
                     graphics=args.surface == "tui-demo-sixel",
                     rss_census_sampler=args.rss_census_sampler,
                 )
-            sample["run"] = index
+            sample[RUN] = index
             sample["tui_replay_rows"] = args.tui_replay_rows
             sample["load_before_spawn"] = load_before_spawn
             samples.append(sample)
@@ -1202,6 +1203,8 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.rmtree(root, ignore_errors=True)
 
     summary = summarize(args.surface, samples, calibration=args.calibrate)
+    if args.rss_census_sampler:
+        summary["schema"] = SCHEMA["tui"]
     summary_path = args.output / "summary.json"
     summary_path.write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"

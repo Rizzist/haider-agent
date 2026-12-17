@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
-import math
+from fractions import Fraction
 import re
-from pathlib import Path
-import statistics
 
-from time_units import CPU_KEYS, time_ms, time_record
+from run_seal import LAYOUT, MISMATCH, SCHEMA, Unavailable, read_json, require
+from time_units import CPU_KEYS, exact, fixed, interval, middle, time_ms
 
 VERSIONS = ("971", "972", "973")
 WIDTHS = (1, 2, 4, 8)
@@ -36,22 +34,6 @@ EXPECTED = {
 }
 
 
-class Unavailable(ValueError):
-    pass
-
-
-def require(condition, reason):
-    if not condition:
-        raise Unavailable(reason)
-
-
-def read_json(path: Path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return None
-
-
 def field(record, *keys):
     parent = f"record for {keys[0]}"
     for key in keys:
@@ -70,28 +52,33 @@ def sequence(record, key):
     return rows
 
 
-def valid(value):
-    try:
-        return type(value) in (float, int) and 0 <= value and math.isfinite(value)
-    except OverflowError:
-        return False
-
-
 def number(record, *keys):
     value = field(record, *keys)
-    require(valid(value), f"invalid {keys[-1]}")
-    return value
+    try:
+        return exact(value)
+    except (ValueError, ArithmeticError):
+        raise Unavailable(f"invalid {keys[-1]}")
 
 
-def count(value, key):
-    require(type(value) is int and value > 0, f"invalid {key}")
-    return value
+def total(row, key, components):
+    result = sum(components)
+    require(number(row, key) == result, f"inconsistent {key}")
+    return result
+
+
+def combined(row, key):
+    peak = number(row, key)
+    # Independent maxima bound the simultaneous observation, never replace it.
+    require(peak <= number(row, "client_peak_rss_kib") + number(row, "daemon_peak_rss_kib"),
+            "impossible combined peak")
+    return peak
+
+
+ERRORS = (ValueError, TypeError, KeyError, IndexError, AttributeError, ArithmeticError, RecursionError)
 
 
 @dataclass
 class Group:
-    """All repetitions of one measurement or a reason covering the whole group."""
-
     items: list
     reason: str = ""
 
@@ -100,423 +87,261 @@ class Group:
             return self
         try:
             return Group([read(item) for item in self.items])
-        except Unavailable as error:
-            return Group(self.items, str(error))
+        except ERRORS as error:
+            return Group(self.items, str(error) if isinstance(error, Unavailable) else "invalid observation")
 
     def format(self, unit, digits=2, divisor=1):
         n = len(self.items)
-        reason = self.reason
-        if not reason and (not n or not all(map(valid, self.items))):
-            reason = "unit unknown"
-        if reason:
-            return f"unavailable — {reason} (n={n})"
-        values = [v / divisor for v in self.items]
-        median = statistics.median(values)
-        mad = statistics.median(abs(v - median) for v in values)
-        if not valid(median) or not valid(mad):
+        if self.reason == MISMATCH:
+            return f"unavailable: {MISMATCH}"
+        if self.reason or not n or None in self.items:
+            return f"unavailable — {self.reason or 'unit unknown'} (n={n})"
+        try:
+            mid, mad = middle([Fraction(exact(v), divisor) for v in self.items])
+            return f"{fixed(mid, digits)} ± {fixed(mad, digits)} {unit} (n={n})"
+        except ERRORS:
             return f"unavailable — invalid range (n={n})"
-        return f"{median:.{digits}f} ± {mad:.{digits}f} {unit} (n={n})"
 
 
-def check_hash(doc, expected, prefix=""):
-    before, after = (doc.get(prefix + "sha256_" + when) for when in ("before", "after"))
-    require(isinstance(expected, str) and re.fullmatch("[0-9a-f]{64}", expected) and
-            doc.get("hashes_unchanged") is True and before == after == expected,
-            "build hash mismatch")
-
-
-def cohort(doc, key, *, repeats=None, identity=None):
-    rows = []
-    try:
-        require(isinstance(doc, dict), "missing or invalid report, unit unknown")
-        rows = sequence(doc, key)
-        require(all(isinstance(row, dict) for row in rows), "invalid observation")
-        if identity:
-            identity(doc)
-        if "schema" in doc and key != "samples" and repeats is None:
-            repeats = 5  # historical conformance and width files had five repetitions
-        if repeats is not None:
-            require(len(rows) == count(repeats, "repeats"), "incomplete repetitions")
-        index, start = ("round", 0) if key == "rounds" else ("repeat", 1)
-        if key == "samples":
-            index = "index"
-        if ("schema" in doc and key != "samples") or (any(index in r for r in rows)
-                and (repeats is not None or all(index in r for r in rows))):
-            indices = [r.get(index) for r in rows]
-            require(all(type(i) is int for i in indices) and
-                    sorted(indices) == list(range(start, start + len(rows))), f"invalid {index} indices")
-        require(all(r.get("outcome", "PASS") == "PASS" for r in rows), "failed repetition")
-        return Group(rows)
-    except Unavailable as error:
-        return Group(rows, str(error))
-
-
-def modern(record):
-    return isinstance(record, dict) and any(key in record for key in (
-        "time_fields", "mach_timebase_numer", "mach_timebase_denom",
-        "cpu_unit", "cpu_source", "capture_wall_unit", "capture_wall_source", *CPU_KEYS[2:]))
-
-
-def helper_ratio(rows, ratio):
-    if ratio and not rows.reason:
-        for row in rows.items:
-            snapshots = row.get("snapshots")
-            if isinstance(snapshots, dict) and any(
-                isinstance(snap, dict) and modern(snap.get("rusage_v6")) for snap in snapshots.values()
-            ):
-                return None
-    return ratio
-
-
-def child_counters(usage):
-    fields = usage.get("time_fields")
-    return any(k in usage or (isinstance(fields, dict) and k in fields) for k in CPU_KEYS[2:])
-
-
-def snapshot_cpu_ms(snapshot, legacy_timebase=None):
-    usage = snapshot.get("rusage_v6") if isinstance(snapshot, dict) else None
-    if not isinstance(usage, dict):
-        return None
-    keys = CPU_KEYS if child_counters(usage) else CPU_KEYS[:2]
-    if not modern(usage) and legacy_timebase:
-        usage = dict(usage, time_fields={k: time_record("mach_ticks", "legacy proc_pid_rusage",
-                                                       **legacy_timebase) for k in keys})
-    values = [time_ms(usage, key) for key in keys]
-    return sum(values) if all(map(valid, values)) else None
-
-
-def elapsed(samples, ratio=None):
+def elapsed(samples):
     require(isinstance(samples, list) and len(samples) >= 2, "missing clock endpoint")
-    start, end = samples[0], samples[-1]
-    times = []
-    for sample in (start, end):
-        value = number(sample, "monotonic_ns")
-        if ratio is not None and not modern(sample):
-            times.append(value / 1e6)  # historical live TUI used time.monotonic_ns
-        else:
-            times.append(time_ms(sample, "monotonic_ns"))
-    return times[1] - times[0] if all(map(valid, times)) else None
+    duration = 0
+    for a, b in zip(samples, samples[1:]):
+        require(isinstance(a, dict) and isinstance(b, dict), "invalid record")
+        keys = [k for k in ("cpu_mach_ticks", "companion_cpu_mach_ticks") if k in a or k in b]
+        require(a.get("companion_pid") == b.get("companion_pid"), "process mismatch")
+        duration += interval(a, b, "monotonic_ns", keys)[0]
+    return duration
 
 
-def turns(row, expected, *, indexed=False):
-    items = sequence(row, "turns")
-    n = len(items)
-    if indexed:
-        require("distinct_sessions" in row, "missing session count")
-    for size in (expected if expected is not None else n, row.get("distinct_sessions", n)):
-        require(n == count(size, "session count"), "incomplete burst")
-    if expected is not None or "distinct_sessions" in row or any("index" in t or "session_id" in t for t in items if isinstance(t, dict)):
-        indices = [field(t, "index") for t in items]
-        require(all(type(i) is int for i in indices) and sorted(indices) == list(range(n)),
-                "invalid turn indices")
-        ids = [field(t, "session_id") for t in items]
-        require(all(isinstance(i, str) and i for i in ids) and len(set(ids)) == n,
-                "invalid session coverage")
-    return items
+def cpu_keys(usage):
+    return CPU_KEYS if any(k in usage or k in usage.get("time_fields", {}) for k in CPU_KEYS[2:]) else CPU_KEYS[:2]
+
+
+def snapshot_cpu_ms(snapshot):
+    usage = field(snapshot, "rusage_v6")
+    require(isinstance(usage, dict), "invalid rusage_v6")
+    keys = cpu_keys(usage)
+    for k in keys:
+        number(usage, k)
+    values = [time_ms(usage, k) for k in keys]
+    return None if None in values else sum(values)
 
 
 def timer_side_valid(offset, start, end):
-    return start <= end and (end < 5 if offset < 5 else start >= 5)
+    return offset <= start <= end and (end < 5 if offset < 5 else offset == 60 or start < {5: 6, 6: 15, 15: 60}[offset])
 
 
 def warm_snapshot(row, offset):
     snap = field(row, "snapshots", offset)
-    usage = field(snap, "rusage_v6")
-    require(isinstance(usage, dict), "invalid rusage_v6")
-    require(snap.get("timer_side_valid", True) is True, "missed release boundary")
-    if "capture_start_s" in snap or "actual_offset_s" in snap:
-        end = number(snap, "actual_offset_s")
-        start = number(snap, "capture_start_s") if "capture_start_s" in snap else end
-        require(timer_side_valid(float(offset), start, end),
-                "missed release boundary")
+    require(isinstance(field(snap, "rusage_v6"), dict), "invalid rusage_v6")
+    require(snap.get("timer_side_valid") is True and timer_side_valid(
+        Fraction(offset), number(snap, "capture_start_s"), number(snap, "actual_offset_s")),
+        "missed release boundary")
     return snap
 
 
-class Burst:
-    def __init__(self, rows, doc, legacy=None):
-        self.rows = rows
-        legacy = helper_ratio(rows, legacy)
-        self.turns = rows.map(lambda r: turns(r, doc.get("sessions_per_burst"), indexed="schema" in doc))
-        self.snapshots = {s: rows.map(lambda r: warm_snapshot(r, s)) for s in OFFSETS}
-        self.cpu = {}
-        self.wall = {}
-        for offset, snaps in self.snapshots.items():
-            def read_cpu(snap):
-                usage = snap["rusage_v6"]
-                for key in CPU_KEYS[:2]:
-                    number(usage, key)
-                return snapshot_cpu_ms(snap, legacy)
+def turns(row, expected):
+    items = sequence(row, "turns")
+    require(len(items) == expected == row.get("distinct_sessions"), "incomplete burst")
+    indices = [field(t, "index") for t in items]
+    require(all(type(i) is int for i in indices) and sorted(indices) == list(range(expected)), "invalid turn indices")
+    ids = [field(t, "session_id") for t in items]
+    require(all(isinstance(i, str) and i for i in ids) and len(set(ids)) == expected, "invalid session coverage")
+    return items
 
-            self.cpu[offset] = snaps.map(read_cpu)
-            self.wall[offset] = snaps.map(lambda s: clock(s["rusage_v6"], "capture_wall_ns"))
-        self.has_children = {
-            s: {child_counters(snap["rusage_v6"]) for snap in g.items} if not g.reason else set()
-            for s, g in self.snapshots.items()
-        }
+
+class Burst:
+    def __init__(self, rows, doc):
+        self.rows = rows
+        self.turns = rows.map(lambda r: turns(r, doc["sessions_per_burst"]))
+        self.snapshots = {s: rows.map(lambda r: warm_snapshot(r, s)) for s in OFFSETS}
+        self.has_children = {}
+        for s, g in self.snapshots.items():
+            coverage = g.map(lambda snap: cpu_keys(snap["rusage_v6"]) == CPU_KEYS)
+            self.has_children[s] = set(coverage.items) if not coverage.reason else set()
 
     def timing(self, offset):
-        end, start = self.has_children[offset], self.has_children["0"]
-        cpu = self.cpu[offset]
-        if len(end | start) > 1:
-            cpu = Group(cpu.items, "inconsistent child CPU coverage")
         if offset == "0":
-            clients = self.turns.map(lambda ts: sum(number(t, "client_cpu_ms") for t in ts))
-            return (combine(cpu, clients, lambda a, b: a + b),
-                    self.rows.map(lambda r: number(r, "burst_duration_s") * 1000))
-        return (combine(cpu, self.cpu["0"]), combine(self.wall[offset], self.wall["0"]))
+            wall = self.rows.map(lambda r: Fraction(number(r, "burst_duration_ns"), 10**6)
+                                 if "burst_duration_ns" in r else number(r, "burst_duration_s") * 1000)
+            def cpu(row):
+                own = snapshot_cpu_ms(warm_snapshot(row, "0"))
+                require(own is not None and len(self.has_children["0"]) == 1, "unit unknown")
+                return own + sum(number(t, "client_cpu_ms") for t in row["turns"])
+            return self.rows.map(cpu), wall
+        def delta(row):
+            a, b = [warm_snapshot(row, k)["rusage_v6"] for k in ("0", offset)]
+            require(cpu_keys(a) == cpu_keys(b) and len(self.has_children[offset]) == 1,
+                    "inconsistent child CPU coverage")
+            return interval(a, b, "capture_wall_ns", cpu_keys(a))
+        readings = self.rows.map(delta)
+        return readings.map(lambda x: sum(x[1])), readings.map(lambda x: x[0])
 
 
-def combine(end, start, operation=lambda a, b: a - b):
-    if end.reason or start.reason:
-        return end if end.reason else start
-    require(len(end.items) == len(start.items), "incomplete repetitions")
-    return Group([operation(a, b) if valid(a) and valid(b) else None
-                  for a, b in zip(end.items, start.items)])
+def width_turns(run):
+    width = run["width"]
+    turns = sequence(run, "turns")
+    ids = [t["session_id"] for t in turns]
+    require(len(set(ids)) == len(ids) == width and all(ids), "invalid width sessions")
+    require(sorted(c["closed_session_id"] for c in sequence(run, "native_closes")) == sorted(ids),
+            "invalid native closes")
+    for i, t in enumerate(turns):
+        require(t["command_id"] == f"r8-turn-{i}" and t["done"] is True and t["idle"] is True
+                and t["submitted"]["session_id"] == ids[i], "invalid width turn")
+    require(len({t["submitted"]["run_id"] for t in turns if t["submitted"]["run_id"]}) == width, "duplicate run")
+    return run
 
 
-def clock(record, key):
-    number(record, key)
-    return time_ms(record, key)
+def width_wall(run):
+    if "readings" in run:
+        wall, _ = interval(*run["readings"], "monotonic_ns", CPU_KEYS)
+        require(number(run, "turn_wall_ns") == wall * 10**6, "inconsistent turn wall")
+        return wall
+    return Fraction(number(run, "turn_wall_ns"), 10**6)
 
 
-def reply(row):
-    case = field(row, "large_reply")
-    if isinstance(case, dict) and case.get("status") == "MISSING":
-        raise Unavailable("missing large_reply result")
-    require(isinstance(case, dict) and case.get("status", "PASS") == "PASS", "invalid large_reply")
-    evidence = field(case, "evidence")
+def width_cpu(run):
+    if "readings" in run:
+        _, components = interval(*run["readings"], "monotonic_ns", CPU_KEYS)
+        parts = [round(sum(pair) * 10**6) for pair in (components[:2], components[2:])]
+        require(parts == [run["turn_self_cpu_ns"], run["turn_reaped_children_cpu_ns"]], "inconsistent CPU")
+        return Fraction(total(run, "turn_cpu_ns", parts), 10**6)
+    return total(run, "turn_cpu_ms", [number(run, k) for k in ("turn_self_cpu_ms", "turn_reaped_children_cpu_ms")])
+
+
+def checked_peak(run):
+    return total(run, "peak_rss_bytes", [max(number(s, "rss_bytes") for s in sequence(run, "samples"))])
+
+
+def live_wall(timing):
+    if "wall_ns" in timing:
+        return Fraction(number(timing, "wall_ns"), 10**6)
+    return number(timing, "wall_ms")
+
+
+def live_cpu(run):
+    timing = run["workload_timing"]
+    turns = run["turns"] if "turns" in run else [run["turn"]]
+    if "product_cpu_ns" in timing:
+        cli = total(timing, "cli_turn_tree_cpu_ns", [round(number(t, "client_tree_cpu_ms") * 10**6) for t in turns])
+        parts = [cli, number(timing, "tui_tree_cpu_ns"), number(timing, "daemon_lifetime_tree_cpu_ns")]
+        return Fraction(total(timing, "product_cpu_ns", parts), 10**6)
+    cli = total(timing, "cli_turn_tree_cpu_ms", [number(t, "client_tree_cpu_ms") for t in turns])
+    return total(timing, "product_cpu_ms", [cli, number(timing, "tui_tree_cpu_ms"),
+                                           number(timing, "daemon_lifetime_tree_cpu_ms")])
+
+
+def replay_cpu(sample):
+    if "user_time_us" in sample or "system_time_us" in sample:
+        keys = ("user_time_us", "system_time_us")
+        total(sample, "cpu_total_us", [number(sample, k) for k in keys])
+        require(time_ms(sample, "cpu_total_us") == sum(time_ms(sample, k) for k in keys),
+                "inconsistent CPU units")
+    return time_ms(sample, "cpu_total_us")
+
+
+def check_source(doc, plan):
+    scenario, builds, arm = plan["scenario"], plan["builds"], plan["arm"]
+    require(not plan["failed"] or scenario == "r8", "failed collection")
+    require(isinstance(doc, dict) and doc.get("schema") == plan["schema"] == SCHEMA[scenario],
+            "invalid collector schema")
+    require(builds and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
+                           for v in builds.values()), "build hash mismatch")
+    params = doc["parameters"] if scenario == "r2" else doc
+    require(params[LAYOUT[scenario][3]] == plan["repeats"], "incomplete repetitions")
+    if scenario == "r2":
+        require(not doc["failures"] and doc["mode"] == "one-shot" and all(
+            doc["binaries"][k]["sha256"] == builds[k] for k in ("haider", "haiderd")), "invalid one-shot")
+        return
+    if scenario == "tui":
+        require(all(r["tui_sha256"] == builds["haider-tui"] and r["tui_replay_rows"] == plan["size"]
+                    for r in doc["samples"]), "replay build or size mismatch")
+        return
+    require(doc["hashes_unchanged"] is True, "build hash mismatch")
+    for when in ("before", "after"):
+        if scenario == "r1":
+            require(doc["contender"] == arm and doc["binary_hashes_" + when] == builds, "build hash mismatch")
+        elif scenario == "conformance":
+            require(doc["original_sha256_" + when] == builds["haider"], "build hash mismatch")
+        elif scenario in ("r9", "r11"):
+            require(doc["sha256_" + when] == builds["haider-tui"] and
+                    doc["daemon_sha256_" + when] == builds["haiderd"], "build hash mismatch")
+        else:
+            require(doc["sha256_" + when] == builds["haiderd"], "build hash mismatch")
+    if scenario == "warm":
+        require(doc["toggles"] == ARMS.get(arm, {}) and doc["sessions_per_burst"] == 60,
+                "arm settings mismatch")
+
+
+def case(row, name):
+    from conformance_rounds import LARGE
+    item = field(row, "large_reply") if name == LARGE else field(row, "no_tool", name)
+    require(item.get("status") == "PASS" and item["name"] == name, "missing or failed case")
+    evidence = field(item, "evidence")
     require(isinstance(evidence, dict), "invalid evidence")
     return evidence
 
 
-def width_groups(doc, repeats, identity, toggles):
-    by_width = {w: [] for w in WIDTHS}
-    invalid = ""
-    try:
-        require(isinstance(doc, dict), "missing or invalid report")
-        identity(doc)
-        for run in sequence(doc, "runs"):
-            w = run.get("width") if isinstance(run, dict) else None
-            if type(w) is int and w in WIDTHS:
-                by_width[w].append(run)
-            else:
-                invalid = "missing width" if w is None else "invalid width"
-    except Unavailable as error:
-        return {w: Group([], str(error)) for w in WIDTHS}
-
-    def verify(run):
-        if toggles is not None:
-            require(run.get("toggle") == toggles, "arm settings mismatch")
-        for key in ("turns", "native_closes"):
-            if key in run or "schema" in doc:
-                require(len(sequence(run, key)) == run["width"], f"invalid width {key}")
-        if "samples" in run:
-            peak = max(number(s, "rss_bytes") for s in sequence(run, "samples"))
-            require(peak == number(run, "peak_rss_bytes"), "inconsistent peak")
-        return run
-
-    groups = {}
-    largest = max(map(len, by_width.values()))
-    for w, runs in by_width.items():
-        if invalid and (not runs or len(runs) < largest):
-            groups[w] = Group([], invalid)
-        else:
-            group = {"runs": runs}
-            if "schema" in doc:
-                group["schema"] = doc["schema"]
-            groups[w] = cohort(group, "runs", repeats=repeats).map(verify)
-    return groups
-
-
-def matrix_summary(root):
-    doc = read_json(root / "summary.json")
-    require(isinstance(doc, dict) and doc.get("hashes_unchanged") is True and
-            isinstance(doc.get("arms"), (dict, list)) and len(doc["arms"]) == 4 and
-            all(arm in doc["arms"] for arm in ARMS), "invalid A/B matrix")
-    return doc
-
-
-def arm_input(doc, warm, sha, repeats, toggles, reason=""):
-    def identity(data):
-        require(not reason, reason)
-        check_hash(data, sha)
-        require(data.get("repeats", repeats) == count(repeats, "repeats"), "incomplete repetitions")
-        if warm:
-            require(data.get("toggles") == toggles, "arm settings mismatch")
-            require(data.get("sessions_per_burst") == 60, "invalid session count")
-
-    if warm:
-        return Burst(cohort(doc, "rows", repeats=repeats, identity=identity), doc)
-    return width_groups(doc, repeats, identity, toggles)
-
-
-def arm_groups(root, arm, summary):
-    sha = summary.get("feature_build_haiderd_sha256")
-    repeats = summary.get("repeats_per_arm")
-    settings = summary["arms"].get(arm) if isinstance(summary["arms"], dict) else None
-    reason = ""
-    if not isinstance(settings, dict) or settings.get("toggles") != ARMS[arm]:
-        reason = "arm settings mismatch"
-    if summary.get("feature_build_haiderd_sha256_after") != sha:
-        reason = "build hash mismatch"
-    return tuple(arm_input(read_json(root / arm / name / "report.json"), name == "warm",
-                           sha, repeats, ARMS[arm], reason) for name in ("warm", "r8"))
-
-
-def contender_hashes(root, version, idle):
-    if version in EXPECTED:
-        return EXPECTED[version]
-    manifest = root.parent / "build-identity.json"
-    try:
-        if manifest.exists():
-            binaries = field(read_json(manifest), "builds", "base", "binaries")
-            return {k: field(binaries, k, "sha256") for k in ("haider", "haiderd", "haider-tui")}
-        hashes = field(idle, "binary_hashes_after")
-        if (idle.get("hashes_unchanged") is True and hashes == idle.get("binary_hashes_before")
-                and idle.get("contender", version) == version and isinstance(hashes, dict)):
-            return hashes
-    except Unavailable:
-        pass
-    return {}
-
-
 class Census:
-    """One load of a contender's raw files for all reports and materializers."""
+    def __init__(self, run, arm):
+        from conformance_rounds import LARGE
+        self.version = arm
+        hashes = [p["builds"] for _, p in run.roles.values() if p["arm"] == arm]
+        self.hashes = hashes[0] if hashes else {}
+        self.daemon, self.client, self.tui = (self.hashes.get(k) for k in ("haiderd", "haider", "haider-tui"))
+        cache = {}
 
-    def __init__(self, root, version, legacy=False, *, strict=True):
-        self.root, self.version = root, version
-        sidecar = read_json(root / "helper-timebase-correction.json")
-        self.ratio = {k: sidecar.get(k) for k in ("mach_timebase_numer", "mach_timebase_denom")} \
-            if isinstance(sidecar, dict) else {}
-        correction = self.ratio if legacy else None
-        idle = self.read("r1")
-        self.hashes = contender_hashes(root, version, idle)
-        self.strict = strict or "schema" in idle or "binary_hashes_after" in idle
-        self.daemon = self.hashes.get("haiderd")
-        self.client = self.hashes.get("haider")
-        self.tui = self.hashes.get("haider-tui")
+        def group(scenario, width=None, size=None, paired=False):
+            entry = run.roles.get((arm, scenario, size, paired))
+            if not entry:
+                return Group([], "not collected")
+            role, plan = entry
+            try:
+                if role not in cache:
+                    data = run.read(role)
+                    require(plan["builds"] == self.hashes, "build hash mismatch")
+                    require("error" not in plan, plan.get("error"))
+                    cache[role] = data
+                doc = cache[role]
+                key, index, _, _ = LAYOUT[scenario]
+                selected = [o for o in plan["observations"] if o["width"] == width]
+                require(len(selected) == plan["repeats"], "missing repetitions")
+                rows = []
+                for o in selected:
+                    require(o["status"] == "ok", o["status"] + " repetition")
+                    r = doc[key][o["positions"][0]]
+                    require(r[index] == o["repetition"], "wrong repetition")
+                    rows.append(r)
+                return Group(rows)
+            except ERRORS as error:
+                return Group([], str(error) if isinstance(error, Unavailable) else "invalid observation")
 
-        def idle_identity(doc):
-            if self.strict:
-                require(doc.get("binary_hashes_before") == self.hashes == doc.get("binary_hashes_after")
-                        and doc.get("hashes_unchanged") is True
-                        and doc.get("contender", version) == version and self.daemon and self.client and self.tui,
-                        "build hash mismatch")
-
-        self.idle = cohort(idle, "runs", repeats=idle.get("repeats"), identity=idle_identity)
-        self.legacy = helper_ratio(self.idle, correction)
-        small = self.read("r2", ".json")
-        params = small.get("parameters")
-        self.small = cohort(small, "samples", repeats=params.get("measured") if isinstance(params, dict) else None,
-                            identity=self.small_identity)
-        conf = self.read("conformance", "-good/report.json")
-        self.rounds = cohort(conf, "rounds", repeats=conf.get("expected_rounds"),
-                             identity=self.identity(self.client, "original_"))
-        self.large = self.rounds.map(reply)
-        warm = self.read("warm")
-        rows = cohort(warm, "rows", repeats=warm.get("repeats"), identity=self.warm_identity)
-        self.warm = Burst(rows, warm, correction)
-        r8 = self.read("r8")
-        self.widths = width_groups(r8, r8.get("repeats", 5 if "schema" in r8 else None),
-                                   self.identity(self.daemon), {} if "schema" in r8 else None)
-        self.live = {}
-        self.pairs = {}
+        self.warm = Burst(group("warm"), {"sessions_per_burst": 60})
+        self.widths = {w: group("r8", w) for w in WIDTHS}
+        self.idle = group("r1")
+        self.small = group("r2")
+        self.rounds = group("conformance")
+        self.large = self.rounds.map(lambda r: case(r, LARGE))
+        self.live, self.pairs = {}, {}
         for row in ("R9", "R11"):
-            self.live[row] = self.live_group(self.read(row.lower()))
-            tag = row.lower() + "-" + version + "-paired"
-            path = root / (tag + "-v2-n5/report.json")
-            if not path.exists():
-                path = root / (tag + "-n5/report.json")
-            self.pairs[row] = self.live_group(read_json(path))
-        self.replays = {}
-        self.streams = {}
+            self.live[row] = group(row.lower())
+            self.pairs[row] = group(row.lower(), paired=True)
+        self.replays, self.streams = {}, {}
         for size in SIZES:
-            doc = self.read("tui", f"-{size}/summary.json")
-            samples = cohort(doc, "samples", repeats=doc.get("runs"), identity=self.replay_identity)
-            self.replays[size] = samples.map(lambda s: replay_size(s, size, self.strict or "surface" in doc))
-            self.streams[size] = self.replays[size].map(replay_stream)
-
-    def read(self, name, suffix="-n5/report.json"):
-        doc = read_json(self.root / f"{name}-{self.version}{suffix}")
-        return doc if isinstance(doc, dict) else {}
-
-    def identity(self, expected, prefix=""):
-        def check(doc):
-            if self.strict or "schema" in doc or "hashes_unchanged" in doc or prefix + "sha256_after" in doc:
-                check_hash(doc, expected, prefix)
-        return check
-
-    def warm_identity(self, doc):
-        self.identity(self.daemon)(doc)
-        require(doc.get("toggles", {}) == {}, "arm settings mismatch")
-        if "schema" in doc:
-            require(doc.get("sessions_per_burst") == 60, "invalid session count")
-        if "sessions_per_burst" in doc:
-            count(doc["sessions_per_burst"], "session count")
-
-    def small_identity(self, doc):
-        if self.strict or "binaries" in doc or "schema" in doc:
-            for name in ("haider", "haiderd"):
-                require(field(doc, "binaries", name, "sha256") == self.hashes.get(name), "build hash mismatch")
-            require(not doc.get("failures"), "failed repetitions")
-            if "schema" in doc:
-                count(field(doc, "parameters", "measured"), "measured")
-
-    def replay_identity(self, doc):
-        if "surface" in doc:
-            count(field(doc, "runs"), "runs")
-        if "sha256_after" in doc or "sha256_before" in doc:
-            check_hash(doc, self.tui)
-        if self.strict or "surface" in doc or any("tui_sha256" in s for s in doc["samples"]):
-            require(self.tui and all(s.get("tui_sha256") == self.tui for s in doc["samples"]),
-                    "replay build hash mismatch")
-
-    def live_group(self, doc):
-        def check(data):
-            self.identity(self.tui)(data)
-            if self.strict or "daemon_sha256_after" in data or "schema" in data:
-                check_hash(data, self.daemon, "daemon_")
-            if "binary" in data:
-                require(isinstance(data["binary"], str), "invalid binary path")
-                expected = str(Path(data["binary"]).parent / "haiderd")
-                for run in data["rows"]:
-                    tui = field(run, "tui")
-                    if isinstance(tui, dict) and "daemon_settled" in tui:
-                        require(field(tui, "daemon_settled", "binary") == expected, "daemon path mismatch")
-        return cohort(doc, "rows", repeats=doc.get("repeats") if isinstance(doc, dict) else None, identity=check)
+            def stream(sample):
+                role, plan = run.roles[arm, "tui", size, False]
+                samples = run.read(role, "stream", sample[LAYOUT["tui"][1]])
+                require(isinstance(samples, list) and samples, "missing stream")
+                return samples
+            self.replays[size] = group("tui", size=size)
+            self.streams[size] = self.replays[size].map(stream)
 
     def live_timing(self, row):
-        pair = self.pairs[row].map(lambda r: field(r, "workload_timing"))
-        if not pair.reason and all(isinstance(t, dict) and {"product_cpu_ms", "wall_ms"} <= t.keys()
-                                   for t in pair.items):
-            return (pair.map(lambda t: number(t, "product_cpu_ms")).format(
-                        "ms turn CLIs/reaped children + TUI/daemon through settle"),
-                    pair.map(lambda t: number(t, "wall_ms")).format("ms first turn through TUI settle"))
-
+        pair = self.pairs[row]
+        if pair.reason != "not collected":
+            return (pair.map(live_cpu).format("ms turn CLIs/reaped children + TUI/daemon through settle"),
+                    pair.map(lambda r: live_wall(r["workload_timing"])).format("ms first turn through TUI settle"))
         samples = self.live[row].map(lambda r: sequence(field(r, "tui"), "samples"))
-        historical = not samples.reason and not any(modern(s) for run in samples.items for s in run)
-
-        def cpu(samples):
-            last = samples[-1]
-            key = "cpu_mach_ticks" if isinstance(last, dict) and "cpu_mach_ticks" in last else "cpu_ns"
-            if isinstance(last, dict) and historical:
-                last = dict(last, time_fields={key: time_record("mach_ticks", "legacy proc_pid_rusage", **self.ratio)})
-            return time_ms(last, key)
-
-        if samples.reason and pair.reason and "hash" in pair.reason:
-            return pair.format("ms"), pair.format("ms")
-        return (samples.map(cpu).format("ms TUI-only through settle"),
-                samples.map(lambda s: elapsed(s, self.ratio if historical else None)).format("ms TUI paint+2s settle"))
-
-
-def replay_size(sample, size, strict):
-    require(sample.get("tui_replay_rows", None if strict else size) == size, "wrong replay size")
-    return sample
-
-
-def replay_stream(sample):
-    path = field(sample, "rss_census_samples_path")
-    require(isinstance(path, str), "invalid stream path")
-    data = read_json(Path(path))
-    require(isinstance(data, list) and data, "missing replay stream")
-    return data
+        return (samples.map(lambda s: time_ms(s[-1], "cpu_mach_ticks")).format("ms TUI-only through settle"),
+                samples.map(elapsed).format("ms TUI paint+2s settle"))

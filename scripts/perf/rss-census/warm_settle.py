@@ -8,6 +8,8 @@ snapshots; no session is explicitly closed during the burst.
 
 from __future__ import annotations
 
+from run_seal import SCHEMA, completed_turn
+
 import argparse
 import hashlib
 import json
@@ -15,7 +17,7 @@ import os
 from pathlib import Path
 import shlex
 import shutil
-import statistics
+from time_units import median_mad
 import sys
 import tempfile
 import time
@@ -25,7 +27,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "scripts/qa-gate"))
 from turnperf_support import (  # noqa: E402
     FakeProvider, ThrowawayProfile, assert_provider_ledger, assert_tool_effect,
-    run_arguments, validate_jsonl, wait_session_idle,
+    run_arguments, wait_session_idle,
 )
 sys.path.insert(0, str(HERE))
 from measure import snapshot, slot_state  # noqa: E402
@@ -44,12 +46,6 @@ def abba(rounds: int) -> list[str]:
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def median_mad(values: list[int]) -> dict:
-    median = int(statistics.median(values))
-    return {"median": median, "mad": int(statistics.median(abs(v - median) for v in values)),
-            "min": min(values), "max": max(values)}
 
 
 def own_build_running() -> bool:
@@ -89,7 +85,7 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                 completed = time.monotonic_ns()
                 if result.returncode or result.timed_out:
                     raise RuntimeError(f"turn {index} failed: exit={result.returncode} {result.stderr[-300:]}")
-                parsed = validate_jsonl(result.stdout, shape)
+                parsed = completed_turn(result.stdout, shape)
                 wait_session_idle(profile, parsed["session_id"])
                 if shape == "tool":
                     assert_tool_effect(profile.root, case_id)
@@ -99,7 +95,7 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                 assert_provider_ledger(ledger, shape)
                 row["turns"].append({"index": index, "phase": "warmup" if index < 10 else "measured",
                                      "shape": shape, "case_id": case_id,
-                                     "session_id": parsed["session_id"],
+                                     "session_id": parsed["session_id"], "run_id": parsed["run_id"],
                                      "wall_ms": result.wall_ms, "client_cpu_ms": result.cpu_ms,
                                      "client_peak_rss_kib": result.child_peak_rss_kib,
                                      "daemon_peak_rss_kib": result.observed_peak_rss_kib,
@@ -107,13 +103,12 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                                      "daemon_pid": result.observed_pid,
                                      "provider_requests": len(ledger)})
             row["last_completion_monotonic_ns"] = completed
-            row["burst_duration_s"] = (completed - started) / 1e9
+            row["burst_duration_ns"] = completed - started
             row["distinct_sessions"] = len({turn["session_id"] for turn in row["turns"]})
-            if row["distinct_sessions"] != 60:
+            if row["distinct_sessions"] != 60 or len({t["run_id"] for t in row["turns"]}) != 60:
                 raise RuntimeError("warm burst did not produce 60 distinct sessions")
             for offset in OFFSETS:
-                deadline = row["last_completion_monotonic_ns"] / 1e9 + offset
-                remaining = deadline - time.monotonic()
+                remaining = (completed + int(offset * 10**9) - time.monotonic_ns()) / 10**9
                 if remaining > 0:
                     time.sleep(remaining)
                 if own_build_running():
@@ -177,11 +172,11 @@ def main() -> None:
         row = one(args, repeat)
         rows.append(row)
         (args.output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
-        print(f"warm repeat={repeat} duration={row['burst_duration_s']:.3f}s end={row['snapshots']['0']['rusage_v6']['rss_bytes']}", flush=True)
+        print(f"warm repeat={repeat} duration={row['burst_duration_ns']}ns end={row['snapshots']['0']['rusage_v6']['rss_bytes']}", flush=True)
     after = digest(args.daemon_binary)
     if toggles != wrapper_toggles(args.bin_dir):
         raise RuntimeError("warm wrapper settings changed")
-    report = {"schema": "rss-census-warm-v1", "binary": str(args.daemon_binary),
+    report = {"schema": SCHEMA["warm"], "binary": str(args.daemon_binary),
               "sha256_before": before, "sha256_after": after, "hashes_unchanged": before == after,
               "turn_harness_source": str(REPO / "scripts/qa-gate/turn_wall_harness.py"),
               "repeats": args.repeats, "warmups_per_shape": 5, "measured_per_shape": 25,

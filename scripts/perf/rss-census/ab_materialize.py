@@ -4,20 +4,23 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 from materialize import Memory, contrast
-from measurements import ARMS, arm_groups, matrix_summary, read_json
+from measurements import ARMS, Census
+from run_seal import Run, load_output, save_output
+from ab_report import rows
 from reconcile import check_document
 
 
 def materialize(root: Path, base_cells: Path | None = None) -> dict:
     memory = Memory()
-    summary = matrix_summary(root)
+    run = Run(root)
+    table = []
     for arm in ARMS:
-        warm, widths = arm_groups(root, arm, summary)
-        memory.warm_and_widths(warm, widths, arm, summary.get("feature_build_haiderd_sha256"))
+        data = Census(run, arm)
+        memory.warm_and_widths(data.warm, data.widths, arm, data.daemon)
+        table.extend(rows(arm, data.warm, data.widths, memory))
     cells, deltas = memory.cells, []
     baseline, *others = ARMS
     by_id = {cell["id"]: cell for cell in cells}
@@ -73,7 +76,8 @@ def materialize(root: Path, base_cells: Path | None = None) -> dict:
                                "reason": "A/B marginal ownership inherits unknown peak or private pages",
                                "next_measurement": "Capture matched per-session retained caches and allocator counters"})
     if base_cells:
-        base_doc = read_json(base_cells)
+        base_doc = load_output(base_cells, "main")
+        run.historical |= base_doc["historical"]
         check_document(base_doc)
         base_by_id = {cell["id"]: cell for cell in base_doc["cells"]}
         for cell in cells:
@@ -84,7 +88,7 @@ def materialize(root: Path, base_cells: Path | None = None) -> dict:
             if old_id in base_by_id:
                 deltas.append(contrast(f"instrumentation-{cell['id']}",
                                        base_by_id[old_id], cell))
-    document = {"schema": "rss-census-v1", "cells": cells, "deltas": deltas, "unavailable": memory.unavailable}
+    document = run.output("ab", cells=cells, deltas=deltas, unavailable=memory.unavailable, rows=table)
     check_document(document)
     return document
 
@@ -96,7 +100,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     document = materialize(args.ab_root, args.base_cells)
-    args.output.write_text(json.dumps(document, indent=2) + "\n")
+    save_output(args.output, document)
     print(f"wrote {len(document['cells'])} A/B cells and {len(document['deltas'])} deltas")
 
 

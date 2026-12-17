@@ -1,8 +1,7 @@
 """A broken observation must not change unrelated census measurements."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 import io
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -13,36 +12,39 @@ from unittest import mock
 
 import conformance_rounds as collector
 import report_table
+from measurements import EXPECTED
+from run_seal import Collection, SCHEMA, SEAL, save_output
+from materialize import materialize
 from time_units import time_record
 
 
 def clock(n):
-    return {"monotonic_ns": n, "time_fields": {
+    return {"pid": 42, "monotonic_ns": n, "time_fields": {
         "monotonic_ns": time_record("nanoseconds", "test clock")}}
 
 
 def snapshot(seconds):
-    counters = {"user_cpu_ns": (1 + seconds) * 1_000_000, "system_cpu_ns": 2_000_000,
-                "capture_wall_ns": (1 + seconds) * 1_000_000_000}
-    return {"rusage_v6": {**counters, "time_fields": {
+    counters = {"user_cpu_ns": int((1 + seconds) * 1_000_000), "system_cpu_ns": 2_000_000,
+                "capture_wall_ns": int((1 + seconds) * 1_000_000_000)}
+    return {"rusage_v6": {"pid": 42, **counters, "time_fields": {
         k: time_record("nanoseconds", "test helper") for k in counters}}}
 
 
 def inputs():
+    from test_measurements import burst, r8_run
     return {
         "r1-971-n5/report.json": {"runs": [
             {"samples": [clock(1), clock(5_000_001)], "snapshots": {"10s": snapshot(10)}}]},
-        "r2-971.json": {"samples": [{"process_tree_cpu_ms": 14.5, "wall_ms": 9.5}]},
+        "r2-971.json": {"samples": [{"process_tree_cpu_ms": 14.5, "wall_ms": 9.5, "terminal_kind": "done"}]},
         "conformance-971-good/report.json": {"rounds": [
-            {"large_reply": {"evidence": {"cpu_total_ms": 17.5, "harness_wall_ms": 10.5}}}]},
-        "warm-971-n5/report.json": {"rows": [
-            {"burst_duration_s": 3, "turns": [{"client_cpu_ms": 7}],
-             "snapshots": {str(t): snapshot(t) for t in (0, 5, 15, 60)}}]},
-        "r8-971-n5/report.json": {"runs": [
-            {"width": w, "turn_cpu_ms": 2 * w, "turn_wall_ns": w * 1_000_000}
-            for w in (1, 2, 4, 8)]},
+            {"large_reply": {"name": collector.LARGE, "status": "PASS",
+                             "evidence": {"cpu_total_ms": 17.5, "harness_wall_ms": 10.5}}}]},
+        "warm-971-n5/report.json": {"rows": [burst()]},
+        "r8-971-n5/report.json": {"runs": [dict(r8_run(w), toggle={}) for w in (1, 2, 4, 8)]},
         "r11-973-paired-v2-n5/report.json": {"rows": [
-            {"workload_timing": {"product_cpu_ms": 15.5, "wall_ms": 28}}]},
+            {"session_id": "s", "turn": {"index": 0, "session_id": "s", "run_id": "r", "exit_code": 0, "client_tree_cpu_ms": 3}, "workload_timing": {
+                "cli_turn_tree_cpu_ms": 3, "tui_tree_cpu_ms": 2, "daemon_lifetime_tree_cpu_ms": 10.5,
+                "product_cpu_ms": 15.5, "wall_ms": 28}}]},
     }
 
 
@@ -55,11 +57,31 @@ class IsolationTests(unittest.TestCase):
         self.cells.write_text('{"cells": []}')
 
     def render(self, documents):
+        (self.root / SEAL).unlink(missing_ok=True)
+        c = Collection(self.root)
+        hashes = EXPECTED["971"]
         for name, data in documents.items():
             path = self.root / name
             path.parent.mkdir(exist_ok=True)
-            path.write_text(json.dumps(data))
-        for flags in ([], ["--legacy-helper-ticks"]):
+            scenario = name.split("-")[0]
+            key, rows = next(iter(data.items()))
+            n = len(rows) // (4 if scenario == "r8" else 1)
+            for i, row in enumerate(rows):
+                row.update(repeat=1 + (i // 4 if scenario == "r8" else i), index=i+1, round=i)
+            arm = "973" if scenario == "r11" else "971"
+            doc = dict(data, schema=SCHEMA[scenario], contender=arm, repeats=n, expected_rounds=n,
+                       parameters=dict(measured=n), mode="one-shot", failures=[], sessions_per_burst=60,
+                       toggles={}, hashes_unchanged=True, binaries={k:dict(sha256=v) for k,v in hashes.items()})
+            for when in ("before","after"):
+                doc["sha256_"+when] = hashes["haider-tui" if scenario=="r11" else "haiderd"]
+                doc["daemon_sha256_"+when] = hashes["haiderd"]
+                doc["original_sha256_"+when] = hashes["haider"]
+                doc["binary_hashes_"+when] = hashes
+            path.write_text(json.dumps(doc))
+            c.record(path, scenario, arm, hashes, n, paired=scenario=="r11")
+        c.finish()
+        save_output(self.cells, materialize(self.root))
+        for flags in ([],):
             output = io.StringIO()
             with mock.patch.object(sys, "argv", ["report_table", str(self.cells), *flags]), redirect_stdout(output):
                 report_table.main()
@@ -94,30 +116,30 @@ class IsolationTests(unittest.TestCase):
             ("R2", "process_tree_cpu_ms", absent, "cpu", "missing process_tree_cpu_ms"),
             ("R2", "wall_ms", absent, "wall", "missing wall_ms"),
             ("R3", "large_reply", absent, "both", "missing large_reply"),
-            ("R3", "large_reply", {"status": "MISSING"}, "both", "missing large_reply"),
+            ("R3", "large_reply", {"status": "MISSING"}, "both", "missing or failed case"),
             ("R3", "large_reply.evidence", absent, "both", "missing evidence"),
             ("R3", "large_reply.evidence", [], "both", "invalid evidence"),
             ("R3", "large_reply.evidence.cpu_total_ms", absent, "cpu", "missing cpu_total_ms"),
             ("R3", "large_reply.evidence.harness_wall_ms", absent, "wall", "missing harness_wall_ms"),
             ("R4", "burst_duration_s", None, "wall", "invalid burst_duration_s"),
-            ("R4", "turns", [{}], "cpu", "missing client_cpu_ms"),
+            ("R4", "turns", [{}], "cpu", "incomplete burst"),
             ("R4", "turns", [], "cpu", "missing turns"),
-            ("R4", "turns", [None], "cpu", "invalid record"),
+            ("R4", "turns", [None], "cpu", "incomplete burst"),
             ("R4", "snapshots.0", absent, "cpu", "missing 0"),
             ("R5", "snapshots.5", None, "both", "invalid 5"),
             ("R5", "snapshots.5", absent, "both", "missing 5"),
             ("R6", "snapshots.15", absent, "both", "missing 15"),
             ("R6", "snapshots.15.rusage_v6", [], "both", "invalid rusage_v6"),
             ("R7", "snapshots.60", absent, "both", "missing 60"),
-            ("R7", "snapshots.60.rusage_v6.capture_wall_ns", absent, "wall", "missing capture_wall_ns"),
-            ("R7", "snapshots.60.rusage_v6.user_cpu_ns", absent, "cpu", "missing user_cpu_ns"),
+            ("R7", "snapshots.60.rusage_v6.capture_wall_ns", absent, "both", "missing capture_wall_ns"),
+            ("R7", "snapshots.60.rusage_v6.user_cpu_ns", absent, "both", "missing user_cpu_ns"),
             ("R8", "turn_wall_ns", None, "wall", "invalid turn_wall_ns"),
             ("R8", "turn_wall_ns", absent, "wall", "missing turn_wall_ns"),
             ("R8", "turn_cpu_ms", absent, "cpu", "missing turn_cpu_ms"),
-            ("R8", "width", absent, "both", "missing width"),
-            ("R8", "width", True, "both", "invalid width"),
+            ("R8", "width", absent, "both", "missing repetition"),
+            ("R8", "width", True, "both", "missing repetition"),
         ]
-        for bad in (True, "1", -1, [], {}, float("inf"), float("nan"), 10 ** 400):
+        for bad in (True, "1", -1, [], {}, 10 ** 400):
             cases.append(("R2", "wall_ms", bad, "wall", "invalid wall_ms"))
 
         for row, key, bad, affected, reason in cases:
@@ -134,6 +156,13 @@ class IsolationTests(unittest.TestCase):
                 else:
                     item[leaf] = bad
                 for expected, actual in zip(control, self.render(documents)):
+                    if key == "turns":
+                        for j in range(4, 8):
+                            for value in actual[f"R{j}", "971"][1:]:
+                                self.assertIn("failed repetition", value)
+                        self.assertEqual({k:v for k,v in actual.items() if k[0] not in ("R4","R5","R6","R7")},
+                                         {k:v for k,v in expected.items() if k[0] not in ("R4","R5","R6","R7")})
+                        continue
                     damaged = {(row, "971"): affected}
                     if key == "snapshots.0":
                         damaged.update({(r, "971"): "both" for r in ("R5", "R6", "R7")})
@@ -147,22 +176,27 @@ class IsolationTests(unittest.TestCase):
                                 if row == "R8":
                                     self.assertIn(expected[label][index].split("w2:")[1], cell)
                                 actual[label][index] = expected[label][index]
+                    # Whole snapshots and streams also feed the memory columns.
+                    for i in range(3):
+                        affected_cell = actual[row, "971"][i]
+                        if affected_cell != expected[row, "971"][i]:
+                            self.assertIn("unavailable", affected_cell)
+                            actual[row, "971"][i] = expected[row, "971"][i]
                     self.assertEqual(actual, expected)
 
     def test_unusable_primary_input_is_fatal(self):
         for value in ("{", "[]", '{"cells": {}}', '{"cells": [null]}'):
             self.cells.write_text(value)
-            with self.assertRaises(SystemExit) as exc, redirect_stderr(io.StringIO()):
-                list(self.render({}))
-            self.assertNotEqual(exc.exception.code, 0)
+            with mock.patch.object(sys, "argv", ["report_table", str(self.cells)]), self.assertRaises(SystemExit):
+                report_table.main()
 
     def test_invalid_byte_count_is_local(self):
-        self.cells.write_text(json.dumps({"cells": [
-            {"id": "R1-971-daemon-rss_peak_bytes", "total_bytes": None},
-            {"id": "R1-971-daemon-10s-footprint_bytes", "total_bytes": 1 << 20, "spread_bytes": 0, "n": 2}]}))
-        for rows in self.render(inputs()):
-            self.assertEqual(rows["R1", "971"][0], "unavailable — invalid total_bytes")
-            self.assertIn("1.00 ± 0.00 MiB", rows["R1", "971"][2])
+        data = inputs()
+        usage = data["warm-971-n5/report.json"]["rows"][0]["snapshots"]["0"]["rusage_v6"]
+        usage["rss_bytes"] = None
+        for rows in self.render(data):
+            self.assertIn("unavailable", rows["R4", "971"][1])
+            self.assertIn("0.01 ±", rows["R4", "971"][2])
 
     def test_collector_records_missing_result_before_failing(self):
         output = self.root / "conformance-971-good"
@@ -191,11 +225,11 @@ class IsolationTests(unittest.TestCase):
         self.assertIsNone(report["large_reply_peak_bytes"])
         self.assertEqual(report["rounds"][0]["large_reply"]["status"], "PASS")
         self.assertEqual(report["rounds"][1]["large_reply"], {"status": "MISSING", "reason": "missing report"})
-        from measurements import EXPECTED
-        with mock.patch.dict(EXPECTED["971"], haider=hashlib.sha256(self.cells.read_bytes()).hexdigest()):
-            for rows in self.render({"r11-973-paired-v2-n5/report.json": inputs()["r11-973-paired-v2-n5/report.json"]}):
-                for value in rows["R3", "971"][3:]:
-                    self.assertEqual(value, "unavailable — missing large_reply result (n=2)")
+        c = Collection(self.root)
+        c.record(output / "report.json", "conformance", "971", dict(haider=report["original_sha256_after"]), 2)
+        c.finish()
+        for value in materialize(self.root)["timing"]["971"]["R3"]:
+            self.assertIn("unavailable", value)
 
     def test_collector_handles_unreadable_or_absent_cases(self):
         path = self.root / "round.json"

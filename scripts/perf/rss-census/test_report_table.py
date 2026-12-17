@@ -16,7 +16,9 @@ import tempfile
 import time
 import unittest
 
-from report_table import replay_wall_ms, snapshot_cpu_ms
+from measurements import elapsed, snapshot_cpu_ms, Group, VERSIONS, SIZES, EXPECTED
+from materialize import materialize
+from run_seal import Collection, SCHEMA, save_output
 from snapshot import parse_regions
 from time_units import time_ms, time_record
 
@@ -25,55 +27,34 @@ TIMEBASE = {"mach_timebase_numer": 125, "mach_timebase_denom": 3}
 
 
 class ReportTimingTests(unittest.TestCase):
-    def report(self, sample, *, helper=None, other_rows=False, helper_timebase=TIMEBASE):
+    def report(self, sample, *, helper=None, helper_timebase=TIMEBASE):
         with tempfile.TemporaryDirectory() as temporary:
             raw = Path(temporary)
-            (raw / "cells.json").write_text('{"cells": []}')
-            # This sidecar belongs to the helper, not the R10 CPU collector.
+            c = Collection(raw)
             if helper_timebase is not None:
                 (raw / "helper-timebase-correction.json").write_text(json.dumps(helper_timebase))
-            stream = raw / "samples.json"
-            stream.write_text(json.dumps([
-                {"monotonic_ns": value, "time_fields": {
-                    "monotonic_ns": time_record("nanoseconds", "time.monotonic_ns")}}
-                for value in (1_000_000, 6_500_000)
-            ]))
-            for version in ("971", "972", "973"):
-                for count in (1000, 50000):
+            for version in VERSIONS:
+                builds = EXPECTED.get(version, EXPECTED["971"])
+                for count in SIZES:
                     path = raw / f"tui-{version}-{count}"
                     path.mkdir()
-                    (path / "summary.json").write_text(json.dumps({
-                        "fixture_only": True,
-                        "samples": [{**sample, "rss_census_samples_path": str(stream)}]}))
+                    data = dict(sample, run=1, tui_replay_rows=count, tui_sha256=builds["haider-tui"])
+                    summary = path / "summary.json"
+                    summary.write_text(json.dumps(dict(schema=SCHEMA["tui"], runs=1, samples=[data])))
+                    c.record(summary, "tui", version, builds, 1, size=count)
                 if helper is not None:
                     path = raw / f"r1-{version}-n5"
                     path.mkdir()
-                    (path / "report.json").write_text(json.dumps({"runs": [{
-                        "snapshots": {"10s": helper}, "samples": json.loads(stream.read_text())}]}))
-                if other_rows:
-                    (raw / f"r2-{version}.json").write_text(json.dumps({"samples": [
-                        {"process_tree_cpu_ms": 12.5, "wall_ms": 25.0}]}))
-                    path = raw / f"conformance-{version}-good"
-                    path.mkdir()
-                    (path / "report.json").write_text(json.dumps({"rounds": [
-                        {"large_reply": {"evidence": {"cpu_total_ms": 13.5, "harness_wall_ms": 26.0}}}]}))
-                    path = raw / f"r8-{version}-n5"
-                    path.mkdir()
-                    (path / "report.json").write_text(json.dumps({"runs": [
-                        {"width": width, "turn_cpu_ms": 14.5, "turn_wall_ns": 27_000_000}
-                        for width in (1, 2, 4, 8)]}))
-                    for row in ("r9", "r11"):
-                        path = raw / f"{row}-{version}-paired-v2-n5"
-                        path.mkdir()
-                        (path / "report.json").write_text(json.dumps({"rows": [
-                            {"workload_timing": {"product_cpu_ms": 15.5, "wall_ms": 28.0}}]}))
-            outputs = []
-            for flags in ([], ["--legacy-helper-ticks"]):
-                done = subprocess.run([sys.executable, "-B", str(HERE / "report_table.py"),
-                                       str(raw / "cells.json"), *flags],
-                                      capture_output=True, text=True, check=True)
-                outputs.append(done.stdout)
-            return outputs
+                    report = path / "report.json"
+                    report.write_text(json.dumps(dict(schema=SCHEMA["r1"], repeats=1, contender=version,
+                        binary_hashes_before=builds, binary_hashes_after=builds, hashes_unchanged=True,
+                        runs=[dict(repeat=1, snapshots={"10s":helper})])))
+                    c.record(report, "r1", version, builds, 1)
+            c.finish()
+            save_output(raw / "cells.json", materialize(raw))
+            done = subprocess.run([sys.executable, "-B", str(HERE / "report_table.py"),
+                                   str(raw / "cells.json")], capture_output=True, text=True, check=True)
+            return [done.stdout]
 
     def assert_r10_cpu(self, sample, expected_ms):
         for output in self.report(sample):
@@ -129,8 +110,7 @@ class ReportTimingTests(unittest.TestCase):
             for row in rows:
                 self.assertEqual(row.split("|")[6].count("200.00 ± 0.00 ms TUI process"), 2)
 
-    def test_helper_record_survives_legacy_option_without_double_conversion(self):
-        import ab_report
+    def test_helper_record_does_not_double_convert(self):
         from test_snapshot import FIELDS
         raw = ("# pid=1 capture_wall_ns=1 rss_bytes=1 footprint_bytes=1 "
                "user_cpu_ns=125000 system_cpu_ns=250000 cpu_unit=nanoseconds "
@@ -139,41 +119,24 @@ class ReportTimingTests(unittest.TestCase):
                + FIELDS + "\n0x0\t1\t1\t1\t0\t1\t5\t5\t0\t1\t0\t/tmp/haiderd\n")
         helper = parse_regions(raw, Path("/tmp/haiderd"))
         self.assertEqual(snapshot_cpu_ms(helper), .375)
-        self.assertEqual(snapshot_cpu_ms(helper, TIMEBASE), .375)
-        self.assertEqual(ab_report.cpu_ms(helper), .375)
-        self.assertEqual(ab_report.fmt([ab_report.cpu_ms(helper)], "ms"), "0.375 ± 0.000 ms (n=1)")
+        self.assertEqual(Group([snapshot_cpu_ms(helper)]).format("ms", 3), "0.375 ± 0.000 ms (n=1)")
         for output in self.report({"cpu_total_us": 1}, helper=helper):
             rows = [line for line in output.splitlines() if line.startswith("| R1 |")]
             self.assertEqual(len(rows), 3)
             for row in rows:
                 self.assertIn("0.38 ± 0.00 ms daemon lifetime", row)
 
-    def test_old_helper_ticks_require_saved_timebase(self):
-        import ab_report
+    def test_untagged_helper_ticks_unavailable(self):
         old = {"rusage_v6": {"user_cpu_ns": 3000, "system_cpu_ns": 6000}}
         self.assertIsNone(snapshot_cpu_ms(old))
-        self.assertEqual(snapshot_cpu_ms(old, TIMEBASE), .375)
-        self.assertIsNone(snapshot_cpu_ms(old, {"mach_timebase_numer": 125}))
-        self.assertEqual(ab_report.fmt([ab_report.cpu_ms(old)], "ms"), "unavailable — unit unknown (n=1)")
-
-    def test_existing_millisecond_rows_are_unchanged(self):
-        for output in self.report({"cpu_total_us": 1}, other_rows=True):
-            for row, expected in (("R2", "12.50"), ("R3", "13.50"), ("R8", "14.50"),
-                                  ("R9", "15.50"), ("R11", "15.50")):
-                matches = [line for line in output.splitlines() if line.startswith(f"| {row} |")]
-                self.assertEqual(len(matches), 3)
-                for match in matches:
-                    self.assertIn(f"{expected} ± 0.00 ms", match.split("|")[6])
 
     def test_replay_wall_uses_recorded_sampling_interval(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "samples.json"
-            path.write_text(json.dumps([{"monotonic_ns": n, "time_fields": {
-                "monotonic_ns": time_record("nanoseconds", "time.monotonic_ns")}}
-                for n in (1_000_000, 6_500_000)]))
-            self.assertEqual(replay_wall_ms({"samples": [{"rss_census_samples_path": str(path)}]}), [5.5])
-            path.write_text(json.dumps([{"monotonic_ns": n} for n in (1_000_000, 6_500_000)]))
-            self.assertEqual(replay_wall_ms({"samples": [{"rss_census_samples_path": str(path)}]}), [None])
+        readings = [dict(pid=1, monotonic_ns=n, time_fields={
+            "monotonic_ns": time_record("nanoseconds", "time.monotonic_ns")})
+                    for n in (1_000_000, 6_500_000)]
+        self.assertEqual(elapsed(readings), 5.5)
+        del readings[0]["time_fields"]
+        self.assertTrue(Group([readings]).map(elapsed).reason)
 
     def test_unit_conversion_does_not_depend_on_field_name(self):
         for unit, value in (("nanoseconds", 200_000_000), ("microseconds", 200_000),

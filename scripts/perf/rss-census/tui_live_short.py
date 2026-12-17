@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from run_seal import SCHEMA, completed_turn
+
 import argparse
 import fcntl
 import hashlib
@@ -13,7 +15,7 @@ import pty
 import select
 import shutil
 import signal
-import statistics
+from time_units import CPU_KEYS, exact, median_mad, reading, time_ms
 import struct
 import sys
 import tempfile
@@ -25,8 +27,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "scripts/qa-gate"))
 from turnperf_support import (  # noqa: E402
-    FakeProvider, ThrowawayProfile, assert_provider_ledger, validate_jsonl,
-    wait_session_idle, run_arguments, process_cpu_times,
+    FakeProvider, ThrowawayProfile, assert_provider_ledger,
+    wait_session_idle, run_arguments,
 )
 sys.path.insert(0, str(HERE))
 from measure import Sampler, snapshot, slot_state  # noqa: E402
@@ -60,20 +62,14 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def median_mad(values: list[int]) -> dict:
-    median = int(statistics.median(values))
-    return {"median": median, "mad": int(statistics.median(abs(value - median) for value in values)),
-            "min": min(values), "max": max(values)}
-
-
 def workload_timing(turns: list[dict], tui: dict, started_ns: int) -> dict:
     """B-style product CPU through settle; helper/provider CPU is excluded."""
-    cli_cpu_ms = sum(turn["client_tree_cpu_ms"] for turn in turns)
-    return {"cli_turn_tree_cpu_ms": cli_cpu_ms,
-            "tui_tree_cpu_ms": tui["checkpoint_cpu"]["tui_tree_cpu_ms"],
-            "daemon_lifetime_tree_cpu_ms": tui["checkpoint_cpu"]["daemon_lifetime_tree_cpu_ms"],
-            "product_cpu_ms": cli_cpu_ms + sum(tui["checkpoint_cpu"].values()),
-            "wall_ms": (tui["checkpoint_monotonic_ns"] - started_ns) / 1e6,
+    parts = {k: exact(tui["checkpoint_cpu"][k]) for k in ("tui_tree_cpu_ns", "daemon_lifetime_tree_cpu_ns")}
+    cli = sum(round(exact(turn["client_tree_cpu_ms"]) * 10**6) for turn in turns)
+    return {"cli_turn_tree_cpu_ns": cli, "tui_tree_cpu_ns": parts["tui_tree_cpu_ns"],
+            "daemon_lifetime_tree_cpu_ns": parts["daemon_lifetime_tree_cpu_ns"],
+            "product_cpu_ns": cli + sum(parts.values()),
+            "wall_ns": tui["checkpoint_monotonic_ns"] - started_ns,
             "scope": "turn CLIs including reaped children + TUI and daemon lifetime CPU through paint/settle; wall starts before the first turn; profile-bootstrap/status CLIs and helper/provider CPU excluded"}
 
 
@@ -138,12 +134,11 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                         raise RuntimeError("TUI exited during settle")
                     output.extend(chunk)
             checkpoint_ns = time.monotonic_ns()
-            tui_cpu = process_cpu_times(child)
-            daemon_cpu = process_cpu_times(companion_pid)
-            checkpoint_cpu = {
-                "tui_tree_cpu_ms": tui_cpu.self_ms + tui_cpu.reaped_children_ms,
-                "daemon_lifetime_tree_cpu_ms": daemon_cpu.self_ms + daemon_cpu.reaped_children_ms,
-            }
+            def lifetime_ns(pid):
+                sample = reading(pid)
+                return round(sum(time_ms(sample, k) for k in CPU_KEYS) * 10**6)
+            checkpoint_cpu = {"tui_tree_cpu_ns": lifetime_ns(child),
+                              "daemon_lifetime_tree_cpu_ns": lifetime_ns(companion_pid)}
             settled = snapshot(args.helper, child, args.tui_binary,
                                args.output / f"tui-{index}-settled.json", False)
             daemon_settled = snapshot(args.helper, companion_pid,
@@ -225,13 +220,9 @@ def one(args: argparse.Namespace, index: int) -> dict:
                 (args.output / f"turn-{index}-{turn_index}.jsonl").write_text(result.stdout)
                 if result.returncode or result.timed_out:
                     raise RuntimeError(f"turn {turn_index} exit={result.returncode}: {result.stderr[-250:]}")
-                parsed = validate_jsonl(result.stdout, "single", continuation=session_id is not None)
-                terminal = parsed["events"][-1]
-                if (terminal.get("session_id") != parsed["session_id"]
-                        or terminal.get("run_id") != parsed["run_id"]
-                        or parsed["accepted"].get("run_id", parsed["run_id"]) != parsed["run_id"]
-                        or terminal["payload"].get("state") != "done"):
-                    raise RuntimeError("terminal run or session does not match the accepted turn")
+                parsed = completed_turn(result.stdout, "single", session_id is not None)
+                if any(t["run_id"] == parsed["run_id"] for t in row["turns"]):
+                    raise RuntimeError("repeated run")
                 if session_id is not None and parsed["session_id"] != session_id:
                     raise RuntimeError("follow-up turn created another session")
                 session_id = parsed["session_id"]
@@ -285,7 +276,7 @@ def main() -> None:
         print(f"R9 repeat={index} TUI peak={row['tui']['sampled_peak_rss_bytes']}", flush=True)
     after = digest(args.tui_binary)
     daemon_after = digest(args.tui_binary.parent / "haiderd")
-    report = {"schema": "rss-census-tui-live-v1", "binary": str(args.tui_binary),
+    report = {"schema": SCHEMA["r9"], "binary": str(args.tui_binary),
               "image_draft_mode": args.image,
               "sha256_before": before, "sha256_after": after,
               "daemon_sha256_before": daemon_before, "daemon_sha256_after": daemon_after,

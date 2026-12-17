@@ -53,6 +53,11 @@ def parse_region_lines(
             metadata[key] = value
     if not REQUIRED.issubset(metadata):
         return None, "metadata lacks one or more required counters"
+    for key, expected in (("capture_wall_unit", "nanoseconds"),
+                          ("capture_wall_source", "clock_gettime(CLOCK_REALTIME)"),
+                          ("cpu_unit", "nanoseconds"), ("cpu_source", "proc_pid_rusage(RUSAGE_INFO_V6)")):
+        if key in metadata and metadata[key] != expected:
+            return None, f"conflicting {key}"
     if expected_pid is not None and metadata["pid"] != expected_pid:
         return None, f"metadata does not name requested pid={expected_pid}"
     if lines[1] != REGION_SNAPSHOT_HEADER:

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from run_seal import SCHEMA, completed_turn
+
 import argparse
 import base64
 import hashlib
@@ -11,7 +13,7 @@ import json
 import os
 from pathlib import Path
 import shutil
-import statistics
+from time_units import median_mad
 import sys
 import tempfile
 import threading
@@ -20,7 +22,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts/qa-gate"))
 from turnperf_support import (  # noqa: E402
-    PROVIDER_ID, MODEL_ID, ThrowawayProfile, validate_jsonl, wait_session_idle,
+    PROVIDER_ID, MODEL_ID, ThrowawayProfile, wait_session_idle,
 )
 from tui_live_short import digest, pty_probe, write_png, workload_timing  # noqa: E402
 from measure import slot_state  # noqa: E402
@@ -116,12 +118,6 @@ class FakeAnthropic:
         self.thread.join(timeout=2)
 
 
-def median_mad(values: list[int]) -> dict:
-    median = int(statistics.median(values))
-    return {"median": median, "mad": int(statistics.median(abs(v - median) for v in values)),
-            "min": min(values), "max": max(values)}
-
-
 def one(args: argparse.Namespace, index: int, row: dict) -> None:
     root = Path(tempfile.mkdtemp(prefix="rc.", dir="/tmp"))
     row.update(root=str(root), load_1m_start=os.getloadavg()[0], slot_state_start=slot_state())
@@ -151,8 +147,9 @@ def one(args: argparse.Namespace, index: int, row: dict) -> None:
                            "stderr_tail": result.stderr[-500:]}
             if result.returncode or result.timed_out:
                 raise RuntimeError(f"image turn failed {result.returncode}: {result.stderr[-500:]}")
-            parsed = validate_jsonl(result.stdout, "single")
+            parsed = completed_turn(result.stdout, "single")
             row["session_id"] = parsed["session_id"]
+            row["turn"].update(index=0, session_id=parsed["session_id"], run_id=parsed["run_id"])
             wait_session_idle(profile, parsed["session_id"])
             row["provider_requests"] = provider.requests
             image_blocks = [block for request in provider.requests for block in request["image_blocks"]]
@@ -202,7 +199,7 @@ def main() -> None:
         print(f"R11 repeat={index} TUI peak={row['tui']['sampled_peak_rss_bytes']}", flush=True)
     after = digest(args.tui_binary)
     daemon_after = digest(args.tui_binary.parent / "haiderd")
-    report = {"schema": "rss-census-tui-image-v1", "binary": str(args.tui_binary),
+    report = {"schema": SCHEMA["r11"], "binary": str(args.tui_binary),
               "sha256_before": before, "sha256_after": after,
               "daemon_sha256_before": daemon_before, "daemon_sha256_after": daemon_after,
               "hashes_unchanged": before == after and daemon_before == daemon_after,

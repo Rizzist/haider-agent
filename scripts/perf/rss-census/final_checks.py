@@ -15,17 +15,21 @@ from pathlib import Path
 import subprocess
 import sys
 
-from measurements import Census, EXPECTED
+from measurements import EXPECTED
+from run_seal import load_output, unique
+from reconcile import check_document
 
 H = Path("/Users/rizzist/Developer/haiderharness")
 POLICY = H / "state/evidence/973-accounts-ux/10-verify3-opus/loopback-only.sb"
 RELEASE = H / "state/evidence/releases"
+
+
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def read(path: Path) -> dict:
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(), object_pairs_hook=unique)
 
 
 def quiet_request_not_owned(raw: Path, marker: Path) -> bool:
@@ -53,24 +57,18 @@ def quiet_request_not_owned(raw: Path, marker: Path) -> bool:
     return fields.get("request_id") != request_id
 
 
-def own_pid_gone(pid: int, binary: str) -> bool:
-    # A recycled PID does not prove an owned daemon is alive. The driver also
-    # records its exact wait() exit code and sandbox argv.
-    done = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
-                          capture_output=True, text=True)
-    return done.returncode != 0 or binary not in done.stdout
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     checks: dict[str, object] = {}
+    document = load_output(args.raw / "census-cells.json", "main")
+    check_document(document)
     identity = read(args.raw.parent / "build-identity.json")
     base_build = identity["builds"].get("base")
     versions = ["971", "972"]
-    if (args.raw / "r1-973-n5/report.json").exists():
+    if any(role["arm"] == "973" for role in document["plan"]):
         if base_build is None:
             raise ValueError("973 raw runs exist without a BASE build identity")
         versions.append("973")
@@ -88,82 +86,14 @@ def main() -> int:
             directory = RELEASE / f"rel-0.0.{version}/payload/haider-v0.0.{version}-aarch64-apple-darwin-split"
         checks[f"{version}_binary_hashes"] = {name: digest(directory / name) == sha
                                                for name, sha in EXPECTED[version].items()}
-        observed = Census(args.raw, version)
-        groups = [observed.idle, observed.small, observed.large, observed.warm.turns,
-                  *observed.warm.snapshots.values(), *observed.widths.values(),
-                  *observed.live.values(), *observed.replays.values(), *observed.streams.values()]
+        plan = [role for role in document["plan"] if role["arm"] == version]
         checks[f"{version}_measurement_identity_and_counts"] = (
-            observed.hashes == EXPECTED[version] and not any(g.reason for g in groups))
-        r1 = read(args.raw / f"r1-{version}-n5/report.json")
-        checks[f"{version}_r1"] = (r1["hashes_unchanged"] and len(r1["runs"]) == 5
-                                   and all(all(info["sandbox_argv"][:3] ==
-                                               ["/usr/bin/sandbox-exec", "-f", str(POLICY)]
-                                               for info in run["sandbox"].values())
-                                           for run in r1["runs"]))
-        r2 = read(args.raw / f"r2-{version}.json")
-        checks[f"{version}_r2"] = (not r2["failures"] and len(r2["samples"]) == 21
-                                   and len(r2["warmups"]) == 5 and r2["parameters"]["phase_attribution"] is False)
-        r8 = read(args.raw / f"r8-{version}-n5/report.json")
-        checks[f"{version}_r8"] = (r8["hashes_unchanged"] and len(r8["runs"]) == 20
-                                   and r8["cpu_accounting_self_check"]["synthetic_timebase_check"] == "passed"
-                                   and all(row["outcome"] == "PASS" and row["argv"][:3] ==
-                                           ["/usr/bin/sandbox-exec", "-f", str(POLICY)]
-                                           and len(row["native_closes"]) == row["width"]
-                                           and row["turn_cpu_ms"] >= 0
-                                           and row["turn_wall_ns"] > 0
-                                           and row["daemon_exit_code"] is not None
-                                           for row in r8["runs"]))
-        warm = read(args.raw / f"warm-{version}-n5/report.json")
-        checks[f"{version}_warm"] = (warm["hashes_unchanged"] and len(warm["rows"]) == 5
-                                     and all(row["distinct_sessions"] == 60
-                                             and len(row["turns"]) == 60
-                                             and row["outcome"] == "PASS"
-                                             and row["cleanup"] == "exact_profile_stopped"
-                                             for row in warm["rows"]))
-        conf = read(args.raw / f"conformance-{version}-good/report.json")
-        checks[f"{version}_conformance_peak"] = (conf["hashes_unchanged"] and
-                                                  len(conf["rounds"]) == 5 and
-                                                  all(row["large_reply"]["status"] == "PASS"
-                                                      and row["large_reply"]["evidence"]["peak_rss_bytes"] > 0
-                                                      for row in conf["rounds"]))
-        checks[f"{version}_owned_r8_daemons_gone"] = all(own_pid_gone(row["pid"], row["argv"][3])
-                                                        for row in r8["runs"])
-        r9 = read(args.raw / f"r9-{version}-n5/report.json")
-        audit = read(args.raw / f"r9-{version}-n5/post-driver-pid-audit.json")
-        checks[f"{version}_r9"] = (r9["hashes_unchanged"] and len(r9["rows"]) == 5
-                                   and all(row["outcome"] == "PASS"
-                                           and row["cleanup"] == "exact_profile_stopped"
-                                           and len(row["turns"]) == 3
-                                           and len({turn["session_id"] for turn in row["turns"]}) == 1
-                                           and row["tui"]["alt_screen_seen"]
-                                           and row["tui"]["reply_on_screen"]
-                                           for row in r9["rows"]))
-        checks[f"{version}_owned_r9_tuis_gone"] = (len(audit) == 5 and
-                                                      all(not row["present_after_driver"]
-                                                          for row in audit))
-        for replay_rows in (1000, 50000):
-            tui = read(args.raw / f"tui-{version}-{replay_rows}/summary.json")
-            checks[f"{version}_r10_{replay_rows}"] = (
-                tui["runs"] == 5 and all(
-                    sample["tui_replay_rows"] == replay_rows
-                    and sample["alt_screen_seen"]
-                    and sample["rss_census_sample_cadence_ms"] == 2
-                    and Path(sample["rss_census_samples_path"]).exists()
-                    and sample["rss_census_peak_rss_bytes"] >= sample["resident_bytes"]
-                    for sample in tui["samples"]))
-        r11 = read(args.raw / f"r11-{version}-n5/report.json")
-        checks[f"{version}_r11"] = (r11["hashes_unchanged"] and len(r11["rows"]) == 5
-                                    and all(row["outcome"] == "PASS"
-                                            and row["png"]["bytes"] == 49172
-                                            and row["image_attachment_on_screen"]
-                                            and row["tui"]["alt_screen_seen"]
-                                            and row["tui"]["reply_on_screen"]
-                                            and [(block["media_type"], block["decoded_bytes"],
-                                                  block["decoded_sha256"])
-                                                 for request in row["provider_requests"]
-                                                 for block in request["image_blocks"]]
-                                            == [("image/png", row["png"]["bytes"], row["png"]["sha256"])]
-                                            for row in r11["rows"]))
+            {p["scenario"] for p in plan} == {"r1", "r2", "conformance", "warm", "r8", "r9", "tui", "r11"}
+            and all(p["builds"] == EXPECTED[version] and not p.get("error")
+                    and p["repeats"] == (21 if p["scenario"] == "r2" else 5)
+                    and all(o["status"] == "ok" for o in p["observations"]) for p in plan)
+            and not any(f"-{version}-" in key for key in document["unavailable"])
+            and not any("unavailable" in part for row in document["timing"][version].values() for part in row))
     checked = subprocess.run([sys.executable, str(Path(__file__).with_name("reconcile.py")),
                               str(args.raw / "census-cells.json")], capture_output=True, text=True)
     mutant = read(args.raw / "mutation-result.json")

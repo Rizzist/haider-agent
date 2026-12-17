@@ -6,21 +6,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from measurements import (
-    Census, OFFSETS, SIZES, VERSIONS, WIDTHS, Unavailable, count, elapsed, field,
-    number, read_json, replay_stream, sequence, snapshot_cpu_ms, time_ms,
-)
+from measurements import (OFFSETS, SIZES, VERSIONS, WIDTHS, elapsed, field, number, replay_cpu,
+                          sequence, snapshot_cpu_ms, width_cpu, width_wall)
+from fractions import Fraction
+from time_units import fixed
+from run_seal import load_output, MISMATCH
 
 MIB = 1 << 20
-
-
-def replay_wall_ms(summary):
-    def wall(sample):
-        try:
-            return elapsed(replay_stream(sample))
-        except Unavailable:
-            return None
-    return list(map(wall, summary["samples"]))
 
 
 def timing(data, row):
@@ -29,7 +21,7 @@ def timing(data, row):
             snap = field(run, "snapshots", "10s")
             for key in ("user_cpu_ns", "system_cpu_ns"):
                 number(snap, "rusage_v6", key)
-            return snapshot_cpu_ms(snap, data.legacy)
+            return snapshot_cpu_ms(snap)
         return (data.idle.map(cpu).format("ms daemon lifetime at +10s"),
                 data.idle.map(lambda r: elapsed(sequence(r, "samples"))).format("ms idle sampling window"))
     if row == "R2":
@@ -47,37 +39,32 @@ def timing(data, row):
     if row == "R8":
         def widths(read, unit):
             return "; ".join(f"w{w}: {group.map(read).format(unit)}" for w, group in data.widths.items())
-        return (widths(lambda r: number(r, "turn_cpu_ms"), "ms process+reaped children"),
-                widths(lambda r: number(r, "turn_wall_ns") / 1e6, "ms turns"))
+        return (widths(width_cpu, "ms process+reaped children"),
+                widths(width_wall, "ms turns"))
     if row == "R10":
         return ("; ".join(f"{n} rows: " + data.replays[n].map(
-                    lambda s: time_ms(s, "cpu_total_us")).format("ms TUI process") for n in SIZES),
+                    replay_cpu).format("ms TUI process") for n in SIZES),
                 "; ".join(f"{n} rows: " + data.streams[n].map(
                     elapsed).format("ms replay sampling window") for n in SIZES))
     return data.live_timing(row)
 
 
-def memory(row, data, cells, unavailable):
-    version = data.version
+def memory_value(key, cells, unavailable, digits=2, suffix=""):
+    cell = cells.get(key)
+    if cell is None:
+        reason = unavailable.get(key, "missing measurement")
+        return ("unavailable: " if reason == MISMATCH else "unavailable — ") + reason
+    mid, mad = [fixed(Fraction(cell[k], MIB), digits) for k in ("total_bytes", "spread_bytes")]
+    source = ""
+    if digits == 2 and cell["metric"] == "rss_peak_bytes":
+        source = " wait4" if cell.get("peak_source") == "wait4_high_water" else " sampled"
+    return f"{mid} ± {mad} MiB (n={cell['n']}{source}){suffix}"
+
+
+def memory(row, version, cells, unavailable):
     def value(name, metric, suffix=""):
         key = f"{row}-{version}-{name}-{metric}_bytes"
-        cell = cells.get(key)
-        if cell is None:
-            return "unavailable — " + str(unavailable.get(key, "missing measurement"))
-        if data.strict or "binary_sha256" in cell:
-            expected = data.tui if row in ("R9", "R10", "R11") else data.client if name == "client" else data.daemon
-            if not expected or cell.get("binary_sha256") != expected:
-                return "unavailable — cell build hash mismatch"
-        try:
-            total = number(cell, "total_bytes")
-            spread = number(cell, "spread_bytes")
-            n = count(field(cell, "n"), "n")
-        except Unavailable as error:
-            return f"unavailable — {error}"
-        source = ""
-        if metric == "rss_peak":
-            source = " wait4" if cell.get("peak_source") == "wait4_high_water" else " sampled"
-        return f"{total/MIB:.2f} ± {spread/MIB:.2f} MiB (n={n}{source}){suffix}"
+        return memory_value(key, cells, unavailable, suffix=suffix)
 
     def triple(name, settled=None):
         return [value(name, "rss_peak"), value(settled or name, "rss_settled"),
@@ -89,8 +76,7 @@ def memory(row, data, cells, unavailable):
         return ["; ".join(f"{label}: {parts[i]}" for label, parts in groups) for i in range(3)]
     if row in ("R9", "R11"):
         parts = triple("tui-live" if row == "R9" else "tui-image")
-        if f"{row}-{version}-tui-daemon-combined-rss_peak_bytes" in cells:
-            parts = [a + "; combined: " + b for a, b in zip(parts, triple("tui-daemon-combined"))]
+        parts = [a + "; combined: " + b for a, b in zip(parts, triple("tui-daemon-combined"))]
         return parts
     if row in ("R2", "R3"):
         peak = (value("combined", "rss_peak", " simultaneous client+daemon") if row == "R2" else
@@ -98,7 +84,7 @@ def memory(row, data, cells, unavailable):
         return [peak, "unavailable — no settle", "unavailable — no footprint"]
     offset = {"R1": 10, "R4": 0, "R5": 5, "R6": 15, "R7": 60}[row]
     parts = triple("daemon", f"daemon-{offset}s")
-    if row == "R4" and f"R4-{version}-combined-rss_peak_bytes" in cells:
+    if row == "R4":
         for name in ("client", "combined"):
             parts[0] += f"; {name}: " + value(name, "rss_peak")
     return parts
@@ -107,27 +93,15 @@ def memory(row, data, cells, unavailable):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cells", type=Path)
-    parser.add_argument("--legacy-helper-ticks", action="store_true",
-                        help="use the saved timebase only for untagged historical helper data")
-    args = parser.parse_args()
-    document = read_json(args.cells)
-    entries = document.get("cells") if isinstance(document, dict) else None
-    if not isinstance(entries, list) or not all(
-        isinstance(c, dict) and isinstance(c.get("id"), str) for c in entries
-    ):
-        parser.error("expected a cells list with string IDs")
-    cells = {c["id"]: c for c in entries}
-    unavailable = document.get("unavailable", {})
-    if len(cells) != len(entries) or not isinstance(unavailable, dict):
-        parser.error("duplicate cell or invalid availability map")
-    inputs = {v: Census(args.cells.parent, v, args.legacy_helper_ticks, strict="schema" in document) for v in VERSIONS}
+    document = load_output(parser.parse_args().cells, "main")
+    cells = {c["id"]: c for c in document["cells"]}
     print("| Row | Contender | RSS peak | RSS settled | Physical footprint | CPU (noisy, not for acceptance) | Wall (noisy, not for acceptance) |")
     print("|---|---|---|---|---|---|---|")
     for index in range(1, 12):
         row = f"R{index}"
-        for version, data in inputs.items():
-            parts = memory(row, data, cells, unavailable)
-            print("| " + " | ".join([row, version, *parts, *timing(data, row)]) + " |")
+        for version in VERSIONS:
+            parts = memory(row, version, cells, document["unavailable"])
+            print("| " + " | ".join([row, version, *parts, *document["timing"][version][row]]) + " |")
 
 
 if __name__ == "__main__":

@@ -1,68 +1,104 @@
-# Census report time units
+# Darwin RSS census
 
-Each client CPU counter and sampler timestamp has a `time_fields` record beside
-its value. The record contains `unit` and `source`. A `mach_ticks` record also
-contains the source host's `mach_timebase_numer` and `mach_timebase_denom`.
-For example:
+Run these commands from the repository root on the Mac mini. Use a disposable
+home, the harness loopback policy and local fake providers. Set
+`HAIDER_DISCOVERY_DISABLED=1`. Build the helper from
+`scripts/perf/darwin-region-snapshot.c`. Point `BIN` at the directory containing
+the measured binaries and `HELPER` at the executable helper. Use a fresh
+directory for each collection.
 
-```json
-{
-  "cpu_total_us": 4800000,
-  "time_fields": {
-    "cpu_total_us": {
-      "unit": "mach_ticks",
-      "source": "proc_pid_rusage(RUSAGE_INFO_V4).ri_user_time + ri_system_time",
-      "mach_timebase_numer": 125,
-      "mach_timebase_denom": 3
-    }
-  }
-}
+## Collect and seal
+
+For two concurrent sessions and one repetition, run
+
+```sh
+D=scripts/perf/rss-census
+python3 -B "$D/collect.py" collect --output raw --contender 973 \
+  --binary-dir "$BIN" --helper "$HELPER" --only r8 --width 2 --repeats 1
 ```
 
-The legacy field names remain compatible with existing readers. Their suffixes
-do not establish a unit. R10 converts CPU time using the sample's record:
-ticks × numerator ÷ denominator ÷ 1,000,000 gives milliseconds. Nanoseconds and
-microseconds use their recorded units directly. The report never substitutes
-the reporting machine's timebase or the helper's sidecar for R10 provenance.
-Missing or invalid provenance prints `unit unknown`, including historical
-samples. An unknown sample makes the whole summary unknown; it is not dropped
-from the median.
+Omit the last three options to run all workloads. Add `--include 971 "$BIN971"`
+and `--include 972 "$BIN972"` to measure the pinned releases in the same run.
+The full plan needs the installed conformance adapter, CLI, daemon and TUI.
+The one-shot harness measures 21 turns. Other workloads default to five
+repetitions. An R8-only run needs just the daemon and helper.
 
-The region helper already converts CPU time to nanoseconds. Its header now
-records that unit, source and timebase; `snapshot.py` preserves those records.
-The report does not apply the timebase again, even with
-`--legacy-helper-ticks`. That option applies only to old helper output without
-records and requires its saved source-host timebase to produce CPU time.
-R2, R3 and R8 use their existing millisecond inputs.
+The collector writes `run-seal.json` once. The plan lists the intended builds,
+arms, workloads, widths, replay sizes and repetitions. Each file has a relative
+path, byte count, SHA-256 and a role referring to that plan. A report can hold
+several repetitions. The seal records their positions and any missing, repeated
+or failed attempts. A cancelled turn fails its repetition. Collection can exit
+nonzero and still leave a seal for the independent results. Restart in a new
+directory after an interruption. Old reports are never resumed.
 
-R9 and R11 prefer complete paired workload timings. For TUI-only measurements,
-the report converts each run's final CPU counter and both clock readings
-using their own records before calculating the median and spread. A malformed
-record leaves the affected cell unknown. Only historical live TUI samples
-without `time_fields` use the saved source-host timebase from
-`helper-timebase-correction.json`. Both historical CPU keys stored ticks.
-The historical wall clock came from `time.monotonic_ns` and needs no ratio.
+## Materialize and report
 
-The standard and census peak memory commands use the same region validator
-as the sampler. Each capture must name the sampled daemon, include the six
-original counters and have complete region rows. The trigger and capture
-must both fall between the completed message and 30 ms later, inclusive.
-The selector ranks eligible captures by measured RSS and then capture time.
+```sh
+python3 -B "$D/materialize.py" --raw raw --output main.json
+python3 -B "$D/report_table.py" main.json
+python3 -B "$D/attribution_table.py" main.json
+python3 -B "$D/reconcile.py" main.json
+```
 
-Earlier versions of the census report divided R10 raw ticks by 1,000 and called
-the result milliseconds. Those CPU columns are invalid: on a 125/3 timebase
-they were 24 times too large, and on a 1/1 timebase 1,000 times too large. This
-correction changes reporting, not product CPU use. Old raw evidence must stay
-unchanged; re-render it as unknown unless its original unit and source-host
-timebase are recorded. No measured R10 CPU table is committed in this lane.
+The main table has 33 rows, including uncollected workloads. Attribution shows
+which components add to each memory value or difference, and how many bytes
+remain unexplained. Reconciliation checks those sums and the allowed components.
+For the four feature arms use the instrumented build and a separate directory.
 
-Run the report controls with:
+```sh
+python3 -B "$D/collect.py" collect --ab --binary-dir "$FEATURE_BIN" --helper "$HELPER" --output arms
+python3 -B "$D/ab_materialize.py" --ab-root arms --base-cells main.json --output ab.json
+python3 -B "$D/ab_report.py" ab.json
+python3 -B "$D/attribution_table.py" ab.json
+python3 -B "$D/reconcile.py" ab.json
+```
+
+Omit `--base-cells` to skip instrumentation differences. A/B needs at least
+five repetitions. Its table covers six warm offsets and four widths per arm.
+
+Only the materializer reads observations. It uses the role in the seal and
+hashes the same bytes it decodes. A changed or missing file makes its dependent
+measurements unavailable. Unlisted files cannot replace it. A diagnostic copy
+of a reading has no effect on a measurement taken from the collector report.
+Each output contains its seal hash and has a companion `.sha256` file. Keep
+them with the seal in the same relative locations. A failed output or seal
+check stops the report. Materialize again from the sealed run.
+
+## Archives and limits
+
+For an old run in the original census directory layout, use
+
+```sh
+python3 -B "$D/collect.py" seal --after-the-fact --raw old-raw
+python3 -B "$D/materialize.py" --raw old-raw --output old.json
+python3 -B "$D/report_table.py" old.json
+```
+
+Every report from such a run carries the line
+`inputs sealed after collection; identity not verified`. The importer can
+only record what remains. It cannot establish the original source or replace
+missing process IDs, units, clock endpoints or CPU components. Untagged time
+fields remain unavailable. In particular, historical R10 CPU values derived
+from the field suffix alone are invalid. Hashes detect accidental changes.
+They cannot protect against someone rewriting the files and their seal or
+replacing the outputs and checksums together.
+
+CPU and wall times are noisy. Only ordered readings of one process with
+matching clock and unit records yield an interval. Counters may stay flat.
+Mach ticks use the recorded host ratio. The region helper already reports
+nanoseconds. Warm CPU includes reaped children once where captured. Earlier
+self-only data is labelled daemon only. A simultaneous peak comes from the
+same sample. Separate maxima can only bound it. Sampled peaks can miss short
+spikes. A wait4 high-water mark cannot identify the owner within a launch tree.
+
+The two peak selectors and the sampler share the region validator. A capture
+must match the daemon PID, contain the six original counters and complete
+region rows, and agree with any declared realtime nanosecond clock. Both the
+trigger and the capture must fall within 30 ms of message completion.
+
+Run the controls with
 
 ```sh
 python3 -B -m unittest discover -s scripts/perf/rss-census -v
 python3 -B -m unittest discover -s scripts/perf -v
 ```
-
-They exercise the report CLI in both modes for 971/972/973 and both replay
-sizes. The live macOS control compares one native counter interval with
-`getrusage` within 1%; reusing it in six fixture cells is not a census campaign.
