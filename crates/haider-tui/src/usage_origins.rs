@@ -81,19 +81,26 @@ pub(crate) fn rows(
         for origin in origins.keys() {
             *labels.entry(origin_label(origin, chips)).or_insert(0_usize) += 1;
         }
-        let mut ranks = BTreeMap::new();
+        // Making room for a suffix can erase the difference between two
+        // groups. Assign each suffix once, in full origin order, and avoid
+        // any name that already includes that suffix.
+        let mut rank = 0_usize;
         for (origin, tokens) in origins {
             skills |= matches!(origin, Origin::SkillRead { .. });
             let mut label = origin_label(origin, chips);
             if labels[&label] > 1 {
-                let rank = ranks.entry(label.clone()).or_insert(0_usize);
-                *rank += 1;
-                let suffix = format!("#{rank}");
-                label = label
-                    .chars()
-                    .take(29_usize.saturating_sub(suffix.len()))
-                    .collect();
-                label.push_str(&suffix);
+                label = loop {
+                    rank += 1;
+                    let suffix = format!("#{rank}");
+                    let mut candidate: String = label
+                        .chars()
+                        .take(29_usize.saturating_sub(suffix.len()))
+                        .collect();
+                    candidate.push_str(&suffix);
+                    if !labels.contains_key(&candidate) {
+                        break candidate;
+                    }
+                };
             }
             lines.push(row(Tone::Value, token_row(&label, &tokens, compact)));
             if let Some(raw) = tokens.partial {

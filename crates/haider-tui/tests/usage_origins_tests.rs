@@ -210,6 +210,15 @@ fn origins_cannot_reveal_or_select_a_hidden_account() {
     assert!(m.usage.revealed);
 }
 
+fn project_labels(text: &str) -> std::collections::BTreeSet<String> {
+    text.lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once("Skill project")?;
+            Some(rest.split_whitespace().next()?.to_owned())
+        })
+        .collect()
+}
+
 #[test]
 fn colliding_skill_names_stay_distinct_in_both_renderers_and_tool_changes_rebuild() {
     let mut parts = ["alpha", "beta"].map(|part| {
@@ -224,17 +233,9 @@ fn colliding_skill_names_stay_distinct_in_both_renderers_and_tool_changes_rebuil
     parts[0].cache.misses.insert(Reason::ToolList, Some(2));
     let m = model("/usage origins", parts.to_vec());
     let plain = usage_plain(&m);
-    let labels = |text: &str| {
-        text.lines()
-            .filter_map(|line| {
-                let (_, rest) = line.split_once("Skill project")?;
-                Some(rest.split_whitespace().next()?.to_owned())
-            })
-            .collect::<std::collections::BTreeSet<_>>()
-    };
-    assert_eq!(labels(&plain).len(), 2, "{plain}");
+    assert_eq!(project_labels(&plain).len(), 2, "{plain}");
     for text in [plain.clone(), screen(&m, 118, 36), screen(&m, 80, 24)] {
-        assert_eq!(labels(&text), labels(&plain), "{text}");
+        assert_eq!(project_labels(&text), project_labels(&plain), "{text}");
         assert!(text.contains("2 expected rebuilds (inferred)"), "{text}");
     }
 
@@ -243,8 +244,17 @@ fn colliding_skill_names_stay_distinct_in_both_renderers_and_tool_changes_rebuil
     for i in 0..8 {
         ten.push(group("p", Origin::Workflow { id: i.to_string() }, 0));
     }
-    let narrow = screen(&model("/usage origins", ten), 80, 24);
+    let mut live = model("/usage origins", ten.clone());
+    live.mode = haider_tui::app::RuntimeMode::Live;
+    let narrow = screen(&live, 80, 24);
     assert!(narrow.contains("PROMPT CACHE"), "{narrow}");
+
+    // The demo banner takes one extra row. Scroll it out of the way.
+    let mut demo = model("/usage origins", ten);
+    assert!(screen(&demo, 80, 24).contains("demo — usage"));
+    demo.handle(key(KeyCode::Down));
+    let scrolled = screen(&demo, 80, 24);
+    assert!(scrolled.contains("PROMPT CACHE"), "{scrolled}");
 }
 
 #[test]
@@ -307,4 +317,46 @@ fn legacy_overlap_keeps_raw_fields_but_marks_unknown_totals_in_both_views() {
         }
         assert!(!text.contains("Input includes cache reads"));
     }
+}
+
+#[test]
+fn suffixes_stay_unique_when_different_shortened_names_lose_their_last_letters() {
+    let mut parts = Vec::new();
+    for tail in ["format", "formal"] {
+        for middle in ["alpha", "beta"] {
+            let name = format!("project-template-{middle}-{tail}");
+            parts.push(group("p", Origin::SkillRead { name }, 0));
+        }
+    }
+    parts.push(group(
+        "p",
+        Origin::SkillRead {
+            name: "short".into(),
+        },
+        0,
+    ));
+    let m = model("/usage origins", parts.clone());
+    let plain = usage_plain(&m);
+    let expected = project_labels(&plain);
+    assert_eq!(expected.len(), 4, "{plain}");
+    parts.reverse();
+    let reversed = model("/usage origins", parts.clone());
+    assert_eq!(usage_plain(&reversed), plain);
+    for text in [screen(&m, 118, 36), screen(&reversed, 80, 24)] {
+        assert_eq!(project_labels(&text), expected, "{text}");
+        assert!(text.contains("Skill short "), "{text}");
+        assert!(!text.contains("Skill short#"), "{text}");
+    }
+
+    // A name supplied on the wire may already include a numbered suffix.
+    parts.push(group(
+        "p",
+        Origin::SkillRead {
+            name: "project-template…form#1".into(),
+        },
+        0,
+    ));
+    let reserved = usage_plain(&model("/usage origins", parts));
+    assert_eq!(project_labels(&reserved).len(), 5, "{reserved}");
+    assert!(reserved.contains("Skill project-template…form#1 "));
 }
