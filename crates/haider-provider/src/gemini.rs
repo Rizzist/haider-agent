@@ -391,7 +391,9 @@ impl GeminiProvider {
     ) -> Result<reqwest::Request, ProviderError> {
         let request = self.request_builder().await?;
         let body = crate::serialize_prepared_json_body(prepared)?;
-        request.body(body).build().map_err(transport_error)
+        crate::request_upload::json_body(request, body)
+            .build()
+            .map_err(transport_error)
     }
 
     async fn request_builder(&self) -> Result<reqwest::RequestBuilder, ProviderError> {

@@ -57,11 +57,7 @@ impl RequestUploadBoundary {
     /// Fixed-length streaming body that marks this boundary complete at EOF
     /// or when the client drops it (cancellation, connection error).
     pub(crate) fn body(&self, bytes: Vec<u8>) -> reqwest::Body {
-        reqwest::Body::wrap_stream(RequestUploadBody {
-            bytes: Bytes::from(bytes),
-            offset: 0,
-            boundary: self.clone(),
-        })
+        reqwest::Body::wrap_stream(chunks(bytes, Some(self.clone())))
     }
 
     pub(crate) fn complete(&self) {
@@ -85,10 +81,37 @@ impl RequestUploadBoundary {
     }
 }
 
+/// Only stream a normally buffered request when a refusal page needs a
+/// delivery receipt. Keep the same Content-Length and response deadline.
+pub(super) fn json_body(
+    builder: reqwest::RequestBuilder,
+    bytes: Vec<u8>,
+) -> reqwest::RequestBuilder {
+    if crate::tool_delivery::upload_marker().is_none() {
+        return builder.body(bytes);
+    }
+    builder
+        .header(reqwest::header::CONTENT_LENGTH, bytes.len())
+        .body(reqwest::Body::wrap_stream(chunks(bytes, None)))
+}
+
+pub(super) fn chunks(
+    bytes: Vec<u8>,
+    boundary: Option<RequestUploadBoundary>,
+) -> impl Stream<Item = Result<Bytes, Infallible>> + Unpin {
+    RequestUploadBody {
+        bytes: Bytes::from(bytes),
+        offset: 0,
+        boundary,
+        uploaded: crate::tool_delivery::upload_marker(),
+    }
+}
+
 struct RequestUploadBody {
     bytes: Bytes,
     offset: usize,
-    boundary: RequestUploadBoundary,
+    boundary: Option<RequestUploadBoundary>,
+    uploaded: Option<Arc<AtomicBool>>,
 }
 
 impl Stream for RequestUploadBody {
@@ -96,7 +119,9 @@ impl Stream for RequestUploadBody {
 
     fn poll_next(mut self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.offset == self.bytes.len() {
-            self.boundary.complete();
+            if let Some(boundary) = &self.boundary {
+                boundary.complete();
+            }
             return Poll::Ready(None);
         }
         let end = self
@@ -105,12 +130,20 @@ impl Stream for RequestUploadBody {
             .min(self.bytes.len());
         let chunk = self.bytes.slice(self.offset..end);
         self.offset = end;
+        // A fixed-length body need not be polled again after the last byte.
+        if end == self.bytes.len()
+            && let Some(uploaded) = &self.uploaded
+        {
+            uploaded.store(true, Ordering::Release);
+        }
         Poll::Ready(Some(Ok(chunk)))
     }
 }
 
 impl Drop for RequestUploadBody {
     fn drop(&mut self) {
-        self.boundary.complete();
+        if let Some(boundary) = &self.boundary {
+            boundary.complete();
+        }
     }
 }

@@ -9,7 +9,7 @@
 //!   Search spools its complete match stream to a private temporary file while
 //!   retaining at most 200 matches / 8 KiB for the prompt; glob retains the
 //!   lexicographically first 500 paths and reports overflow honestly.
-//! - File freshness is session-scoped and advances only with a durably
+//! - Durable file freshness is session-scoped and advances only with a durably
 //!   journaled terminal outcome. File `fs_read`, `fs_write`, and `fs_edit`
 //!   attach a BLAKE3 digest to that outcome (a process-secret keyed digest
 //!   for a redacted read). Existing-file writes and
@@ -1660,6 +1660,55 @@ impl EffectBroker {
     where
         C: CasSink,
     {
+        self.read_page(operation, policy, cas, bounds, false)
+            .await
+            .map(|(result, _)| result)
+    }
+
+    /// The failed mutation already resolved its target. Read that exact file
+    /// through the ordinary broker and renderer, without publishing freshness.
+    pub async fn read_for_refusal<C: CasSink>(
+        &mut self,
+        error: &ToolError,
+        policy: &PermissionPolicy,
+        cas: &mut C,
+    ) -> Option<(BoundedResult, Arc<crate::RefusalPage>)> {
+        let path = match error.source_error() {
+            ToolError::UnreadFile { path } | ToolError::StaleRead { path, .. } => path,
+            _ => return None,
+        };
+        let relative = anchored_relative_path(self.workspace_root(), path).ok()?;
+        let file = self.refusal_file(&relative);
+        let (page, record) = self
+            .read_page(
+                &FsRead::new(path),
+                policy,
+                cas,
+                ResultBounds::file_read(),
+                true,
+            )
+            .await
+            .ok()?;
+        // A redacted but complete page can carry a truncation marker.
+        // The ordinary file renderer spills to CAS only for an actual cut.
+        if page.artifact.is_some() {
+            return None;
+        }
+        Some((
+            page,
+            crate::broker::FilePages::stage(&file, record?, self.dispatch_sequence()),
+        ))
+    }
+
+    async fn read_page<C: CasSink>(
+        &mut self,
+        operation: &FsRead,
+        policy: &PermissionPolicy,
+        cas: &mut C,
+        bounds: ResultBounds,
+        refusal: bool,
+    ) -> ToolResult<(BoundedResult, Option<FileFreshness>)> {
+        let requested = &operation.path;
         let operation = FsRead::new(resolve_workspace_path(
             self.workspace_root(),
             &operation.path,
@@ -1667,6 +1716,12 @@ impl EffectBroker {
         )?)
         .with_line_range(operation.offset, operation.limit)
         .with_column(operation.column);
+        if refusal && operation.path != *requested {
+            return Err(ToolError::PathChanged {
+                path: requested.clone(),
+                message: "refused target changed".into(),
+            });
+        }
         if operation.column == Some(0) {
             return Err(ToolError::invalid_argument(
                 "fs_read column must be one or greater",
@@ -1676,14 +1731,18 @@ impl EffectBroker {
         let display_path = operation.path.clone();
         let workspace_dir = self.duplicate_workspace_dir()?;
         let freshness_path = relative_path_argument(&relative)?.to_owned();
-        let intent = self.begin(&operation, policy).await?;
+        let intent = self
+            .begin_with_prompt_policy(&operation, policy, !refusal)
+            .await?;
         let memo_key = read_memo_key(&intent, self.workspace_root(), "fs_read", bounds);
-        if let Ok(memo_dir) = self.duplicate_workspace_dir()
+        if !refusal
+            && let Ok(memo_dir) = self.duplicate_workspace_dir()
             && let Some(cached) = lookup_memoized_read(&memo_key, memo_dir).await
         {
             return self
                 .finish_with_freshness(&intent, Ok(cached.result), cached.freshness)
-                .await;
+                .await
+                .map(|result| (result, None));
         }
         let offset = operation.offset;
         let limit = operation.limit;
@@ -1692,6 +1751,16 @@ impl EffectBroker {
         })
         .await;
         let (result, freshness, footprint) = match read {
+            Ok(read)
+                if refusal
+                    && (read.digest.is_none()
+                        || read.contents.contains('\0')
+                        || read.contents.len() > bounds.max_preview_bytes
+                        || read.contents.lines().count() > crate::FILE_PREVIEW_MAX_LINES) =>
+            {
+                self.finish(&intent, Ok(())).await?;
+                return Err(ToolError::invalid_argument("file does not fit a text page"));
+            }
             Ok(read) => {
                 let footprint = read.footprint;
                 let sensitive_path = crate::redact::is_sensitive_path(&operation.path)
@@ -1732,6 +1801,12 @@ impl EffectBroker {
             }
             Err(error) => (Err(error), None, None),
         };
+        if refusal {
+            return self
+                .finish(&intent, result)
+                .await
+                .map(|page| (page, freshness));
+        }
         let cached = result
             .as_ref()
             .ok()
@@ -1748,7 +1823,7 @@ impl EffectBroker {
         {
             insert_memoized_read_if_current(memo_key, cached, memo_dir).await;
         }
-        result
+        result.map(|page| (page, None))
     }
 
     pub async fn fs_search<C>(
@@ -2001,14 +2076,17 @@ impl EffectBroker {
             Ok(path) => path.to_owned(),
             Err(error) => return self.finish(&intent, Err(error)).await,
         };
-        let expected_digest = self.freshness_digest(&relative);
+        let reads = self.read_digests(&relative);
         let worker = tokio::task::spawn_blocking(move || {
             apply_write_and_record(
                 workspace_dir,
                 &relative,
                 &owned_operation,
                 MutationRecordContext {
-                    expected_digest: expected_digest.as_deref(),
+                    expected_digest: MutationRead {
+                        durable: reads.durable.as_deref(),
+                        pages: reads.pages.as_ref(),
+                    },
                     ledger: &critical_ledger,
                     attribution,
                     effect,
@@ -2169,14 +2247,17 @@ impl EffectBroker {
             Ok(path) => path.to_owned(),
             Err(error) => return self.finish(&intent, Err(error)).await,
         };
-        let expected_digest = self.freshness_digest(&relative);
+        let reads = self.read_digests(&relative);
         let worker = tokio::task::spawn_blocking(move || {
             apply_edit_and_record(
                 workspace_dir,
                 &relative,
                 &owned_operation,
                 MutationRecordContext {
-                    expected_digest: expected_digest.as_deref(),
+                    expected_digest: MutationRead {
+                        durable: reads.durable.as_deref(),
+                        pages: reads.pages.as_ref(),
+                    },
                     ledger: &critical_ledger,
                     attribution,
                     effect,
@@ -2361,7 +2442,7 @@ impl EffectBroker {
                 destination_relative.as_deref(),
                 &owned_operation,
                 MutationRecordContext {
-                    expected_digest: None,
+                    expected_digest: MutationRead::default(),
                     ledger: &critical_ledger,
                     attribution,
                     effect,
@@ -4403,6 +4484,10 @@ mod read_memo_tests {
 
     #[async_trait::async_trait]
     impl JournalSink for RecordingJournal {
+        fn dispatch_sequence(&self) -> u64 {
+            1
+        }
+
         async fn append(&mut self, _payload: EventPayload) -> ToolResult<()> {
             Ok(())
         }
@@ -4477,6 +4562,177 @@ mod read_memo_tests {
         let mut policy = PermissionPolicy::default();
         policy.allow(class);
         policy
+    }
+
+    #[tokio::test]
+    async fn refusal_only_attaches_a_complete_ordinary_text_page_without_a_prompt() {
+        let dir = tempfile::tempdir().expect("workspace");
+        let root = fs::canonicalize(dir.path()).expect("root");
+        let mut b = broker(&root, "pages");
+        let mut denied = PermissionPolicy::default();
+        denied.deny(EffectClass::FsRead, "no read");
+        let allowed = allow(EffectClass::FsRead);
+        let path = root.join("note");
+        let refusal = ToolError::UnreadFile { path: path.clone() };
+        fs::write(&path, "text").expect("seed");
+        for policy in [PermissionPolicy::default(), denied] {
+            assert!(
+                b.read_for_refusal(&refusal, &policy, &mut WorkingCas)
+                    .await
+                    .is_none()
+            );
+            assert!(b.journal_snapshot().is_empty(), "no menu or effect");
+        }
+        let budget = ResultBounds::file_read().max_preview_bytes;
+        for bytes in [
+            vec![0xff],
+            b"valid utf8\0binary".to_vec(),
+            vec![b'x'; budget + 1],
+            vec![b'x'; budget - 2], // numbering pushes it one byte over
+            b"y\n".repeat(crate::FILE_PREVIEW_MAX_LINES + 1),
+        ] {
+            fs::write(&path, bytes).expect("input");
+            assert!(
+                b.read_for_refusal(&refusal, &allowed, &mut WorkingCas)
+                    .await
+                    .is_none()
+            );
+        }
+        for text in [
+            String::new(),
+            "x".repeat(budget - 3),
+            "y\n".repeat(crate::FILE_PREVIEW_MAX_LINES),
+            "title\r\nAndroid-API-Reference-v2\t🌱\n".into(),
+            "password=synthetic-local-example\nend\n".into(),
+        ] {
+            fs::write(&path, &text).expect("input");
+            let (page, _) = b
+                .read_for_refusal(&refusal, &allowed, &mut WorkingCas)
+                .await
+                .expect("whole file");
+            let ordinary = broker(&root, "control")
+                .fs_read(
+                    &FsRead::new(&path),
+                    &allowed,
+                    &mut WorkingCas,
+                    ResultBounds::file_read(),
+                )
+                .await
+                .expect("read");
+            assert_eq!(page, ordinary);
+        }
+        assert!(
+            b.read_digests(Path::new("note")).durable.is_none(),
+            "no journal credit"
+        );
+        assert!(
+            b.read_digests(Path::new("note"))
+                .pages
+                .is_none_or(|file| file.delivered.is_none()),
+            "no credit before delivery"
+        );
+    }
+
+    #[tokio::test]
+    async fn refusal_never_displaces_an_explicit_partial_read_when_bytes_revert() {
+        let dir = tempfile::tempdir().expect("workspace");
+        let path = dir.path().join("draft");
+        let original = "head\nTAIL\n";
+        fs::write(&path, original).expect("seed");
+        let mut b = broker(dir.path(), "revert");
+        let policy = PermissionPolicy::new(
+            vec![EffectClass::FsRead, EffectClass::FsWrite],
+            vec![],
+            vec![],
+        );
+        let run = TurnAttribution::new(SessionId::new("revert"), RunId::new("turn"));
+        let ledger = ChangeLedger::new();
+        let write = FsWrite::new("draft", "new body");
+        b.fs_read(
+            &FsRead::new("draft").with_line_range(None, Some(1)),
+            &policy,
+            &mut WorkingCas,
+            ResultBounds::file_read(),
+        )
+        .await
+        .expect("partial");
+        fs::write(&path, "changed").expect("external");
+        let error = b
+            .fs_write(&write, &policy, &run, &ledger)
+            .await
+            .expect_err("stale");
+        let (_, record) = b
+            .read_for_refusal(&error, &policy, &mut WorkingCas)
+            .await
+            .expect("attached");
+        b.note_delivered_read(record);
+        fs::write(&path, original).expect("restore");
+        b.fs_write(&write, &policy, &run, &ledger)
+            .await
+            .expect("wave read still authorizes");
+    }
+
+    #[test]
+    fn direct_lookup_errors_identify_the_failed_object() {
+        use PathResolution::*;
+        let directory = tempfile::tempdir().expect("workspace");
+        let root = fs::canonicalize(directory.path()).expect("canonical workspace");
+        fs::create_dir(root.join("docs")).expect("parent");
+        fs::write(root.join("docs/file"), "plain").expect("file");
+        for (mode, name, operation, failed) in [
+            (
+                Existing,
+                "pages/chapter-1.md",
+                "canonicalize",
+                "pages/chapter-1.md",
+            ),
+            (Existing, "docs/file/a/b", "canonicalize", "docs/file/a/b"),
+            (
+                MissingPathOk,
+                "docs/file/child",
+                "canonicalize",
+                "docs/file/child",
+            ),
+            (
+                AnchoredExistingLeaf,
+                "docs/chapter-1.md",
+                "inspect source",
+                "docs/chapter-1.md",
+            ),
+            (
+                AnchoredExistingLeaf,
+                "missing/Basic",
+                "canonicalize parent",
+                "missing",
+            ),
+            (
+                AnchoredLeaf,
+                "docs/next/part/page",
+                "canonicalize parent",
+                "docs/next/part",
+            ),
+            (
+                AnchoredLeaf,
+                "docs/file/sub/item",
+                "canonicalize parent",
+                "docs/file/sub",
+            ),
+        ] {
+            for requested in [PathBuf::from(name), root.join(name)] {
+                let error = resolve_workspace_path(&root, &requested, mode).expect_err("missing");
+                let expected = root.join(failed);
+                assert!(
+                    matches!(&error, ToolError::Io { operation: op, path, .. }
+                    if *op == operation && *path == expected),
+                    "{error:?}"
+                );
+                assert!(
+                    error
+                        .to_string()
+                        .starts_with(&format!("{operation} {}:", expected.display()))
+                );
+            }
+        }
     }
 
     #[tokio::test]
@@ -4908,8 +5164,122 @@ fn workspace_mutation(
     }
 }
 
+/// A delivered page can authorize a retry without displacing an ordinary
+/// read. If a changed file reverts, the original read must still work.
+#[derive(Clone, Copy, Default)]
+struct MutationRead<'a> {
+    durable: Option<&'a str>,
+    pages: Option<&'a crate::broker::FilePages>,
+}
+
+impl<'a> MutationRead<'a> {
+    fn for_snapshot(self, bytes: &[u8]) -> Option<&'a str> {
+        let Some(file) = self.pages else {
+            return self.durable;
+        };
+        // A locked comparison can retire a waiting page, never authorize it.
+        for waiting in file.waiting.iter().filter_map(std::sync::Weak::upgrade) {
+            let digest = waiting.record.digest.as_str();
+            if waiting.can_count(file.newest_record)
+                && freshness_digest_for_expected(bytes, Some(digest)) != digest
+            {
+                waiting.retire();
+            }
+        }
+        let Some(page) = file
+            .delivered
+            .as_ref()
+            .filter(|page| page.can_count(file.newest_record))
+        else {
+            return self.durable;
+        };
+        let digest = page.record.digest.as_str();
+        if freshness_digest_for_expected(bytes, Some(digest)) == digest {
+            return Some(digest);
+        }
+        page.retire();
+        // Keep the wave's explicit read and the first stale refusal.
+        self.durable.or(Some(digest))
+    }
+}
+
+#[cfg(test)]
+mod refusal_page_tests {
+    use super::*;
+    use crate::broker::{FilePages, RefusalPages};
+
+    fn stage(pages: &RefusalPages, bytes: &[u8], seq: u64) -> Arc<crate::RefusalPage> {
+        let record = FileFreshness {
+            path: "draft".into(),
+            digest: mutation_digest(bytes),
+        };
+        FilePages::stage(&pages.file(Path::new("draft")), record, seq)
+    }
+
+    fn accepts(pages: &RefusalPages, bytes: &[u8]) -> bool {
+        let snapshot = pages.snapshot(Path::new("draft"));
+        let read = MutationRead {
+            durable: None,
+            pages: snapshot.as_ref(),
+        };
+        read.for_snapshot(bytes) == Some(mutation_digest(bytes).as_str())
+    }
+
+    #[test]
+    fn only_a_delivered_page_can_authorize_the_shared_mutation_snapshot() {
+        let pages = RefusalPages::default();
+        let pending = stage(&pages, b"one", 4);
+        assert!(!accepts(&pages, b"one"));
+        pages.deliver(pending);
+        assert!(accepts(&pages, b"one"));
+        assert!(!accepts(&pages, b"two"));
+        assert!(!accepts(&pages, b"one"));
+    }
+
+    #[test]
+    fn newest_read_wins_even_if_the_older_result_arrives_last() {
+        for reverse in [true, false] {
+            let pages = RefusalPages::default();
+            let first = stage(&pages, b"first", 4);
+            let last = stage(&pages, b"last", 12);
+            let order = if reverse {
+                [last, first]
+            } else {
+                [first, last]
+            };
+            for page in order {
+                pages.deliver(page);
+            }
+            assert!(accepts(&pages, b"last"));
+            assert!(!accepts(&pages, b"first"));
+        }
+    }
+
+    #[test]
+    fn replay_requires_a_strictly_older_file_record() {
+        for seq in [3, 4, 5] {
+            let pages = RefusalPages::default();
+            let page = stage(&pages, b"snapshot", 4);
+            pages.deliver(page);
+            pages.replay("draft", seq);
+            assert_eq!(accepts(&pages, b"snapshot"), seq < 4);
+        }
+    }
+
+    #[test]
+    fn delivery_cannot_redate_a_waiting_page_after_replay() {
+        let pages = RefusalPages::default();
+        let page = stage(&pages, b"snapshot", 4);
+        pages.replay("draft", 5);
+        let unknown = stage(&pages, b"snapshot", 0);
+        pages.deliver(unknown);
+        pages.deliver(page);
+        assert!(!accepts(&pages, b"snapshot"));
+    }
+}
+
 struct MutationRecordContext<'a, L> {
-    expected_digest: Option<&'a str>,
+    expected_digest: MutationRead<'a>,
     ledger: &'a L,
     attribution: TurnAttribution,
     effect: haider_protocol::ids::EffectId,
@@ -5420,7 +5790,7 @@ fn apply_windows_write(
     workspace_root: &OwnedFd,
     relative: &Path,
     operation: &FsWrite,
-    expected_digest: Option<&str>,
+    expected_digest: MutationRead<'_>,
 ) -> ToolResult<AppliedMutation> {
     let (parent, target) =
         windows_mutation_target(workspace_root, relative, &operation.path, true)?;
@@ -5428,6 +5798,7 @@ fn apply_windows_write(
         Ok(_) => {
             let file = open_windows_locked_file(&target, &operation.path)?;
             let source = windows_stable_snapshot(file.file(), &operation.path)?;
+            let expected_digest = expected_digest.for_snapshot(&source.bytes);
             let current_digest = freshness_digest_for_expected(&source.bytes, expected_digest);
             let Some(expected_digest) = expected_digest else {
                 return Err(ToolError::UnreadFile {
@@ -5554,12 +5925,13 @@ fn apply_windows_edit(
     workspace_root: &OwnedFd,
     relative: &Path,
     operation: &FsEdit,
-    expected_digest: Option<&str>,
+    expected_digest: MutationRead<'_>,
 ) -> ToolResult<AppliedMutation> {
     let (parent, target) =
         windows_mutation_target(workspace_root, relative, &operation.path, false)?;
     let source_file = open_windows_locked_file(&target, &operation.path)?;
     let source = windows_stable_snapshot(source_file.file(), &operation.path)?;
+    let expected_digest = expected_digest.for_snapshot(&source.bytes);
     let current_digest = freshness_digest_for_expected(&source.bytes, expected_digest);
     let Some(expected_digest) = expected_digest else {
         return Err(ToolError::UnreadFile {
@@ -7047,7 +7419,7 @@ fn apply_write_at(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsWrite,
-    expected_digest: Option<&str>,
+    expected_digest: MutationRead<'_>,
 ) -> ToolResult<AppliedMutation> {
     let traversal_root = haider_platform::duplicate_workspace_directory(&workspace_dir)
         .map_err(|error| ToolError::io("duplicate workspace root", &operation.path, error))?;
@@ -7063,6 +7435,7 @@ fn apply_write_at(
             let (source, metadata) = open_locked_current_at(&parent, &leaf, &operation.path)?;
             let (source_bytes, _source_basis) =
                 file_snapshot(&parent, source.file(), &operation.path)?.parts();
+            let expected_digest = expected_digest.for_snapshot(&source_bytes);
             let current_digest = freshness_digest_for_expected(&source_bytes, expected_digest);
             let Some(expected_digest) = expected_digest else {
                 return Err(ToolError::UnreadFile {
@@ -7243,7 +7616,7 @@ fn apply_edit_at(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsEdit,
-    expected_digest: Option<&str>,
+    expected_digest: MutationRead<'_>,
 ) -> ToolResult<AppliedMutation> {
     apply_edit_at_with_commit_hooks(
         workspace_dir,
@@ -7261,7 +7634,7 @@ fn apply_edit_at_before_replace(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsEdit,
-    expected_digest: Option<&str>,
+    expected_digest: MutationRead<'_>,
     before_replace: impl FnOnce(),
 ) -> ToolResult<AppliedMutation> {
     apply_edit_at_with_commit_hooks(
@@ -7279,7 +7652,7 @@ fn apply_edit_at_with_commit_hooks(
     workspace_dir: OwnedFd,
     relative: &Path,
     operation: &FsEdit,
-    expected_digest: Option<&str>,
+    expected_digest: MutationRead<'_>,
     before_replace: impl FnOnce(),
     before_commit: impl FnOnce(),
 ) -> ToolResult<AppliedMutation> {
@@ -7289,6 +7662,7 @@ fn apply_edit_at_with_commit_hooks(
     let (source, source_metadata) = open_locked_current_at(&parent, &leaf, &operation.path)?;
     let (source_bytes, _source_basis) =
         file_snapshot(&parent, source.file(), &operation.path)?.parts();
+    let expected_digest = expected_digest.for_snapshot(&source_bytes);
     let current_digest = freshness_digest_for_expected(&source_bytes, expected_digest);
     let Some(expected_digest) = expected_digest else {
         return Err(ToolError::UnreadFile {
@@ -9658,7 +10032,10 @@ mod tests {
             workspace,
             Path::new("component/target.txt"),
             &operation,
-            Some(&expected),
+            MutationRead {
+                durable: Some(&expected),
+                pages: None,
+            },
             || {
                 fs::rename(&component, &escaped_component)
                     .expect("move held parent outside workspace");
@@ -9711,7 +10088,10 @@ mod tests {
             workspace,
             Path::new("component/target.txt"),
             &operation,
-            Some(&expected),
+            MutationRead {
+                durable: Some(&expected),
+                pages: None,
+            },
             || {},
             || {
                 fs::rename(&component, &escaped_component)
@@ -9751,7 +10131,10 @@ mod tests {
             workspace,
             Path::new("target.txt"),
             &operation,
-            Some(&expected),
+            MutationRead {
+                durable: Some(&expected),
+                pages: None,
+            },
             || {
                 fs::write(&target, "editor").expect("rewrite target in place");
                 assert_eq!(
@@ -9797,7 +10180,10 @@ mod tests {
             workspace,
             Path::new("target.txt"),
             &operation,
-            Some(&expected),
+            MutationRead {
+                durable: Some(&expected),
+                pages: None,
+            },
             || {
                 fs::rename(&target, &parked).expect("replace original target");
                 fs::write(&target, "external").expect("install external replacement");

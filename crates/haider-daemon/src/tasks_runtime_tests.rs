@@ -211,6 +211,18 @@ pub(crate) async fn task_dispatcher_with_grant_and_deadline(
         .acquire_worker_lease(session_id.clone())
         .await
         .expect("task tool lease");
+    task_dispatcher_on_lease(lease, cwd, label, context_run, grant, run_deadline).await
+}
+
+pub(crate) async fn task_dispatcher_on_lease(
+    lease: crate::session_hub::HubStoreHandle,
+    cwd: &str,
+    label: &str,
+    context_run: &RunId,
+    grant: Option<haider_protocol::agent::Grant>,
+    run_deadline: Option<tokio::time::Instant>,
+) -> Arc<dyn ToolDispatcher> {
+    let hub = lease.hub().clone();
     TurnToolFactory::create(
         &BrokerToolFactory,
         WorkerToolContext {

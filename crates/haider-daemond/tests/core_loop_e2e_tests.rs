@@ -27,13 +27,13 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use haider_accounts::{MemoryVault, Vault as _};
 use haider_core::{CancelToken, ToolDispatchResult, ToolDispatcher};
 use haider_daemon::{
-    DaemonConfig, DaemonDependencies, ProviderFactory, ProviderFactoryConfig, ResolvedTurnProvider,
-    TurnToolFactory, WorkerToolContext,
+    DaemonConfig, DaemonDependencies, FreshnessSnapshot, ProviderFactory, ProviderFactoryConfig,
+    ResolvedTurnProvider, TurnToolFactory, WorkerToolContext,
 };
 use haider_protocol::DeliveryMode;
 use haider_protocol::EventPayload;
 use haider_protocol::cache::CacheRequestAttemptV1;
-use haider_protocol::effect::{EffectClass, EffectOutcome, EffectPhase, FileFreshness};
+use haider_protocol::effect::{EffectClass, EffectOutcome, EffectPhase};
 use haider_protocol::envelope::RawEnvelope;
 use haider_protocol::error::{ErrorCode, HaiderError};
 use haider_protocol::headless::{
@@ -247,7 +247,7 @@ impl TurnToolFactory for BarrierToolFactory {
         context: WorkerToolContext,
         durable_grants: Vec<SessionGrant>,
         durable_bindings: HashMap<MenuId, (EffectClass, String)>,
-        durable_freshness: HashMap<String, FileFreshness>,
+        durable_freshness: FreshnessSnapshot,
         effect_dispatched: Arc<AtomicBool>,
     ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
         Ok(self
