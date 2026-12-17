@@ -42,6 +42,8 @@ fn packs() -> Arc<SharedToolPacks> {
 fn empty_catalog_cache_reports_zero_payloads() {
     let stats = tool_pack_rss_census_stats_for(&TurnToolPackCache::new());
     assert_eq!(stats["entries"], 0);
+    assert_eq!(stats["insertion_order_slot_bytes_estimate"], 0);
+    assert_eq!(stats["key_and_pointer_slot_bytes_estimate"], 0);
     assert_eq!(stats["catalog_entry_struct_bytes_shallow_non_additive"], 0);
     assert_eq!(stats["shared_pack_payload_bytes_shallow_non_additive"], 0);
     assert_eq!(
@@ -335,7 +337,17 @@ fn payload_bytes(stats: &serde_json::Value) -> usize {
 }
 
 fn assert_definition_allocation_accounting(field: &str) {
-    let first_pack = packs();
+    let mut pack = (*packs()).clone();
+    let two: Arc<[ToolDefinition]> = vec![pack.base[0].clone(), pack.base[0].clone()].into();
+    pack.base = Arc::clone(&two);
+    pack.current = Arc::clone(&two);
+    pack.fallback.as_mut().expect("fallback").0 = Arc::clone(&two);
+    Arc::make_mut(&mut pack.variants)
+        .values_mut()
+        .next()
+        .expect("variant")
+        .0 = two;
+    let first_pack = Arc::new(pack);
     let mut cache = TurnToolPackCache::new();
     cache.insert(key("first", &first_pack.base), Arc::clone(&first_pack));
     let first = tool_pack_rss_census_stats_for(&cache);
@@ -540,9 +552,11 @@ fn all_variant_buffers_count_even_when_definitions_alias() {
     let mut pack = (*packs()).clone();
     let mut digest = String::with_capacity(93);
     digest.push_str("different");
-    let names = vec!["another".to_owned()];
-    let buffers =
-        names.capacity() * std::mem::size_of::<String>() + names[0].capacity() + digest.capacity();
+    let names = vec!["another".to_owned(), "second".repeat(7)];
+    let buffers = names.capacity() * std::mem::size_of::<String>()
+        + names[0].capacity()
+        + names[1].capacity()
+        + digest.capacity();
     let original = fixture_variant_bytes(&pack);
     let capacity = pack.variants.capacity();
     Arc::make_mut(&mut pack.variants).insert(names, (Arc::clone(&pack.base), digest));
@@ -563,11 +577,27 @@ fn all_variant_buffers_count_even_when_definitions_alias() {
 async fn rss_census_turn_setup_details_precede_queued_removal() {
     let cache = TurnSetupReductionCache::default();
     let id = SessionId::new("sample");
+    install_setup(&cache, &id, "first").await;
+    install_setup(&cache, &id, "second").await;
+    let guard = cache.entries.lock().await;
+    let ((total, detail), removed, ()) = tokio::join!(
+        biased;
+        cache.rss_census_stats(),
+        cache.remove_session(&id),
+        async { drop(guard) }
+    );
+    assert_eq!((total, removed), (2, 2));
+    assert_eq!(detail["entries"], total);
+    assert_eq!(detail["per_session"][0]["entries"], total);
+    assert_eq!(cache.rss_census_stats().await.0, 0);
+}
+
+async fn install_setup(cache: &TurnSetupReductionCache, id: &SessionId, provider: &str) {
     let selector = TurnSetupReductionSelector {
         run_id: RunId::new("run"),
         branch_id: None,
         agent_id: None,
-        provider: "test".into(),
+        provider: provider.into(),
         model: "test".into(),
         account_scope: None,
         auth_scope: "test".into(),
@@ -583,15 +613,46 @@ async fn rss_census_turn_setup_details_precede_queued_removal() {
             },
         )
         .await;
-    let guard = cache.entries.lock().await;
-    let ((total, detail), removed, ()) = tokio::join!(
-        biased;
-        cache.rss_census_stats(),
-        cache.remove_session(&id),
-        async { drop(guard) }
+}
+
+// The emitter test runs in its own process, so it alone owns the global turn cache.
+pub(crate) async fn seed_caches(
+    setup: &TurnSetupReductionCache,
+    warm: &WarmJournalProjectionCache,
+) -> serde_json::Value {
+    for name in ["one", "two"] {
+        let id = SessionId::new(name);
+        warm.install(id.clone(), CachedWarmJournalProjection::default());
+        install_setup(setup, &id, "private-selector").await;
+        if name == "one" {
+            install_setup(setup, &id, "other-selector").await;
+        }
+    }
+    let packs = packs();
+    let mut cache = turn_tool_pack_cache().lock().expect("packs");
+    assert!(cache.packs.is_empty());
+    cache.insert(key("private-key", &packs.base), Arc::clone(&packs));
+    let header = 2 * size_of::<usize>();
+    serde_json::json!({
+        "key_and_pointer_slot_bytes_estimate": cache.packs.capacity() * (size_of::<TurnToolPackCacheKey>() + size_of::<Arc<CachedTurnToolCatalog>>()),
+        "insertion_order_slot_bytes_estimate": cache.insertion_order.capacity() * size_of::<TurnToolPackCacheKey>(),
+        "catalog_entry_struct_bytes_shallow_non_additive": size_of::<CachedTurnToolCatalog>() + header,
+        "shared_pack_payload_bytes_shallow_non_additive": astra_owned_pack_bytes(&packs) + fixture_variant_bytes(&packs),
+        "definition_slice_bytes_shallow_shared_non_additive": size_of::<ToolDefinition>() + header,
+        "warm": size_of::<CachedWarmJournalProjection>(),
+        "setup": size_of::<CachedTurnSetupReduction>(),
+    })
+}
+
+pub(crate) async fn assert_skips_setup(
+    setup: &TurnSetupReductionCache,
+    trace: impl std::future::Future<Output = ()>,
+) {
+    use futures_util::FutureExt;
+    let _guard = setup.entries.lock().await;
+    assert_eq!(
+        trace.now_or_never(),
+        Some(()),
+        "disabled trace waited on the setup cache"
     );
-    assert_eq!((total, removed), (1, 1));
-    assert_eq!(detail["entries"], total);
-    assert_eq!(detail["per_session"][0]["entries"], total);
-    assert_eq!(cache.rss_census_stats().await.0, 0);
 }

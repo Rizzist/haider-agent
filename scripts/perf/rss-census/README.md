@@ -102,3 +102,44 @@ Run the controls with
 python3 -B -m unittest discover -s scripts/perf/rss-census -v
 python3 -B -m unittest discover -s scripts/perf -v
 ```
+
+## Optional daemon retention trace
+
+Build with `rss-census` and set `HAIDER_DAEMON_RETENTION_TRACE=1` before
+starting the daemon. The daemon reads the two independent experiment settings
+at startup. Only `HAIDER_RSS_CENSUS_PROMPT_CAP=8` reduces the session limit
+from 16. Only `HAIDER_RSS_CENSUS_IDLE_EVICT=1` replaces delayed compaction
+with body eviction. The ordinary build keeps the original trace and policy.
+
+Each `haider_retention` record identifies the triggering session, phase and
+head sequence. Totals and rows for a cache come from one acquisition. Other
+caches can change between acquisitions. Session IDs are opaque and appear
+verbatim. Setup entries count selectors, so one session can have several.
+Attachment counts distinguish that session from all owners.
+
+In the feature build, `envelope_policy_charge_bytes` and
+`projection_policy_charge_bytes` are the cache's logical **policy charge**.
+Their saturating sum is `body_policy_charge_bytes`. These figures can count
+shared text repeatedly, even within one category. The unchanged projection
+policy also charges an inline JSON scalar in an array both as a slot and as a
+value. Keep all three out of resident byte totals. Active and completed arena
+counts describe the two handoff maps. Both can be empty while text remains
+reachable. `retained_reply_text_bytes` is therefore null.
+
+The index estimate covers slots in exact projections, append prefixes,
+render timelines, tree IDs, tree runs and lineage scopes. The spine estimate
+covers ordered tree slots. Tool pack estimates cover the turn cache only.
+The following storage is outside these estimates.
+
+- Checkpoint ID vectors, sibling maps, epoch and boundary maps, reply map
+  capacity and nested index allocations.
+- Registry packs outside the turn cache, key buffers, web-name and variant
+  Arc headers, the variant map object, prepared presentations and nested
+  catalog and definition data.
+- Entries currently held by a reducer or builder, including unfinished
+  observe prefixes and pending rows. Observe bytes cover ready entries only.
+
+Unknown counters are null and reports show them as unavailable. SQLite's
+counter and the default malloc zone are sampled only on macOS. Tokio worker
+count refers to the current runtime when available. It excludes blocking
+threads and independent runtimes. None of these diagnostics enters RSS sums.

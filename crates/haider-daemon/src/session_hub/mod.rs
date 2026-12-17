@@ -143,40 +143,7 @@ pub(crate) async fn open_retention_test_hub(
 }
 
 #[cfg(all(test, feature = "rss-census"))]
-#[tokio::test]
-#[allow(clippy::expect_used)]
-async fn rss_census_counts_across_a_detach() {
-    let root = tempfile::tempdir().expect("store root");
-    let (_store, hub) = open_retention_test_hub(root.path()).await.expect("hub");
-    let session = SessionId::new("observed");
-    let id = AttachmentId::new("test");
-    hub.inner.attachments.lock().expect("owners").insert(
-        id.clone(),
-        AttachmentOwner {
-            connection_id: "connection".into(),
-            session_id: session.clone(),
-            mode: AttachMode::Control,
-            actor: SessionActorHandle {
-                commands: mpsc::channel(1).0,
-                closing: Arc::default(),
-            },
-            cancel: watch::channel(false).0,
-        },
-    );
-    assert_eq!(hub.attachment_counts(&session), (1, 1));
-    assert_eq!(hub.attachment_counts(&SessionId::new("other")), (0, 1));
-    let start = std::sync::Barrier::new(2);
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            start.wait();
-            assert!(hub.take_attachment(&id, None).expect("detach").is_some());
-        });
-        start.wait();
-        let (matching, total) = hub.attachment_counts(&session);
-        assert_eq!(matching, total);
-    });
-    assert_eq!(hub.attachment_counts(&session), (0, 0));
-}
+mod rss_census_tests;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
@@ -324,6 +291,13 @@ fn retention_trace_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("HAIDER_DAEMON_RETENTION_TRACE").is_some())
 }
 
+#[cfg(feature = "rss-census")]
+fn rss_census_workers() -> Option<usize> {
+    tokio::runtime::Handle::try_current()
+        .ok()
+        .map(|runtime| runtime.metrics().num_workers())
+}
+
 #[cfg(all(feature = "rss-census", target_os = "macos"))]
 #[allow(unsafe_code)] // Opt-in Darwin allocator FFI is isolated to the retention diagnostic.
 fn rss_census_allocator_stats() -> serde_json::Value {
@@ -361,16 +335,16 @@ fn rss_census_allocator_stats() -> serde_json::Value {
 
 #[cfg(all(feature = "rss-census", target_os = "macos"))]
 #[allow(unsafe_code)] // Opt-in SQLite memory counter uses the library's C ABI.
-fn rss_census_sqlite_memory_used() -> i64 {
+fn rss_census_sqlite_memory_used() -> Option<u64> {
     unsafe extern "C" {
         fn sqlite3_memory_used() -> i64;
     }
-    unsafe { sqlite3_memory_used() }
+    u64::try_from(unsafe { sqlite3_memory_used() }).ok()
 }
 
 #[cfg(all(feature = "rss-census", not(target_os = "macos")))]
-fn rss_census_sqlite_memory_used() -> i64 {
-    -1
+fn rss_census_sqlite_memory_used() -> Option<u64> {
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1411,6 +1385,8 @@ struct HubInner {
     /// Ephemeral compiled-prompt acceleration. Journal bytes remain the
     /// authority; the cache is discarded with this daemon generation.
     prompt_history: PromptHistoryCache,
+    #[cfg(feature = "rss-census")]
+    evict_on_idle: bool,
     /// Exact durable-head prefixes for the worker's fused turn-setup fold.
     /// Like prompt history, this is daemon-lifetime only; restart rebuilds
     /// from journal authority before installing a new revision.
@@ -2690,7 +2666,11 @@ impl SessionHub {
             .values()
             .filter(|owner| owner.session_id == *session_id)
             .count();
-        (matching, owners.len())
+        let total = owners.len();
+        drop(owners);
+        #[cfg(test)]
+        rss_census_tests::after_attachment_read();
+        (matching, total)
     }
 
     async fn trace_retention_snapshot(&self, session_id: &SessionId, head_seq: u64, phase: &str) {
@@ -2785,7 +2765,7 @@ impl SessionHub {
                         "tool_registry_discovery_definition_bytes": null,
                         "sqlite_memory_used_bytes": sqlite_memory_used_bytes,
                         "allocator_default_zone": allocator_default_zone,
-                        "tokio_worker_threads_configured": 4,
+                        "tokio_worker_threads_configured": rss_census_workers(),
                         "tokio_blocking_threads_observed": null,
                         "stack_committed_bytes_from_regions": null,
                     },
@@ -2859,10 +2839,7 @@ impl SessionHub {
         // next turn. Release decoded journal bodies while retaining that
         // projection; close/delete paths still evict the session outright.
         #[cfg(feature = "rss-census")]
-        let prompt_bytes = if matches!(
-            std::env::var("HAIDER_RSS_CENSUS_IDLE_EVICT").as_deref(),
-            Ok("1")
-        ) {
+        let prompt_bytes = if inner.evict_on_idle {
             inner.prompt_history.evict_session_bodies(session_id).await
         } else {
             inner
@@ -2978,7 +2955,12 @@ impl SessionHub {
             completion_publications: completion_publications.clone(),
             haider_code_plan_changes: haider_code_plan_changes.clone(),
         });
+        // Initialize the process trace switch before the first turn.
+        #[cfg(feature = "rss-census")]
+        retention_trace_enabled();
         let inner = Arc::new(HubInner {
+            #[cfg(feature = "rss-census")]
+            evict_on_idle: std::env::var("HAIDER_RSS_CENSUS_IDLE_EVICT").as_deref() == Ok("1"),
             provider_rebind_revision: Arc::new(AtomicU64::new(0)),
             unavailable_catalog_backoff: Mutex::new(HashMap::new()),
             store,

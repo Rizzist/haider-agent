@@ -77,7 +77,7 @@ mod wd_pdf_runtime_tests;
 pub(crate) mod worker_limit_wait_tests;
 #[cfg(all(test, feature = "rss-census"))]
 #[path = "worker_rss_census_tests.rs"]
-mod worker_rss_census_tests;
+pub(crate) mod worker_rss_census_tests;
 #[cfg(test)]
 #[path = "worker_tool_catalog_refresh_tests.rs"]
 mod worker_tool_catalog_refresh_tests;
@@ -11241,6 +11241,31 @@ pub(crate) struct WarmJournalProjectionCache {
     reduction_gates: [tokio::sync::Mutex<()>; WARM_JOURNAL_PROJECTION_REDUCTION_STRIPES],
 }
 
+#[cfg(feature = "rss-census")]
+fn census_entries<T>(sessions: Vec<SessionId>) -> serde_json::Value {
+    let count = sessions.len();
+    let mut counts = std::collections::BTreeMap::new();
+    for session in sessions {
+        *counts.entry(session.0).or_insert(0_usize) += 1;
+    }
+    let per_session: Vec<_> = counts
+        .into_iter()
+        .map(|(id, n)| {
+            serde_json::json!({
+                "session_id": id,
+                "entries": n,
+                "entry_struct_bytes_lower_bound": n.saturating_mul(size_of::<T>()),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "entries": count,
+        "entry_struct_bytes_lower_bound": count.saturating_mul(size_of::<T>()),
+        "per_session": per_session,
+        "nested_allocations_included": false,
+    })
+}
+
 impl WarmJournalProjectionCache {
     #[cfg(feature = "rss-census")]
     pub(crate) fn rss_census_stats(&self) -> serde_json::Value {
@@ -11248,28 +11273,9 @@ impl WarmJournalProjectionCache {
             .entries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut session_counts = std::collections::BTreeMap::<String, usize>::new();
-        for session_id in entries.projections.keys() {
-            *session_counts.entry(session_id.to_string()).or_default() += 1;
-        }
-        let per_session: Vec<_> = session_counts
-            .into_iter()
-            .map(|(session_id, count)| {
-                serde_json::json!({
-                    "session_id": session_id,
-                    "entries": count,
-                    "entry_struct_bytes_lower_bound": count
-                        .saturating_mul(std::mem::size_of::<CachedWarmJournalProjection>()),
-                })
-            })
-            .collect();
-        serde_json::json!({
-            "entries": entries.projections.len(),
-            "entry_struct_bytes_lower_bound": entries.projections.len()
-                .saturating_mul(std::mem::size_of::<CachedWarmJournalProjection>()),
-            "per_session": per_session,
-            "nested_allocations_included": false,
-        })
+        let sessions = entries.projections.keys().cloned().collect();
+        drop(entries);
+        census_entries::<CachedWarmJournalProjection>(sessions)
     }
 
     fn reduction_gate(&self, session_id: &SessionId) -> &tokio::sync::Mutex<()> {
@@ -11603,30 +11609,15 @@ impl TurnSetupReductionCache {
     #[cfg(feature = "rss-census")]
     pub(crate) async fn rss_census_stats(&self) -> (usize, serde_json::Value) {
         let entries = self.entries.lock().await;
-        let mut session_counts = std::collections::BTreeMap::<String, usize>::new();
-        for (session_id, _) in entries.reductions.keys() {
-            *session_counts.entry(session_id.to_string()).or_default() += 1;
-        }
-        let per_session: Vec<_> = session_counts
-            .into_iter()
-            .map(|(session_id, count)| {
-                serde_json::json!({
-                    "session_id": session_id,
-                    "entries": count,
-                    "entry_struct_bytes_lower_bound": count
-                        .saturating_mul(std::mem::size_of::<CachedTurnSetupReduction>()),
-                })
-            })
+        let sessions: Vec<_> = entries
+            .reductions
+            .keys()
+            .map(|(id, _)| id.clone())
             .collect();
+        drop(entries);
         (
-            entries.reductions.len(),
-            serde_json::json!({
-                "entries": entries.reductions.len(),
-                "entry_struct_bytes_lower_bound": entries.reductions.len()
-                    .saturating_mul(std::mem::size_of::<CachedTurnSetupReduction>()),
-                "per_session": per_session,
-                "nested_allocations_included": false,
-            }),
+            sessions.len(),
+            census_entries::<CachedTurnSetupReduction>(sessions),
         )
     }
 
@@ -15754,115 +15745,75 @@ pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
     let cache = turn_tool_pack_cache()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    tool_pack_rss_census_stats_for(&cache)
+    tool_pack_rss_census_stats_for(cache)
 }
 
 #[cfg(feature = "rss-census")]
-fn tool_pack_rss_census_stats_for(cache: &TurnToolPackCache) -> serde_json::Value {
-    // One census-wide set distinguishes allocation identity from equal values,
-    // including slices reached through different fields or variant maps.
-    fn first_allocation<T: ?Sized + 'static>(
-        seen: &mut HashSet<(std::any::TypeId, usize)>,
-        allocation: &Arc<T>,
-    ) -> bool {
-        seen.insert((
-            std::any::TypeId::of::<T>(),
-            Arc::as_ptr(allocation) as *const () as usize,
-        ))
+fn tool_pack_rss_census_stats_for(
+    cache: impl std::ops::Deref<Target = TurnToolPackCache>,
+) -> serde_json::Value {
+    // All allocations are live during this one read. Keep addresses only as
+    // opaque IDs for the sample. Never dereference them or emit them.
+    fn id<T: ?Sized>(arc: &Arc<T>) -> usize {
+        Arc::as_ptr(arc).cast::<()>() as usize
     }
 
-    fn definition_bytes(
-        seen: &mut HashSet<(std::any::TypeId, usize)>,
-        definitions: &Arc<[ToolDefinition]>,
-    ) -> usize {
-        if first_allocation(seen, definitions) {
-            definitions
-                .len()
-                .saturating_mul(std::mem::size_of::<ToolDefinition>())
-                .saturating_add(2 * std::mem::size_of::<usize>())
-        } else {
-            0
-        }
+    fn unique_bytes(rows: Vec<(usize, usize)>) -> usize {
+        let mut seen = HashSet::new();
+        rows.into_iter()
+            .filter_map(|(id, bytes)| seen.insert(id).then_some(bytes))
+            .fold(0, usize::saturating_add)
     }
 
-    let mut seen = HashSet::new();
-    let mut definition_slice_bytes = 0_usize;
-    let mut pack_payload_bytes = 0_usize;
-    let mut catalog_entry_bytes = 0_usize;
+    let entries = cache.packs.len();
+    let slots = cache.packs.capacity();
+    let order = cache.insertion_order.capacity();
+    let mut catalogs = Vec::with_capacity(entries);
+    let mut payloads = Vec::new();
+    let mut definitions = Vec::new();
+    let header = 2 * size_of::<usize>();
+    let mut record = |slice: &Arc<[ToolDefinition]>| {
+        definitions.push((
+            id(slice),
+            std::mem::size_of_val(slice.as_ref()).saturating_add(header),
+        ));
+    };
     for catalog in cache.packs.values() {
-        if first_allocation(&mut seen, catalog) {
-            catalog_entry_bytes = catalog_entry_bytes
-                .saturating_add(std::mem::size_of::<CachedTurnToolCatalog>())
-                .saturating_add(2 * std::mem::size_of::<usize>());
-        }
+        catalogs.push((id(catalog), size_of::<CachedTurnToolCatalog>() + header));
         let packs = &catalog.packs;
-        if !first_allocation(&mut seen, packs) {
-            continue;
-        }
-        pack_payload_bytes = pack_payload_bytes
-            .saturating_add(std::mem::size_of::<SharedToolPacks>())
-            .saturating_add(2 * std::mem::size_of::<usize>())
-            .saturating_add(packs.current_digest.capacity());
-        if first_allocation(&mut seen, &packs.local_web_tool_names) {
-            pack_payload_bytes = pack_payload_bytes
-                .saturating_add(
-                    packs
-                        .local_web_tool_names
-                        .len()
-                        .saturating_mul(std::mem::size_of::<String>()),
-                )
-                .saturating_add(
-                    packs
-                        .local_web_tool_names
-                        .iter()
-                        .map(String::capacity)
-                        .sum::<usize>(),
-                );
-        }
-        definition_slice_bytes = definition_slice_bytes
-            .saturating_add(definition_bytes(&mut seen, &packs.base))
-            .saturating_add(definition_bytes(&mut seen, &packs.current));
+        record(&packs.base);
+        record(&packs.current);
+        let mut owned = size_of::<SharedToolPacks>() + header + packs.current_digest.capacity();
         if let Some((fallback, digest)) = &packs.fallback {
-            definition_slice_bytes =
-                definition_slice_bytes.saturating_add(definition_bytes(&mut seen, fallback));
-            pack_payload_bytes = pack_payload_bytes.saturating_add(digest.capacity());
+            record(fallback);
+            owned += digest.capacity();
         }
-        if first_allocation(&mut seen, &packs.variants) {
-            pack_payload_bytes =
-                pack_payload_bytes.saturating_add(packs.variants.capacity().saturating_mul(
-                    std::mem::size_of::<(Vec<String>, (Arc<[ToolDefinition]>, String))>(),
-                ));
-            for (names, (definitions, digest)) in packs.variants.iter() {
-                definition_slice_bytes =
-                    definition_slice_bytes.saturating_add(definition_bytes(&mut seen, definitions));
-                pack_payload_bytes = pack_payload_bytes
-                    .saturating_add(
-                        names
-                            .capacity()
-                            .saturating_mul(std::mem::size_of::<String>()),
-                    )
-                    .saturating_add(names.iter().map(String::capacity).sum::<usize>())
-                    .saturating_add(digest.capacity());
-            }
+        payloads.push((id(packs), owned));
+        let web = &packs.local_web_tool_names;
+        payloads.push((
+            id(web),
+            std::mem::size_of_val(web.as_ref()) + web.iter().map(String::capacity).sum::<usize>(),
+        ));
+        let mut variants =
+            packs.variants.capacity() * size_of::<(Vec<String>, (Arc<[ToolDefinition]>, String))>();
+        for (names, (slice, digest)) in packs.variants.iter() {
+            record(slice);
+            variants += names.capacity() * size_of::<String>()
+                + names.iter().map(String::capacity).sum::<usize>()
+                + digest.capacity();
         }
+        payloads.push((id(&packs.variants), variants));
     }
-    let key_and_pointer_slots = cache.packs.capacity().saturating_mul(
-        std::mem::size_of::<TurnToolPackCacheKey>()
-            .saturating_add(std::mem::size_of::<Arc<CachedTurnToolCatalog>>()),
-    );
-    let insertion_order_slots = cache
-        .insertion_order
-        .capacity()
-        .saturating_mul(std::mem::size_of::<TurnToolPackCacheKey>());
+    drop(cache);
     serde_json::json!({
-        "entries": cache.packs.len(),
-        "key_and_pointer_slot_bytes_estimate": key_and_pointer_slots,
-        "insertion_order_slot_bytes_estimate": insertion_order_slots,
-        "catalog_entry_struct_bytes_shallow_non_additive": catalog_entry_bytes,
-        "shared_pack_payload_bytes_shallow_non_additive": pack_payload_bytes,
-        "definition_slice_bytes_shallow_shared_non_additive": definition_slice_bytes,
+        "entries": entries,
+        "key_and_pointer_slot_bytes_estimate": slots.saturating_mul(size_of::<TurnToolPackCacheKey>() + size_of::<Arc<CachedTurnToolCatalog>>()),
+        "insertion_order_slot_bytes_estimate": order.saturating_mul(size_of::<TurnToolPackCacheKey>()),
+        "catalog_entry_struct_bytes_shallow_non_additive": unique_bytes(catalogs),
+        "shared_pack_payload_bytes_shallow_non_additive": unique_bytes(payloads),
+        "definition_slice_bytes_shallow_shared_non_additive": unique_bytes(definitions),
         "nested_catalog_allocations_included": false,
-        "estimate_notice": "shallow capacity/struct estimates exclude catalog projections, prepared presentations, ToolDefinition nested strings and schema payloads; definition Arcs can be shared with the registry, so these bytes are not additive to cache-exclusive or allocator-in-use totals",
+        "estimate_notice": "Shallow turn cache estimates exclude nested catalog and definition data. Shared allocations may overlap the registry and allocator counters.",
     })
 }
 
