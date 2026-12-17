@@ -54,9 +54,9 @@ def memory_value(key, cells, unavailable, digits=2, suffix=""):
     if cell is None:
         reason = unavailable.get(key, "missing measurement")
         return ("unavailable: " if reason == MISMATCH else "unavailable — ") + reason
-    mid, mad = [fixed(Fraction(cell[k], MIB), digits) for k in ("total_bytes", "spread_bytes")]
+    mid, mad = [fixed(Fraction(cell[k]) / MIB, digits) for k in ("median_bytes", "spread_bytes")]
     source = ""
-    if digits == 2 and cell["metric"] == "rss_peak_bytes":
+    if digits == 2 and cell.get("peak_source"):
         source = " wait4" if cell.get("peak_source") == "wait4_high_water" else " sampled"
     return f"{mid} ± {mad} MiB (n={cell['n']}{source}){suffix}"
 
@@ -94,7 +94,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cells", type=Path)
     document = load_output(parser.parse_args().cells, "main")
-    cells = {c["id"]: c for c in document["cells"]}
+    cells = document["medians"]
     print("| Row | Contender | RSS peak | RSS settled | Physical footprint | CPU (noisy, not for acceptance) | Wall (noisy, not for acceptance) |")
     print("|---|---|---|---|---|---|---|")
     for index in range(1, 12):

@@ -1,197 +1,171 @@
 #!/usr/bin/env python3
-"""Turn raw census repetitions into mechanically checked additive cells.
-
-This deliberately preserves unknowns: a peak without a synchronous region
-snapshot gets a footprint bridge if both counters were sampled together, or
-an explicit unresolved residual. It never imports the historical B values.
-"""
+"""Materialize medians for the census and additive means for attribution."""
 
 from __future__ import annotations
 
 import argparse
-import json
+from fractions import Fraction
 from pathlib import Path
-from time_units import middle as medians
-from run_seal import Run, save_output
-from report_table import timing
 
 from conformance_rounds import LARGE, NO_TOOL
 from measurements import (Census, ERRORS, OFFSETS, VERSIONS, Unavailable, field,
                           number, combined, checked_peak, case as checked_case, require, sequence)
-from reconcile import check_document, check_entry, MIB
+from reconcile import check_document, check_entry, endpoints, within_limit
+from report_table import timing
+from run_seal import Run, save_output
+from time_units import middle, ratio
 
 
-def middle(values: list[int]) -> tuple[int, int]:
-    median, mad = medians(values)
-    return int(median), int(mad)
+def unavailable(cell, reason):
+    return dict(cell, components=None, residual_bytes=None, status="UNRESOLVED", reason=reason)
 
 
-def base(name: str, row: str, version: str, metric: str, values: list[int], sha: str,
-         mode: str, **extra: object) -> dict:
-    require(all(type(v) is int and 0 <= v < 1 << 64 for v in values), "invalid byte counter")
-    total, spread = middle(values)
-    return dict(id=f"{row}-{version}-{name}-{metric}", row=row, contender=version,
-                metric=metric, total_bytes=total, n=len(values), spread_bytes=spread,
-                binary_sha256=sha, launch_mode=mode,
-                instrumentation_overhead_bytes="not measured; diagnostic region snapshots excluded from primary peaks",
-                **extra)
+def breakdown(cell, basis, parts, reconciled):
+    residual = Fraction(cell["total_bytes"]) - sum(parts.values())
+    return dict(cell, basis=basis, residual_bytes=ratio(residual),
+                components=[dict(name=k, bytes=ratio(v)) for k, v in sorted(parts.items())],
+                status="RECONCILED" if reconciled and within_limit(Fraction(cell["total_bytes"]), residual)
+                else "UNRESOLVED")
 
 
-def unresolved(cell: dict, why: str, next_measurement: str) -> dict:
-    cell.update(basis="rss_regions", components=[{"name": "other_regions", "bytes": 0}],
-                residual_bytes=cell["total_bytes"], status="UNRESOLVED", reason=why,
-                next_measurement=next_measurement)
-    return cell
+def attribute(cell, totals, runs, basis, read):
+    """A missing split never changes which totals contribute to the mean."""
+    try:
+        parts = [read(run, total) for run, total in zip(runs, totals)]
+        keys = parts[0].keys()
+        if not keys or any(p.keys() != keys for p in parts):
+            return unavailable(cell, "different components across repetitions")
+        if any(v < 0 for p in parts for v in p.values()):
+            return unavailable(cell, "RSS below footprint")
+    except ERRORS:
+        return unavailable(cell, "missing or invalid simultaneous counters")
+    complete = basis in ("private_plus_shared_envelope", "footprint_components") and all(
+        within_limit(t, t - sum(p.values())) for t, p in zip(totals, parts))
+    means = {k: Fraction(sum(p[k] for p in parts), len(parts)) for k in keys}
+    return breakdown(cell, basis, means, complete)
 
 
-def bridge(cell: dict, footprint: int, *, caveat: str | None = None) -> dict:
-    cell.update(basis="footprint_bridge", components=[
-        {"name": "physical_footprint", "bytes": footprint},
-        {"name": "rss_minus_footprint", "bytes": cell["total_bytes"] - footprint},
-    ], residual_bytes=0, status="UNRESOLVED" if caveat else "RECONCILED")
-    if caveat:
-        cell.update(reason=caveat, next_measurement="Take synchronous heap/region snapshot at the peak")
-    return cell
+def contrast(name, left, right, divisor=1):
+    """The same subtraction applies to two means or two slopes."""
+    def difference(a, b):
+        return (Fraction(b) - Fraction(a)) / divisor
+
+    cell = dict(id=name, is_delta=True, total_bytes=ratio(difference(left["total_bytes"], right["total_bytes"])),
+                endpoints=endpoints(left) + endpoints(right))
+    if not left["components"] or not right["components"]:
+        return unavailable(cell, "endpoint breakdown unavailable")
+    old, new = [{p["name"]: p["bytes"] for p in c["components"]} for c in (left, right)]
+    if left["basis"] != right["basis"] or old.keys() != new.keys():
+        return unavailable(cell, "different endpoint components")
+    return breakdown(cell, left["basis"], {k: difference(old[k], new[k]) for k in old},
+                     left["status"] == right["status"] == "RECONCILED")
 
 
-def private(cell: dict, snap: dict, footprint_only: bool = False) -> dict:
-    mapping = {"image_text": "private_image", "other_images": "private_image",
-               "malloc": "private_malloc", "stacks": "private_stacks",
-               "sqlite_shm": "private_sqlite_shm", "other_regions": "private_other"}
-    components: dict[str, int] = {}
-    for key, value in snap["private_components_bytes"].items():
-        components[mapping[key]] = components.get(mapping[key], 0) + value
-    if not footprint_only:
-        components["shared_file_envelope"] = cell["total_bytes"] - snap["rusage_v6"]["footprint_bytes"]
-    cell["basis"] = "footprint_components" if footprint_only else "private_plus_shared_envelope"
-    cell["components"] = [{"name": key, "bytes": value} for key, value in components.items()]
-    cell["residual_bytes"] = cell["total_bytes"] - sum(components.values())
-    cell["non_additive"] = {"raw_region_resident_sum_bytes": snap["region_resident_sum_bytes"],
-                            "malloc_tags_resident_bytes": snap["malloc_tags_resident_bytes"]}
-    limit = max(MIB, int(abs(cell["total_bytes"]) // 20))
-    if abs(cell["residual_bytes"]) > limit:
-        cell.update(status="UNRESOLVED", reason="libproc private region sum misses process-owned pages",
-                    next_measurement="Inspect full vmmap/private summary on this exact PID and correlate allocator zones")
-    else:
-        cell["status"] = "RECONCILED"
-    return cell
+def slopes(cells, arm, *, ab=False):
+    result = {}
+    for lo, hi in ((2, 4), (4, 8)):
+        for phase in ("", "post-turn-", "post-close-"):
+            suffix = phase + ("rss_settled_bytes" if phase else "rss_peak_bytes")
+            left, right = [cells.get(f"R8-{arm}-daemon-w{w}-{suffix}") for w in (lo, hi)]
+            if left and right:
+                key = f"marginal-{lo}-to-{hi}-{suffix}"
+                name = f"AB-{arm}-{key}" if ab else f"R8-{arm}-{phase}marginal-{lo}-to-{hi}"
+                result[key] = contrast(name, left, right, hi - lo)
+    return result
 
 
-def representative(snaps: list[dict], field: str) -> dict:
-    target, _ = middle([snap["rusage_v6"][field] for snap in snaps])
-    return min(snaps, key=lambda snap: abs(snap["rusage_v6"][field] - target))
+def bridge(footprint, rss):
+    return dict(physical_footprint=footprint, rss_minus_footprint=rss - footprint)
+
+
+def private(snap, rss=None):
+    names = {"image_text": "private_image", "other_images": "private_image",
+             "malloc": "private_malloc", "stacks": "private_stacks",
+             "sqlite_shm": "private_sqlite_shm", "other_regions": "private_other"}
+    raw = field(snap, "private_components_bytes")
+    require(isinstance(raw, dict) and raw, "missing private components")
+    require(("image_text" in raw) == ("other_images" in raw), "incomplete image counters")
+    parts = {}
+    for key in raw:
+        name = names[key]
+        parts[name] = parts.get(name, 0) + counter(raw, key)
+    if rss is not None:
+        parts["shared_file_envelope"] = rss - counter(snap, "rusage_v6", "footprint_bytes")
+    return parts
+
+
+def counter(sample, *keys):
+    value = number(sample, *keys)
+    require(type(value) is int, "invalid byte counter")
+    return value
 
 
 def paired_samples(run, field, peak):
     samples = sequence(run["tui"], "samples")
     for s in samples:
-        require(number(s, "combined_" + field) == number(s, field) + number(s, "companion_" + field),
-                "inconsistent same-iteration process counters")
+        total = counter(s, "combined_" + field)
+        try:
+            pair = counter(s, field) + counter(s, "companion_" + field)
+        except Unavailable:
+            continue  # Keep the measured combined value without a split.
+        require(total == pair, "inconsistent same-iteration process counters")
     return max(samples, key=lambda s: s["combined_" + field]) if peak else samples[-1]
 
 
-def contrast(name: str, left: dict, right: dict, divisor: int = 1) -> dict:
-    """Subtract additive endpoints, leaving any unowned bytes in the residual."""
-    total = (right["total_bytes"] - left["total_bytes"]) // divisor
-    if left["basis"] == right["basis"] and left["basis"] in {
-        "footprint_bridge", "private_plus_shared_envelope", "footprint_components"
-    }:
-        old = {part["name"]: part["bytes"] for part in left["components"]}
-        new = {part["name"]: part["bytes"] for part in right["components"]}
-        if old.keys() == new.keys():
-            basis = left["basis"]
-            components = [{"name": key, "bytes": (new[key] - old[key]) // divisor}
-                          for key in old]
-        else:
-            basis = "subsystem_delta"
-            components = [{"name": "measured_subsystem_delta", "bytes": 0}]
-    else:
-        basis = "subsystem_delta"
-        components = [{"name": "measured_subsystem_delta", "bytes": 0}]
-    residual = total - sum(part["bytes"] for part in components)
-    complete = (basis != "subsystem_delta" and left["status"] == right["status"] == "RECONCILED"
-                and abs(residual) <= max(MIB, abs(total) // 20))
-    result = {"id": name, "is_delta": True, "basis": basis, "total_bytes": total,
-              "components": components, "residual_bytes": residual,
-              "left_binary_sha256": left["binary_sha256"],
-              "right_binary_sha256": right["binary_sha256"],
-              "n_per_endpoint": min(left["n"], right["n"]),
-              "endpoint_mad_sum_bound_bytes":
-                  (left["spread_bytes"] + right["spread_bytes"]) // divisor,
-              "status": "RECONCILED" if complete else "UNRESOLVED"}
-    if not complete:
-        result.update(reason="one or both endpoints lack synchronous subsystem ownership",
-                      next_measurement="Capture allocator and retained-cache snapshots on both arms at the same phase")
-    return result
-
-
 class Memory:
-    """Commit a complete measurement or record its reason without emitting a cell."""
-
     def __init__(self):
         self.cells = []
+        self.medians = {}
         self.unavailable = {}
 
-    def add(self, group, prefix, build, metrics=("rss_peak_bytes",)):
-        pending = []
+    def add(self, group, name, row, version, metric, sha, mode, read,
+            basis=None, parts=None, *, missing=None, **extra):
+        key = f"{row}-{version}-{name}-{metric}"
         try:
             require(not group.reason, group.reason)
-            build(pending, group.items)
-            for cell in pending:
-                check_entry(cell)
-                json.dumps(cell, allow_nan=False)
+            values = [read(run) for run in group.items]
+            require(all(type(v) is int and 0 <= v < 1 << 64 for v in values), "invalid byte counter")
+            mid, mad = middle(values)
+            cell = dict(id=key, row=row, contender=version, metric=metric, n=len(values),
+                        range_bytes=max(values) - min(values),
+                        total_bytes=ratio(Fraction(sum(values), len(values))),
+                        binary_sha256=sha, launch_mode=mode, **extra)
+            cell = unavailable(cell, missing) if missing else attribute(cell, values, group.items, basis, parts)
+            check_entry(cell)
         except ERRORS as error:
-            reason = str(error) if isinstance(error, Unavailable) else "invalid memory observation"
-            for metric in metrics:
-                self.unavailable[f"{prefix}-{metric}"] = reason
+            self.unavailable[key] = str(error) if isinstance(error, Unavailable) else "invalid memory observation"
         else:
-            self.cells.extend(pending)
+            self.cells.append(cell)
+            self.medians[key] = dict(median_bytes=ratio(mid), spread_bytes=ratio(mad),
+                                     n=len(values), peak_source=cell.get("peak_source"))
 
     def snapshots(self, group, name, row, version, sha, mode="persistent", **extra):
-        for metric, key in (("rss_settled_bytes", "rss_bytes"), ("footprint_bytes", "footprint_bytes")):
-            def build(out, runs):
-                values = [number(s, "rusage_v6", key) for s in runs]
-                cell = base(name, row, version, metric, values, sha, mode, **extra)
-                chosen = representative(runs, key)
-                if key == "rss_bytes" and not isinstance(chosen["rusage_v6"].get("footprint_bytes"), int):
-                    out.append(unresolved(cell, "missing footprint", "capture a simultaneous footprint"))
-                else:
-                    out.append(private(cell, chosen, key == "footprint_bytes"))
-            self.add(group, f"{row}-{version}-{name}", build, (metric,))
+        self.add(group, name, row, version, "rss_settled_bytes", sha, mode,
+                 lambda s: counter(s, "rusage_v6", "rss_bytes"), "private_plus_shared_envelope",
+                 private, **extra)
+        self.add(group, name, row, version, "footprint_bytes", sha, mode,
+                 lambda s: counter(s, "rusage_v6", "footprint_bytes"), "footprint_components",
+                 lambda s, _: private(s), **extra)
 
-    def peak(self, streams, name, row, version, sha, mode, **extra):
-        def build(out, runs):
-            peaks = [max(samples, key=lambda s: number(s, "rss_bytes")) for samples in runs]
-            cell = base(name, row, version, "rss_peak_bytes", [p["rss_bytes"] for p in peaks],
-                        sha, mode, peak_source="sampled", **extra)
-            chosen = min(peaks, key=lambda p: abs(p["rss_bytes"] - cell["total_bytes"]))
-            if "footprint_bytes" not in chosen:
-                out.append(unresolved(cell, "missing footprint", "capture a simultaneous footprint"))
-                return
-            out.append(bridge(cell, number(chosen, "footprint_bytes"),
-                              caveat="peak lacks synchronous subsystem snapshot"))
-        self.add(streams, f"{row}-{version}-{name}", build)
+    def peak(self, streams, name, row, version, sha, mode, prefix="", **extra):
+        def rss(sample):
+            return counter(sample, prefix + "rss_bytes")
+        peaks = streams.map(lambda samples: max(samples, key=rss))
+        self.add(peaks, name, row, version, "rss_peak_bytes", sha, mode, rss, "footprint_bridge",
+                 lambda p, t: bridge(counter(p, prefix + "footprint_bytes"), t), peak_source="sampled", **extra)
 
-    def sampled(self, values, name, row, version, sha, mode, client=None):
-        def build(out, samples):
-            extra = {}
-            if name == "combined":
-                extra.update(processes=2, combined_method="simultaneous_sample",
-                             binary_identities={"daemon": sha, "client": client})
-            cell = base(name, row, version, "rss_peak_bytes", [v * 1024 for v in samples],
-                        sha, mode, peak_source="sampled", **extra)
-            out.append(unresolved(cell, "sampler has no synchronous footprint or regions",
-                                  "Capture both process footprints at the peak"))
-        self.add(values, f"{row}-{version}-{name}", build)
+    def sampled(self, values, name, row, version, sha, mode):
+        pair = dict(processes=2, combined_method="simultaneous_sample") if name == "combined" else {}
+        self.add(values, name, row, version, "rss_peak_bytes", sha, mode, lambda v: v * 1024,
+                 missing="no simultaneous footprint or regions", peak_source="sampled", **pair)
 
     def warm_and_widths(self, warm, widths, version, sha, client=None):
         for name in (("daemon", "client", "combined") if client else ("daemon",)):
             key = ("combined_simultaneous" if name == "combined" else name) + "_peak_rss_kib"
             values = warm.turns.map(lambda ts: max((combined if name == "combined" else number)(t, key) for t in ts))
-            self.sampled(values, name, "R4", version, client if name == "client" else sha,
-                         "persistent", client)
+            self.sampled(values, name, "R4", version, client if name == "client" else sha, "persistent")
         for offset, row in OFFSETS.items():
-            extra = {"sample_offset_s": float(offset)} if offset != "0" else {}
+            extra = {"sample_offset_s": offset} if offset != "0" else {}
             self.snapshots(warm.snapshots[offset], f"daemon-{offset}s", row, version, sha, **extra)
         for width, group in widths.items():
             extra = dict(width=width, close_mode="native_rpc")
@@ -199,8 +173,7 @@ class Memory:
             def samples(run):
                 checked_peak(run)
                 return run["samples"]
-            self.peak(group.map(samples), name, "R8", version, sha,
-                      "persistent", **extra)
+            self.peak(group.map(samples), name, "R8", version, sha, "persistent", **extra)
             for stage in ("post-turn", "post-close"):
                 self.snapshots(group.map(lambda r: field(r, stage.replace("-", "_"))),
                                f"{name}-{stage}", "R8", version, sha, **extra)
@@ -208,17 +181,13 @@ class Memory:
     def conformance(self, data):
         for case in [None, *sorted(NO_TOOL)]:
             row, name = ("R2", f"client-conformance-{case}") if case else ("R3", "client")
-            def build(out, items):
-                values = [number(checked_case(r, case or LARGE), "peak_rss_bytes") for r in items]
-                require(all(values), "invalid peak")
-                extra = dict(diagnostic_only=True, conformance_statuses=["PASS"] * len(items)) if case else dict(reply_bytes=1_114_112)
-                peak = base(name, row, data.version, "rss_peak_bytes", values, data.client,
-                            "one_shot", peak_source="wait4_high_water", peak_scope="reaped_launch_tree_max_hwm",
-                            peak_owner="UNRESOLVED", binary_identities={"launch_root": data.client,
-                                                                       "daemon": data.daemon}, **extra)
-                out.append(unresolved(peak, "wait4 launch-tree peak owner is unknown",
-                                      "Capture a synchronous region snapshot at the peak"))
-            self.add(data.rounds, f"{row}-{data.version}-{name}", build)
+            def read(run):
+                peak = counter(checked_case(run, case or LARGE), "peak_rss_bytes")
+                require(peak, "invalid peak")
+                return peak
+            self.add(data.rounds, name, row, data.version, "rss_peak_bytes", data.client, "one_shot",
+                     read, missing="wait4 launch-tree owner unknown", peak_source="wait4_high_water",
+                     peak_scope="reaped_launch_tree_max_hwm", **({} if case else dict(reply_bytes=1_114_112)))
 
     def live(self, data, row):
         version = data.version
@@ -227,61 +196,33 @@ class Memory:
         for metric, key in (("rss_peak_bytes", "rss_bytes"), ("rss_settled_bytes", "rss_bytes"),
                             ("footprint_bytes", "footprint_bytes")):
             peak = metric == "rss_peak_bytes"
-            def build(out, samples):
-                combined = "combined_" + key
-                cell = base("tui-daemon-combined", row, version, metric, [s[combined] for s in samples],
-                            data.tui, "tui_attached", processes=2, combined_method="simultaneous_sample", **extra)
-                if peak:
-                    cell["peak_source"] = "sampled"
-                chosen = min(samples, key=lambda s: abs(s[combined] - cell["total_bytes"]))
-                cell.update(basis="two_process_sum", components=[
-                    {"name": "tui_process", "bytes": chosen[key]},
-                    {"name": "daemon_process", "bytes": chosen["companion_" + key]}],
-                    residual_bytes=cell["total_bytes"] - chosen[combined], status="UNRESOLVED",
-                    reason="process contributions are synchronous but subsystem ownership is unknown",
-                    next_measurement="capture both processes at the combined peak",
-                    non_additive={"daemon_binary_sha256": data.daemon,
-                                  "pair_read_span_ns": number(chosen, "pair_read_span_ns")})
-                out.append(cell)
-            self.add(pair.map(lambda r: paired_samples(r, key, peak)), f"{row}-{version}-tui-daemon-combined",
-                     build, (metric,))
-        for name, prefix, settled, sha in (("tui-paired", "", "settled", data.tui),
-                                           ("daemon-tui-attached", "companion_", "daemon_settled", data.daemon)):
-            samples = pair.map(lambda r: [{k: s[prefix+k] for k in ("rss_bytes", "footprint_bytes")}
-                                           for s in r["tui"]["samples"]])
-            self.peak(samples, name, row, version, sha, "tui_attached", **extra)
-            self.snapshots(pair.map(lambda r: field(r, "tui", settled)), name, row, version, sha,
-                           "tui_attached", **extra)
-        live = data.live[row]
+            def contributions(s, _):
+                counter(s, "pair_read_span_ns")
+                return dict(tui_process=counter(s, key), daemon_process=counter(s, "companion_" + key))
+            self.add(pair.map(lambda r: paired_samples(r, key, peak)), "tui-daemon-combined",
+                     row, version, metric, data.tui, "tui_attached", lambda s: s["combined_" + key],
+                     "two_process_sum", contributions, processes=2, combined_method="simultaneous_sample",
+                     **(dict(peak_source="sampled") if peak else {}), **extra)
         name = "tui-live" if row == "R9" else "tui-image"
-        self.peak(live.map(lambda r: sequence(field(r, "tui"), "samples")),
-                  name, row, version, data.tui, "tui_attached", **extra)
-        self.snapshots(live.map(lambda r: field(r, "tui", "settled")), name, row, version,
-                       data.tui, "tui_attached", **extra)
+        for group, label, prefix, settled, sha in (
+                (pair, "tui-paired", "", "settled", data.tui),
+                (pair, "daemon-tui-attached", "companion_", "daemon_settled", data.daemon),
+                (data.live[row], name, "", "settled", data.tui)):
+            self.peak(group.map(lambda r: sequence(field(r, "tui"), "samples")),
+                      label, row, version, sha, "tui_attached", prefix, **extra)
+            self.snapshots(group.map(lambda r: field(r, "tui", settled)), label, row, version, sha,
+                           "tui_attached", **extra)
 
     def replay(self, data, size):
         name = f"tui-{size}-rows"
         self.peak(data.streams[size], name, "R10", data.version, data.tui,
                   "tui_attached", transcript_rows=size)
-        def cell(samples, metric, key):
-            return base(name, "R10", data.version, metric, [number(s, key) for s in samples],
-                        data.tui, "tui_attached", transcript_rows=size)
-        def settled(out, samples):
-            rss = cell(samples, "rss_settled_bytes", "resident_bytes")
-            chosen = min(samples, key=lambda s: abs(s["resident_bytes"] - rss["total_bytes"]))
-            out.append(bridge(rss, chosen["phys_footprint_bytes"],
-                              caveat="TUI replay lacks synchronous subsystem snapshot"))
-        def footprint(out, samples):
-            fp = cell(samples, "footprint_bytes", "phys_footprint_bytes")
-            fp.update(basis="footprint_components", components=[
-                {"name": "tui_private_unattributed", "bytes": fp["total_bytes"]}],
-                residual_bytes=0, status="UNRESOLVED",
-                reason="TUI replay probe did not capture private region/allocator owners",
-                next_measurement="Capture libproc regions and allocator statistics while TUI is settled")
-            out.append(fp)
-        self.add(data.replays[size], f"R10-{data.version}-{name}", settled,
-                 ("rss_settled_bytes",))
-        self.add(data.replays[size], f"R10-{data.version}-{name}", footprint, ("footprint_bytes",))
+        self.add(data.replays[size], name, "R10", data.version, "rss_settled_bytes", data.tui,
+                 "tui_attached", lambda s: counter(s, "resident_bytes"), "footprint_bridge",
+                 lambda s, t: bridge(counter(s, "phys_footprint_bytes"), t), transcript_rows=size)
+        self.add(data.replays[size], name, "R10", data.version, "footprint_bytes", data.tui,
+                 "tui_attached", lambda s: counter(s, "phys_footprint_bytes"),
+                 missing="no replay region snapshot", transcript_rows=size)
 
 
 def materialize(raw: Path) -> dict:
@@ -297,9 +238,9 @@ def materialize(raw: Path) -> dict:
             memory.snapshots(data.idle.map(lambda r: field(r, "snapshots", offset)),
                              f"daemon-{offset}", "R1", version, data.daemon, "exec_idle")
         for name in ("daemon", "client", "combined"):
-            memory.sampled(data.small.map(lambda r: (combined if name == "combined" else number)(r, f"{name}_peak_rss_kib")),
-                           name, "R2", version, data.client if name == "client" else data.daemon,
-                           "one_shot", data.client)
+            read = combined if name == "combined" else number
+            values = data.small.map(lambda r: read(r, f"{name}_peak_rss_kib"))
+            memory.sampled(values, name, "R2", version, data.client if name == "client" else data.daemon, "one_shot")
         memory.conformance(data)
         memory.warm_and_widths(data.warm, data.widths, version, data.daemon, data.client)
         for row in data.live:
@@ -316,17 +257,7 @@ def materialize(raw: Path) -> dict:
         if left and right:
             deltas.append(contrast(f"R3-{older}-to-{newer}-cli-wait4", left, right))
     for version in VERSIONS:
-        for lo, hi in ((2, 4), (4, 8)):
-            left = by_id.get(f"R8-{version}-daemon-w{lo}-rss_peak_bytes")
-            right = by_id.get(f"R8-{version}-daemon-w{hi}-rss_peak_bytes")
-            if left and right:
-                deltas.append(contrast(f"R8-{version}-marginal-{lo}-to-{hi}", left, right, hi - lo))
-            for stage in ("post-turn", "post-close"):
-                left = by_id.get(f"R8-{version}-daemon-w{lo}-{stage}-rss_settled_bytes")
-                right = by_id.get(f"R8-{version}-daemon-w{hi}-{stage}-rss_settled_bytes")
-                if left and right:
-                    deltas.append(contrast(f"R8-{version}-{stage}-marginal-{lo}-to-{hi}",
-                                        left, right, hi - lo))
+        deltas.extend(slopes(by_id, version).values())
     for row, name in (("R1", "daemon-10s"), ("R4", "daemon-0s"),
                       ("R5", "daemon-5s"), ("R6", "daemon-15s"),
                       ("R7", "daemon-60s")):
@@ -340,7 +271,8 @@ def materialize(raw: Path) -> dict:
         right = by_id.get(f"R10-{version}-tui-50000-rows-rss_settled_bytes")
         if left and right:
             deltas.append(contrast(f"R10-{version}-1000-to-50000-rss", left, right))
-    return run.output("main", cells=cells, deltas=deltas, unavailable=memory.unavailable, timing=timings)
+    return run.output("main", cells=cells, deltas=deltas, medians=memory.medians,
+                      unavailable=memory.unavailable, timing=timings)
 
 
 def main() -> None:

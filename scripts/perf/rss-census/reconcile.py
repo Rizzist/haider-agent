@@ -1,25 +1,16 @@
 #!/usr/bin/env python3
-"""Fail closed on additive RSS-census cells and explained deltas.
-
-The input is a JSON object with ``cells`` and ``deltas`` arrays. Every entry
-uses integer bytes throughout. ``rss_regions`` partitions RSS by disjoint
-regions; ``footprint_bridge`` partitions RSS into physical footprint and the
-remaining RSS. Region and subsystem diagnostics may be attached under
-``non_additive`` but never enter the sum.
-"""
+"""Check exact additive means, contrasts and explicit gaps in coverage."""
 
 from __future__ import annotations
 
 import argparse
-from run_seal import load_output
+from fractions import Fraction
 from pathlib import Path
 
+from run_seal import load_output
+from time_units import ratio
+
 MIB = 1 << 20
-BASES = {"rss_regions", "footprint_bridge", "footprint_components", "private_plus_shared_envelope",
-         "malloc_zone_rss", "malloc_zone_footprint", "subsystem_delta", "two_process_sum"}
-REGION_NAMES = {
-    "image_text", "other_images", "malloc", "stacks", "sqlite_shm", "other_regions"
-}
 BRIDGE_NAMES = {"physical_footprint", "rss_minus_footprint"}
 PRIVATE_NAMES = {"private_image", "private_malloc", "private_stacks", "private_sqlite_shm", "private_other"}
 
@@ -28,82 +19,87 @@ class ReconciliationError(ValueError):
     pass
 
 
-def _integer(value: object, label: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ReconciliationError(f"{label}: expected integer bytes")
-    return value
+def within_limit(total, residual):
+    return abs(residual) * 20 <= max(20 * MIB, abs(total))
 
 
-def check_entry(entry: dict, *, delta: bool = False) -> None:
-    name = str(entry.get("id", "<missing id>"))
-    total = _integer(entry.get("total_bytes"), f"{name}.total_bytes")
-    residual = _integer(entry.get("residual_bytes"), f"{name}.residual_bytes")
-    basis = entry.get("basis")
-    if not isinstance(basis, str) or basis not in BASES:
-        raise ReconciliationError(f"{name}: unknown additive basis {basis!r}")
-    if delta is not entry.get("is_delta", False):
-        raise ReconciliationError(f"{name}: delta designation disagrees with array")
+def amount(value):
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and "/" in value:
+        try:
+            exact = Fraction(value)
+            if ratio(exact) == value:
+                return exact
+        except (ValueError, ArithmeticError):
+            pass
+    raise ReconciliationError("expected integer or exact fractional bytes")
+
+
+def check_parts(entry, name, total, delta):
     components = entry.get("components")
+    if components is None and "components" in entry:
+        if (entry.get("status") != "UNRESOLVED" or not entry.get("reason")
+                or entry.get("residual_bytes") is not None or "basis" in entry):
+            raise ReconciliationError(f"{name}: invalid unavailable breakdown")
+        return
     if not isinstance(components, list) or not components:
         raise ReconciliationError(f"{name}: components missing")
-    seen: set[str] = set()
-    sum_bytes = 0
+    parts = {}
     for component in components:
         if not isinstance(component, dict):
             raise ReconciliationError(f"{name}: component is not an object")
         label = component.get("name")
-        if not isinstance(label, str) or not label or label in seen:
+        if not isinstance(label, str) or not label or label in parts:
             raise ReconciliationError(f"{name}: duplicate or invalid component {label!r}")
-        seen.add(label)
-        amount = _integer(component.get("bytes"), f"{name}.{label}.bytes")
-        if not delta and amount < 0:
+        parts[label] = amount(component.get("bytes"))
+        if not delta and parts[label] < 0:
             raise ReconciliationError(f"{name}: negative absolute component {label}")
-        sum_bytes += amount
-    if basis == "rss_regions" and not seen <= REGION_NAMES:
-        raise ReconciliationError(f"{name}: RSS region basis contains overlapping counter")
-    if basis == "footprint_bridge" and seen != BRIDGE_NAMES:
-        raise ReconciliationError(f"{name}: footprint bridge must have both disjoint terms")
-    if basis == "footprint_components" and not (
-        seen <= PRIVATE_NAMES or (not delta and seen == {"tui_private_unattributed"}
-                                  and entry.get("row") == "R10")
+
+    seen = parts.keys()
+    basis = entry.get("basis")
+    if not (
+        basis == "footprint_bridge" and seen == BRIDGE_NAMES
+        or basis == "footprint_components" and seen <= PRIVATE_NAMES
+        or basis == "private_plus_shared_envelope" and "shared_file_envelope" in seen
+        and len(seen) > 1 and seen <= PRIVATE_NAMES | {"shared_file_envelope"}
+        or basis == "two_process_sum" and seen == {"tui_process", "daemon_process"}
+        and entry.get("processes") == 2 and entry.get("combined_method") == "simultaneous_sample"
     ):
-        raise ReconciliationError(f"{name}: invalid or overlapping footprint components")
-    if basis == "subsystem_delta" and (
-        not delta or seen not in ({"measured_subsystem_delta"}, {"heap"})
-    ):
-        raise ReconciliationError(f"{name}: invalid or overlapping subsystem delta")
-    if basis == "private_plus_shared_envelope" and (
-        "shared_file_envelope" not in seen or not seen <= (PRIVATE_NAMES | {"shared_file_envelope"})
-    ):
-        raise ReconciliationError(f"{name}: private/shared basis contains an overlapping counter")
-    if basis in {"malloc_zone_rss", "malloc_zone_footprint"}:
-        other = "other_rss" if basis == "malloc_zone_rss" else "other_footprint"
-        if seen != {"zone_live_allocated", "zone_free_but_resident", other}:
-            raise ReconciliationError(f"{name}: malloc zone basis must have disjoint live/free/other terms")
-    if basis == "two_process_sum" and (seen != {"tui_process", "daemon_process"}
-            or entry.get("processes") != 2 or entry.get("combined_method") != "simultaneous_sample"):
-        raise ReconciliationError(f"{name}: process sum requires two simultaneous process contributions")
-    if sum_bytes + residual != total:
-        raise ReconciliationError(
-            f"{name}: {sum_bytes} components + {residual} residual != {total} total"
-        )
-    if not delta and total < 0:
-        raise ReconciliationError(f"{name}: negative absolute total")
-    status = entry.get("status")
-    threshold = max(MIB, abs(total) // 20)
-    if abs(residual) > threshold:
-        if status != "UNRESOLVED" or not entry.get("reason") or not entry.get("next_measurement"):
-            raise ReconciliationError(f"{name}: residual exceeds threshold without resolution plan")
-    elif status not in {"RECONCILED", "UNRESOLVED"}:
-        raise ReconciliationError(f"{name}: missing status")
+        raise ReconciliationError(f"{name}: invalid or overlapping components for {basis}")
     non_additive = entry.get("non_additive", {})
     if not isinstance(non_additive, dict) or seen & non_additive.keys():
         raise ReconciliationError(f"{name}: non-additive counter entered the sum")
+    residual = amount(entry.get("residual_bytes"))
+    if sum(parts.values()) + residual != total:
+        raise ReconciliationError(f"{name}: components + residual != {total} total")
+    if entry.get("status") != "UNRESOLVED" and (
+            entry.get("status") != "RECONCILED" or not within_limit(total, residual)):
+        raise ReconciliationError(f"{name}: missing status or unresolved residual")
+
+
+def endpoints(cell):
+    if "endpoints" in cell:
+        return cell["endpoints"]
+    return [{k: cell[k] for k in ("n", "range_bytes", "binary_sha256")}]
+
+
+def check_entry(entry: dict, *, delta: bool = False) -> None:
+    name = str(entry.get("id", "<missing id>"))
+    total = amount(entry.get("total_bytes"))
+    if delta is not entry.get("is_delta", False):
+        raise ReconciliationError(f"{name}: delta designation disagrees with array")
+    check_parts(entry, name, total, delta)
+    points = entry.get("endpoints") if delta else [entry]
+    if not isinstance(points, list) or delta and len(points) not in (2, 4):
+        raise ReconciliationError(f"{name}: missing endpoints")
+    for e in points:
+        if (not isinstance(e, dict) or type(e.get("n")) is not int or e["n"] < 1
+                or type(e.get("range_bytes")) is not int or e["range_bytes"] < 0 or not e.get("binary_sha256")):
+            raise ReconciliationError(f"{name}: invalid endpoint identity, count or range")
     if not delta:
-        n = _integer(entry.get("n"), f"{name}.n")
-        spread = _integer(entry.get("spread_bytes"), f"{name}.spread_bytes")
-        if n < 1 or spread < 0:
-            raise ReconciliationError(f"{name}: invalid sample count or spread")
+        if total < 0:
+            raise ReconciliationError(f"{name}: negative absolute total")
         if entry.get("metric") == "rss_peak_bytes" and entry.get("peak_source") not in {
             "sampled", "wait4_high_water"
         }:
@@ -119,7 +115,7 @@ def check_entry(entry: dict, *, delta: bool = False) -> None:
         if entry.get("row") == "R8":
             if entry.get("close_mode") != "native_rpc" or entry.get("width") not in {1, 2, 4, 8}:
                 raise ReconciliationError(f"{name}: concurrency width/close mode is invalid")
-        if entry.get("row") in {"R5", "R6", "R7"} and entry.get("sample_offset_s") not in {4.5, 5, 6, 15, 60}:
+        if entry.get("row") in {"R5", "R6", "R7"} and entry.get("sample_offset_s") not in {"4.5", "5", "6", "15", "60"}:
             raise ReconciliationError(f"{name}: idle timer sampling offset missing")
         if entry.get("row") == "R3" and entry.get("reply_bytes") != 1_114_112:
             raise ReconciliationError(f"{name}: large reply shape mismatch")
@@ -127,10 +123,6 @@ def check_entry(entry: dict, *, delta: bool = False) -> None:
             raise ReconciliationError(f"{name}: transcript row count missing")
         if entry.get("row") == "R11" and not isinstance(entry.get("image_bytes"), int):
             raise ReconciliationError(f"{name}: image size missing")
-        if not entry.get("binary_sha256"):
-            raise ReconciliationError(f"{name}: binary identity missing")
-        if "instrumentation_overhead_bytes" not in entry:
-            raise ReconciliationError(f"{name}: instrumentation overhead unreported")
 
 
 def check_document(document: dict) -> None:

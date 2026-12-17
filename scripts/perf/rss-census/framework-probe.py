@@ -11,7 +11,8 @@ import os
 from pathlib import Path
 import re
 import signal
-from time_units import median_mad
+from fractions import Fraction
+from time_units import median_mad, ratio
 import subprocess
 import sys
 import time
@@ -120,15 +121,14 @@ def main() -> None:
                              "otool_L": linked.stdout, "rss_bytes": median_mad(rss),
                              "footprint_bytes": median_mad(footprint), "runs": rows}
             (args.output / "framework-report.json").write_text(json.dumps(samples, indent=2) + "\n")
-        plain = samples["plain"]
+        def difference(new, old, key):
+            return ratio(Fraction(samples[new][key]["median"]) - Fraction(samples[old][key]["median"]))
+
         for name in ("daemon_full", "daemon_without_graphics", "tui"):
-            samples[name]["delta_from_plain_rss_bytes"] = (
-                samples[name]["rss_bytes"]["median"] - plain["rss_bytes"]["median"])
-            samples[name]["delta_from_plain_footprint_bytes"] = (
-                samples[name]["footprint_bytes"]["median"] - plain["footprint_bytes"]["median"])
-        samples["daemon_graphics_delta_rss_bytes"] = (
-            samples["daemon_full"]["rss_bytes"]["median"]
-            - samples["daemon_without_graphics"]["rss_bytes"]["median"])
+            for key in ("rss_bytes", "footprint_bytes"):
+                samples[name]["delta_from_plain_" + key] = difference(name, "plain", key)
+        samples["daemon_graphics_delta_rss_bytes"] = difference(
+            "daemon_full", "daemon_without_graphics", "rss_bytes")
         samples["target_otool_L"] = {"daemon": daemon_otool, "tui": tui_otool}
         (args.output / "framework-report.json").write_text(json.dumps(samples, indent=2) + "\n")
         print(json.dumps({name: {"rss": value["rss_bytes"], "footprint": value["footprint_bytes"]}

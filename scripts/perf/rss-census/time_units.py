@@ -99,9 +99,14 @@ def interval(before, after, clock, counters=()):
     return deltas[0], deltas[1:]
 
 
+def ratio(value):
+    """JSON byte counts are integers or lossless numerator/denominator strings."""
+    return value.numerator if value.denominator == 1 else str(value)
+
+
 def median_mad(values):
     mid, mad = middle(values)
-    return dict(median=int(mid), mad=int(mad), min=min(values), max=max(values))
+    return dict(median=ratio(mid), mad=ratio(mad), min=min(values), max=max(values))
 
 
 def reading(pid):

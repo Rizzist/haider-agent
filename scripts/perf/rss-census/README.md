@@ -43,6 +43,20 @@ python3 -B "$D/reconcile.py" main.json
 The main table has 33 rows, including uncollected workloads. Attribution shows
 which components add to each memory value or difference, and how many bytes
 remain unexplained. Reconciliation checks those sums and the allowed components.
+
+The main and A/B tables show the median and median absolute deviation (MAD)
+of each group. Attribution uses the arithmetic mean of the same repetitions
+for totals and parts so they add up, which can give a different total when
+the distribution is skewed.
+
+Each endpoint shows its count and range (maximum minus minimum) in order,
+with the baseline widths first for a difference of slopes. Missing or
+negative parts leave the measured total available and prevent dependent
+breakdowns. Every repetition must reconcile on its own. Byte values in
+materialized JSON are integers or exact fractions written as strings.
+At display time the largest fractional remainders receive the last 0.001 MiB
+units so the printed parts and residual sum to the rounded total.
+
 For the four feature arms use the instrumented build and a separate directory.
 
 ```sh

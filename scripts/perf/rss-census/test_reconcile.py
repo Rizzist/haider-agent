@@ -13,9 +13,9 @@ def cell():
                 {"name": "physical_footprint", "bytes": 8 * reconcile.MIB},
                 {"name": "rss_minus_footprint", "bytes": 22 * reconcile.MIB}],
             "residual_bytes": 0, "status": "RECONCILED", "non_additive": {},
-            "n": 5, "spread_bytes": 0, "peak_source": "sampled",
+            "n": 5, "range_bytes": 0, "peak_source": "sampled",
             "processes": 1, "binary_sha256": "a" * 64,
-            "instrumentation_overhead_bytes": None, "launch_mode": "exec_idle"}
+            "launch_mode": "exec_idle"}
 
 
 class ReconcileVariants(unittest.TestCase):
@@ -60,7 +60,7 @@ class ReconcileVariants(unittest.TestCase):
 
     def test_v6_idle_timer_edge_is_named(self):
         self.bad(lambda e: e.update(row="R5"))
-        self.entry.update(row="R5", sample_offset_s=4.5)
+        self.entry.update(row="R5", sample_offset_s="4.5")
         reconcile.check_entry(self.entry)
 
     def test_v7_concurrency_requires_native_close_and_width(self):
@@ -75,42 +75,44 @@ class ReconcileVariants(unittest.TestCase):
     def test_v10_dropped_component_fails_arithmetic(self):
         self.bad(lambda e: e["components"].pop())
 
-    def test_v11_instrumentation_overhead_is_named(self):
-        self.bad(lambda e: e.pop("instrumentation_overhead_bytes"))
+    def test_v11_unmeasured_parts_require_a_reason_and_no_residual(self):
+        self.entry.pop("basis")
+        self.entry.update(components=None, residual_bytes=None, status="UNRESOLVED", reason="no regions")
+        reconcile.check_entry(self.entry)
+        self.bad(lambda e: e.pop("reason"))
+        self.bad(lambda e: e.update(residual_bytes=0))
+        self.bad(lambda e: e.update(status="RECONCILED"))
 
     def test_v12_binary_identity_is_named(self):
         self.bad(lambda e: e.update(binary_sha256=""))
 
     def test_v13_count_and_spread_are_valid(self):
         self.bad(lambda e: e.update(n=0))
-        self.bad(lambda e: e.update(spread_bytes=-1))
+        self.bad(lambda e: e.update(range_bytes=-1))
 
-    def test_large_residual_requires_unresolved_plan(self):
+    def test_large_residual_requires_unresolved_status(self):
         self.bad(lambda e: e.update(residual_bytes=2 * reconcile.MIB,
                                     total_bytes=32 * reconcile.MIB))
         self.entry.update(residual_bytes=2 * reconcile.MIB,
-                          total_bytes=32 * reconcile.MIB, status="UNRESOLVED",
-                          reason="unclassified private pages",
-                          next_measurement="heap stack logging")
+                          total_bytes=32 * reconcile.MIB, status="UNRESOLVED")
         reconcile.check_entry(self.entry)
 
     def test_delta_arithmetic_and_overlap(self):
         delta = {"id": "971-to-972/R3", "is_delta": True, "total_bytes": -1024,
-                 "basis": "subsystem_delta", "components": [{"name": "heap", "bytes": -2048}],
+                 "basis": "footprint_components", "endpoints": reconcile.endpoints(cell()) * 2,
+                 "components": [{"name": "private_malloc", "bytes": -2048}],
                  "residual_bytes": 1024, "status": "RECONCILED"}
         reconcile.check_entry(delta, delta=True)
-        delta["components"].append({"name": "heap", "bytes": 0})
+        delta["components"].append({"name": "private_malloc", "bytes": 0})
         with self.assertRaises(reconcile.ReconciliationError):
             reconcile.check_entry(delta, delta=True)
 
-    def test_malloc_zone_split_rejects_resident_double_count(self):
+    def test_unused_malloc_zone_basis_is_rejected(self):
         self.entry.update(basis="malloc_zone_rss", components=[
             {"name": "zone_live_allocated", "bytes": 5 * reconcile.MIB},
             {"name": "zone_free_but_resident", "bytes": 20 * reconcile.MIB},
             {"name": "other_rss", "bytes": 5 * reconcile.MIB}])
-        reconcile.check_entry(self.entry)
-        self.entry["components"].append({"name": "physical_footprint", "bytes": 0})
-        with self.assertRaisesRegex(reconcile.ReconciliationError, "disjoint live/free/other"):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "invalid or overlapping"):
             reconcile.check_entry(self.entry)
 
 
@@ -122,7 +124,7 @@ class AccountingTests(unittest.TestCase):
                 ("footprint_components", [("private_malloc", 15), ("zone_live_allocated", 15)]),
                 ("footprint_components", [("tui_private_unattributed", 29), ("private_malloc", 1)]),
             ]:
-                entry = dict(cell(), basis=basis, is_delta=delta,
+                entry = dict(cell(), basis=basis, is_delta=delta, endpoints=reconcile.endpoints(cell()) * 2,
                              components=[dict(name=k, bytes=v * reconcile.MIB) for k, v in terms],
                              residual_bytes=(30 - sum(v for _, v in terms)) * reconcile.MIB)
                 with self.subTest(delta=delta, terms=terms), self.assertRaises(reconcile.ReconciliationError):

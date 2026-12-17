@@ -112,13 +112,13 @@ class SourceTests(unittest.TestCase):
                     compare_builds.main()
 
 
-class SealedTests(unittest.TestCase):
+class SealedReports:
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
-    def collect(self, replay_peak=2**20):
+    def collect(self, replay_peak=2**20, prepare=None):
         from run_seal import Collection, SCHEMA
         c = Collection(self.root)
         from collect import layouts
@@ -176,15 +176,17 @@ class SealedTests(unittest.TestCase):
                     row["workload_timing"] = dict(cli_turn_tree_cpu_ms=len(turns), tui_tree_cpu_ms=2,
                          daemon_lifetime_tree_cpu_ms=10, product_cpu_ms=len(turns)+12, wall_ms=28)
                     payload.update(daemon_sha256_before=SHA, daemon_sha256_after=SHA,rows=[row])
+                n = prepare(payload, scenario, arm, size, p.parent) if prepare else 1
                 p.write_text(json.dumps(payload))
-                c.record(p, scenario, arm, BUILDS, 1, size=size, paired=paired)
+                c.record(p, scenario, arm, BUILDS, n, size=size, paired=paired)
         c.finish()
 
-    def render(self):
+    def render(self, instrumentation=False):
         from run_seal import save_output
         result = {}
         for ab, producer, reporter in ((False, materialize, report_table), (True, ab_materialize, ab_report)):
-            doc = producer.materialize(self.root)
+            doc = (producer.materialize(self.root, self.root / "False.json") if ab and instrumentation
+                   else producer.materialize(self.root))
             path = self.root / f"{ab}.json"
             save_output(path, doc)
             for mod in (reporter, attribution_table, reconcile):
@@ -194,6 +196,8 @@ class SealedTests(unittest.TestCase):
                 result[ab, mod] = out.getvalue()
         return result
 
+
+class SealedTests(SealedReports, unittest.TestCase):
     def test_random_raw_changes(self):
         self.collect()
         from run_seal import SEAL

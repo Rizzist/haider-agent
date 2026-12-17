@@ -12,11 +12,10 @@ from run_seal import load_output
 
 
 def rows(arm, warm, widths, memory):
-    cells = {c["id"]: c for c in memory.cells}
     result = []
     def emit(label, peak, settled, cpu, wall, unit="ms"):
         def get(prefix, metric):
-            return memory_value(f"{prefix}-{metric}_bytes", cells, memory.unavailable, digits=3)
+            return memory_value(f"{prefix}-{metric}_bytes", memory.medians, memory.unavailable, digits=3)
         values = [get(peak, "rss_peak") if peak else "unavailable — no peak sampled",
                   get(settled, "rss_settled"), get(settled, "footprint")]
         result.append([arm, label, *values, cpu.format(unit, 3), wall.format("ms", 3)])
