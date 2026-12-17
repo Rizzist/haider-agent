@@ -23,6 +23,12 @@ The full plan needs the installed conformance adapter, CLI, daemon and TUI.
 The one-shot harness measures 21 turns. Other workloads default to five
 repetitions. An R8-only run needs just the daemon and helper.
 
+Before starting any workload the collector checks the program hashes for
+every pinned release. For A/B it checks that the daemon contains both
+feature setting names. This catches an ordinary default build in the wrong
+directory. The recorded settings are launch requests. The daemon does not
+acknowledge its effective configuration.
+
 The collector writes `run-seal.json` once. The plan lists the intended builds,
 arms, workloads, widths, replay sizes and repetitions. Each file has a relative
 path, byte count, SHA-256 and a role referring to that plan. A report can hold
@@ -30,6 +36,26 @@ several repetitions. The seal records their positions and any missing, repeated
 or failed attempts. A cancelled turn fails its repetition. Collection can exit
 nonzero and still leave a seal for the independent results. Restart in a new
 directory after an interruption. Old reports are never resumed.
+
+### Checkpoint timing
+
+Idle offsets start at launch. Warm offsets start when the last command
+returns. Text and image runs settle for two seconds after paint. Replay
+sampling starts with the first complete frame, after the launcher has
+handed off to the TUI. Sampling stops before the settled reads and vmmap.
+
+Each timed capture records its nominal offset, start and actual completion
+in seconds on the collector’s monotonic clock. For region captures completion
+means the helper returned, before optional diagnostics. The helper also
+records the wall time of its process read. A capture must start at or after
+the target and finish within 250 ms of it. The final paired sample may be up
+to 250 ms before or after the target. A missed checkpoint carries a reason
+and contributes no value to that group. The raw diagnostic files remain.
+
+Census commands use native process reads only, so a fallback ps cannot add
+CPU to the measured child. A missing process peak also prevents a combined
+peak. A failed, missing or repeated conformance case affects only that case
+across rounds. The suite can still exit unsuccessfully.
 
 ## Materialize and report
 
@@ -97,6 +123,12 @@ from the field suffix alone are invalid. Hashes detect accidental changes.
 They cannot protect against someone rewriting the files and their seal or
 replacing the outputs and checksums together.
 
+The seal itself is trusted. It protects the raw files, but an edit or
+damage to the seal before materialization can reassign valid observations.
+The collector also trusts each producer’s clock description. A source
+that consistently gives a clock name and a contradictory unit can yield
+a wrong interval even when both endpoint records match.
+
 CPU and wall times are noisy. Only ordered readings of one process with
 matching clock and unit records yield an interval. Counters may stay flat.
 Mach ticks use the recorded host ratio. The region helper already reports
@@ -107,8 +139,13 @@ spikes. A wait4 high-water mark cannot identify the owner within a launch tree.
 
 The two peak selectors and the sampler share the region validator. A capture
 must match the daemon PID, contain the six original counters and complete
-region rows, and agree with any declared realtime nanosecond clock. Both the
-trigger and the capture must fall within 30 ms of message completion.
+non-overlapping rows with positive lengths, and end with the writer’s row
+count. Resident counters must fit each mapping. Rebuild the helper before
+collecting. Older TSV files without a trailer cannot establish completeness.
+Both the trigger and the capture must fall within 30 ms of message completion.
+The M1 readers retain the inherited trigger ordering rule (P3). They do not
+prove that the filename trigger occurred in the sample stream or that it
+preceded the capture. They also rely on the supplied event order.
 
 Run the controls with
 

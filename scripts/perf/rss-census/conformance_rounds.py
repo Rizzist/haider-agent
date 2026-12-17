@@ -6,7 +6,6 @@ from __future__ import annotations
 from run_seal import SCHEMA, unique
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,17 +13,13 @@ from time_units import median_mad
 import subprocess
 import sys
 
-from measure import slot_state
+from measure import sha256 as digest, slot_state
 
 BENCH = Path("/Users/rizzist/Developer/haiderharness/tools/haidercode-web")
 ADAPTER = Path("/Users/rizzist/Developer/haiderharness/state/evidence/972-install/6-postinstall-bench-b/raw/adapters/haider-agent/adapter.toml")
 LARGE = "patch_when_stdout_truncated"
 NO_TOOL = {"exact_model_and_endpoint", "allowed_request_paths", "streamed_text",
            "structured_terminal_success", "no_interactive_prompt"}
-
-
-def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def round_result(path: Path) -> dict:
@@ -93,14 +88,14 @@ def main() -> None:
         case = round_row["large_reply"]
         evidence = case.get("evidence")
         peak = evidence.get("peak_rss_bytes") if isinstance(evidence, dict) else None
-        if type(peak) is int and peak > 0:
+        if case.get("status") == "PASS" and type(peak) is int and peak > 0:
             peaks.append(peak)
             print(f"round={index} exit={done.returncode} {LARGE}={case.get('status')} peak={peak}", flush=True)
         else:
             print(f"round={index} exit={done.returncode} {case.get('reason', 'invalid peak')}", flush=True)
     original_after = digest(args.original)
     complete = len(peaks) == args.rounds and all(
-        row.get("no_tool", {}).keys() == NO_TOOL and row.get("overall") is not None
+        not row["exit_code"] and row.get("no_tool", {}).keys() == NO_TOOL and row.get("overall") is not None
         and all(status not in (None, "MISSING") for status in row["status_set"].values())
         for row in rounds
     )
@@ -109,7 +104,7 @@ def main() -> None:
               "hashes_unchanged": original_before == original_after,
               "adapter_source_sha256": digest(ADAPTER), "adapter_copy_sha256": digest(adapter_copy),
               "peak_source": "wait4_high_water_reaped_launch_tree",
-              "large_reply_peak_bytes": median_mad(peaks) if peaks and complete else None,
+              "large_reply_peak_bytes": median_mad(peaks) if peaks and len(peaks) == args.rounds else None,
               "expected_rounds": args.rounds, "rounds": rounds}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     if not report["hashes_unchanged"] or not complete:

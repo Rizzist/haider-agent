@@ -48,7 +48,8 @@ class ReportTimingTests(unittest.TestCase):
                     report = path / "report.json"
                     report.write_text(json.dumps(dict(schema=SCHEMA["r1"], repeats=1, contender=version,
                         binary_hashes_before=builds, binary_hashes_after=builds, hashes_unchanged=True,
-                        runs=[dict(repeat=1, snapshots={"10s":helper})])))
+                        runs=[dict(pid=1, repeat=1, snapshots={"10s":dict(helper,
+                            capture_start_s=10, actual_offset_s=10, timer_side_valid=True)})])))
                     c.record(report, "r1", version, builds, 1)
             c.finish()
             save_output(raw / "cells.json", materialize(raw))
@@ -112,11 +113,11 @@ class ReportTimingTests(unittest.TestCase):
 
     def test_helper_record_does_not_double_convert(self):
         from test_snapshot import FIELDS
-        raw = ("# pid=1 capture_wall_ns=1 rss_bytes=1 footprint_bytes=1 "
+        raw = ("# pid=1 start_ticks=1 capture_wall_ns=1 rss_bytes=1 footprint_bytes=1 "
                "user_cpu_ns=125000 system_cpu_ns=250000 cpu_unit=nanoseconds "
                "cpu_source=proc_pid_rusage(RUSAGE_INFO_V6) capture_wall_unit=nanoseconds "
                "capture_wall_source=clock_gettime(CLOCK_REALTIME) mach_timebase_numer=125 mach_timebase_denom=3\n"
-               + FIELDS + "\n0x0\t1\t1\t1\t0\t1\t5\t5\t0\t1\t0\t/tmp/haiderd\n")
+               + FIELDS + "\n0x0\t1\t1\t1\t0\t1\t5\t5\t0\t1\t0\t/tmp/haiderd\n# end 1\n")
         helper = parse_regions(raw, Path("/tmp/haiderd"))
         self.assertEqual(snapshot_cpu_ms(helper), .375)
         self.assertEqual(Group([snapshot_cpu_ms(helper)]).format("ms", 3), "0.375 ± 0.000 ms (n=1)")

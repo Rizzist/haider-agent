@@ -9,6 +9,7 @@ import re
 from run_seal import LAYOUT, MISMATCH, SCHEMA, Unavailable, read_json, require
 from time_units import CPU_KEYS, exact, fixed, interval, middle, time_ms
 
+TOLERANCE_NS = 250_000_000
 VERSIONS = ("971", "972", "973")
 WIDTHS = (1, 2, 4, 8)
 SIZES = (1000, 50000)
@@ -38,6 +39,8 @@ def field(record, *keys):
     parent = f"record for {keys[0]}"
     for key in keys:
         require(isinstance(record, dict), f"invalid {parent}")
+        if "unavailable" in record:
+            raise Unavailable(record["unavailable"])
         require(key in record, f"missing {key}")
         record = record[key]
         require(record is not None, f"invalid {key}")
@@ -66,11 +69,16 @@ def total(row, key, components):
     return result
 
 
+def observed_peak(row, key):
+    require(row.get(key), f"unobserved {key}")
+    return number(row, key)
+
+
 def combined(row, key):
-    peak = number(row, key)
     # Independent maxima bound the simultaneous observation, never replace it.
-    require(peak <= number(row, "client_peak_rss_kib") + number(row, "daemon_peak_rss_kib"),
-            "impossible combined peak")
+    a, b = (observed_peak(row, k + "_peak_rss_kib") for k in ("client", "daemon"))
+    peak = number(row, key)
+    require(max(a, b) <= peak <= a + b, "impossible combined peak")
     return peak
 
 
@@ -103,6 +111,37 @@ class Group:
             return f"unavailable — invalid range (n={n})"
 
 
+def series(subject, samples, prefix=""):
+    """Match every sample and both endpoints to one process incarnation."""
+    require(isinstance(samples, list) and samples, "missing samples")
+    require(all(isinstance(s, dict) for s in samples), "invalid record")
+    pid, start = prefix + "pid", prefix + "start_ticks"
+    ticks = subject.get(start, samples[0].get(start))
+    readings = subject.get("readings", [])
+    require(type(ticks) is int and ticks > 0 and type(subject.get(pid)) is int and subject[pid] > 0
+            and all(s.get(pid) == subject[pid] and s.get(start) == ticks for s in samples + readings),
+            "process mismatch or missing start time")
+    if readings:
+        begin, end = readings
+        require(all(begin["monotonic_ns"] <= s["monotonic_ns"] <= end["monotonic_ns"] for s in samples),
+                "sample outside turn window")
+    return samples
+
+
+def checked_run(row):
+    data = row.get("tui", row)
+    if "unavailable" in data:
+        raise Unavailable(data["unavailable"])
+    if "turn_cpu_ns" in row:
+        require(len(row.get("readings", [])) == 2, "missing turn endpoint")
+    if "samples" in data:
+        samples = series(data, data["samples"])
+        if "companion_pid" in data:
+            require(data["companion_pid"] == row["daemon_pid"], "companion process mismatch")
+            series(data, samples, "companion_")
+    return row
+
+
 def elapsed(samples):
     require(isinstance(samples, list) and len(samples) >= 2, "missing clock endpoint")
     duration = 0
@@ -129,15 +168,28 @@ def snapshot_cpu_ms(snapshot):
 
 
 def timer_side_valid(offset, start, end):
-    return offset <= start <= end and (end < 5 if offset < 5 else offset == 60 or start < {5: 6, 6: 15, 15: 60}[offset])
+    return offset <= start <= end <= offset + Fraction(TOLERANCE_NS, 10**9)
 
 
-def warm_snapshot(row, offset):
+def checkpoint(data, offset, origin_ns, start_ns, end_ns):
+    """Bracket the OS read, ending when the helper returns, before diagnostics."""
+    start = (start_ns - origin_ns) / 1e9
+    actual = (data.get("capture_monotonic_ns", end_ns) - origin_ns) / 1e9
+    valid = timer_side_valid(offset, start, actual)
+    if not valid:
+        data = {"unavailable": f"missed {offset}s checkpoint at {actual:.6f}s (250 ms tolerance)"}
+    return dict(data, nominal_offset_s=offset, capture_start_s=start, actual_offset_s=actual,
+                timer_side_valid=valid)
+
+
+def timed_snapshot(row, offset):
     snap = field(row, "snapshots", offset)
-    require(isinstance(field(snap, "rusage_v6"), dict), "invalid rusage_v6")
+    usage = field(snap, "rusage_v6")
+    require(isinstance(usage, dict), "invalid rusage_v6")
+    series(row, [usage])
     require(snap.get("timer_side_valid") is True and timer_side_valid(
-        Fraction(offset), number(snap, "capture_start_s"), number(snap, "actual_offset_s")),
-        "missed release boundary")
+        Fraction(offset.rstrip("s")), number(snap, "capture_start_s"), number(snap, "actual_offset_s")),
+        "missed checkpoint (250 ms tolerance)")
     return snap
 
 
@@ -148,6 +200,7 @@ def turns(row, expected):
     require(all(type(i) is int for i in indices) and sorted(indices) == list(range(expected)), "invalid turn indices")
     ids = [field(t, "session_id") for t in items]
     require(all(isinstance(i, str) and i for i in ids) and len(set(ids)) == expected, "invalid session coverage")
+    require(all(t["daemon_pid"] == row["pid"] for t in items), "burst process mismatch")
     return items
 
 
@@ -155,7 +208,7 @@ class Burst:
     def __init__(self, rows, doc):
         self.rows = rows
         self.turns = rows.map(lambda r: turns(r, doc["sessions_per_burst"]))
-        self.snapshots = {s: rows.map(lambda r: warm_snapshot(r, s)) for s in OFFSETS}
+        self.snapshots = {s: rows.map(lambda r: timed_snapshot(r, s)) for s in OFFSETS}
         self.has_children = {}
         for s, g in self.snapshots.items():
             coverage = g.map(lambda snap: cpu_keys(snap["rusage_v6"]) == CPU_KEYS)
@@ -166,12 +219,12 @@ class Burst:
             wall = self.rows.map(lambda r: Fraction(number(r, "burst_duration_ns"), 10**6)
                                  if "burst_duration_ns" in r else number(r, "burst_duration_s") * 1000)
             def cpu(row):
-                own = snapshot_cpu_ms(warm_snapshot(row, "0"))
+                own = snapshot_cpu_ms(timed_snapshot(row, "0"))
                 require(own is not None and len(self.has_children["0"]) == 1, "unit unknown")
                 return own + sum(number(t, "client_cpu_ms") for t in row["turns"])
             return self.rows.map(cpu), wall
         def delta(row):
-            a, b = [warm_snapshot(row, k)["rusage_v6"] for k in ("0", offset)]
+            a, b = [timed_snapshot(row, k)["rusage_v6"] for k in ("0", offset)]
             require(cpu_keys(a) == cpu_keys(b) and len(self.has_children[offset]) == 1,
                     "inconsistent child CPU coverage")
             return interval(a, b, "capture_wall_ns", cpu_keys(a))
@@ -243,7 +296,8 @@ def replay_cpu(sample):
 
 def check_source(doc, plan):
     scenario, builds, arm = plan["scenario"], plan["builds"], plan["arm"]
-    require(not plan["failed"] or scenario == "r8", "failed collection")
+    require(not plan["failed"] or scenario in ("r8", "conformance"),
+            doc.get("unavailable", "failed collection") if scenario == "tui" else "failed collection")
     require(isinstance(doc, dict) and doc.get("schema") == plan["schema"] == SCHEMA[scenario],
             "invalid collector schema")
     require(builds and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
@@ -318,23 +372,23 @@ class Census:
                 return Group([], str(error) if isinstance(error, Unavailable) else "invalid observation")
 
         self.warm = Burst(group("warm"), {"sessions_per_burst": 60})
-        self.widths = {w: group("r8", w) for w in WIDTHS}
+        self.widths = {w: group("r8", w).map(checked_run) for w in WIDTHS}
         self.idle = group("r1")
+        self.idle_streams = self.idle.map(lambda r: series(r, sequence(r, "samples")))
         self.small = group("r2")
         self.rounds = group("conformance")
         self.large = self.rounds.map(lambda r: case(r, LARGE))
         self.live, self.pairs = {}, {}
         for row in ("R9", "R11"):
-            self.live[row] = group(row.lower())
-            self.pairs[row] = group(row.lower(), paired=True)
+            self.live[row] = group(row.lower()).map(checked_run)
+            self.pairs[row] = group(row.lower(), paired=True).map(checked_run)
         self.replays, self.streams = {}, {}
         for size in SIZES:
             def stream(sample):
                 role, plan = run.roles[arm, "tui", size, False]
                 samples = run.read(role, "stream", sample[LAYOUT["tui"][1]])
-                require(isinstance(samples, list) and samples, "missing stream")
-                return samples
-            self.replays[size] = group("tui", size=size)
+                return series(sample, samples)
+            self.replays[size] = group("tui", size=size).map(checked_run)
             self.streams[size] = self.replays[size].map(stream)
 
     def live_timing(self, row):

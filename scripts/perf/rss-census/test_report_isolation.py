@@ -19,14 +19,15 @@ from time_units import time_record
 
 
 def clock(n):
-    return {"pid": 42, "monotonic_ns": n, "time_fields": {
+    return {"pid": 42, "start_ticks": 1, "monotonic_ns": n, "time_fields": {
         "monotonic_ns": time_record("nanoseconds", "test clock")}}
 
 
 def snapshot(seconds):
     counters = {"user_cpu_ns": int((1 + seconds) * 1_000_000), "system_cpu_ns": 2_000_000,
                 "capture_wall_ns": int((1 + seconds) * 1_000_000_000)}
-    return {"rusage_v6": {"pid": 42, **counters, "time_fields": {
+    return {"capture_start_s": seconds, "actual_offset_s": seconds, "timer_side_valid": True,
+            "rusage_v6": {"pid": 42, "start_ticks": 1, **counters, "time_fields": {
         k: time_record("nanoseconds", "test helper") for k in counters}}}
 
 
@@ -34,7 +35,7 @@ def inputs():
     from test_measurements import burst, r8_run
     return {
         "r1-971-n5/report.json": {"runs": [
-            {"samples": [clock(1), clock(5_000_001)], "snapshots": {"10s": snapshot(10)}}]},
+            {"pid": 42, "samples": [clock(1), clock(5_000_001)], "snapshots": {"10s": snapshot(10)}}]},
         "r2-971.json": {"samples": [{"process_tree_cpu_ms": 14.5, "wall_ms": 9.5, "terminal_kind": "done"}]},
         "conformance-971-good/report.json": {"rounds": [
             {"large_reply": {"name": collector.LARGE, "status": "PASS",

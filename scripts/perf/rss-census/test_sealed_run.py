@@ -24,7 +24,7 @@ BUILDS = dict.fromkeys(("haider", "haiderd", "haider-tui"), SHA)
 
 
 def stream(pid=42):
-    return [dict(pid=pid, monotonic_ns=i, rss_bytes=2**20, footprint_bytes=1024,
+    return [dict(pid=pid, start_ticks=1, monotonic_ns=i, rss_bytes=2**20, footprint_bytes=1024,
                  time_fields={"monotonic_ns": time_record("nanoseconds", "time.monotonic_ns")})
             for i in (0, 5_500_000)]
 
@@ -139,7 +139,7 @@ class SealedReports:
                                               turn_self_cpu_ms=w) for w in m.WIDTHS])
                 elif scenario == "r1":
                     payload.update(binary_hashes_before=BUILDS, binary_hashes_after=BUILDS, contender=arm,
-                                   runs=[dict(repeat=1, samples=stream(), snapshots={"2s": snap(2), "10s": snap(10)})])
+                                   runs=[dict(pid=42, repeat=1, samples=stream(), snapshots={"2s": snap(2), "10s": snap(10)})])
                 elif scenario == "r2":
                     payload.update(mode="one-shot", parameters=dict(measured=1), failures=[],
                                    binaries={k:dict(sha256=v) for k,v in BUILDS.items()},
@@ -158,17 +158,17 @@ class SealedReports:
                     samples = stream()
                     samples[0]["rss_bytes"] = replay_peak
                     path.write_text(json.dumps(samples))
-                    payload.update(runs=1, samples=[dict(run=1, tui_replay_rows=size, tui_sha256=SHA,
+                    payload.update(runs=1, samples=[dict(pid=42, start_ticks=1, run=1, tui_replay_rows=size, tui_sha256=SHA,
                         cpu_total_us=size, time_fields={"cpu_total_us": time_record("microseconds","fixture")},
                         resident_bytes=16384, phys_footprint_bytes=8192, rss_census_samples_path=str(path))])
                 else:
                     samples = stream()
                     for sample in samples:
-                        sample.update(companion_rss_bytes=4096, combined_rss_bytes=2**20+4096,
+                        sample.update(companion_pid=43, companion_start_ticks=2, companion_rss_bytes=4096, combined_rss_bytes=2**20+4096,
                                       companion_footprint_bytes=1024, combined_footprint_bytes=2048,
                                       pair_read_span_ns=5, cpu_mach_ticks=42)
                         sample["time_fields"]["cpu_mach_ticks"] = time_record("nanoseconds", "fixture")
-                    row = dict(tui=dict(samples=samples, settled=snap(), daemon_settled=snap()), png=dict(bytes=49172))
+                    row = dict(daemon_pid=43, tui=dict(pid=42, companion_pid=43, samples=samples, settled=snap(), daemon_settled=snap()), png=dict(bytes=49172))
                     complete(row, scenario, 1)
                     turns = row["turns"] if scenario == "r9" else [row["turn"]]
                     for t in turns:

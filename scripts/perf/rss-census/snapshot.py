@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from m1_regions import parse_region_lines  # noqa: E402
@@ -63,7 +64,7 @@ def parse_regions(raw: str, own_binary: Path, expected_pid: int | None = None) -
     tags = {str(tag): 0 for tag in sorted(MALLOC_TAGS | {30})}
     framework_images: dict[str, int] = {}
     count = 0
-    for line in lines[2:]:
+    for line in lines[2:-1]:
         parts = line.split("\t", len(fields) - 1)
         row = dict(zip(fields, parts))
         category = classify(row, own_binary)
@@ -96,6 +97,30 @@ def run_optional(argv: list[str], timeout: int = 20) -> dict:
         return {"argv": argv, "error": str(error)}
 
 
+def snapshot(helper: Path, pid: int, binary: Path, output: Path, diagnostics: bool) -> dict:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    argv = [str(helper), str(pid)]
+    start_load = os.getloadavg()[0]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=20)
+    captured_ns = time.monotonic_ns()
+    raw_path = output.with_suffix(".regions.tsv")
+    raw_path.write_text(done.stdout)
+    result = {"schema": "rss-census-snapshot-v1", "captured_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+              "argv": argv, "binary": str(binary), "pid": pid,
+              "load_1m_start": start_load, "load_1m_end": os.getloadavg()[0],
+              "exit_code": done.returncode, "stderr": done.stderr,
+              "regions_path": str(raw_path)}
+    if done.returncode:
+        raise RuntimeError(f"region capture failed: {done.stderr}")
+    result.update(parse_regions(done.stdout, binary, pid), capture_monotonic_ns=captured_ns)
+    if diagnostics:
+        result["footprint_command"] = run_optional(["/usr/bin/footprint", "-p", str(pid)])
+        result["vmmap_command"] = run_optional(["/usr/bin/vmmap", "--summary", str(pid)])
+        result["vmmap_full_command"] = run_optional(["/usr/bin/vmmap", "-w", str(pid)])
+    output.write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pid", type=int, required=True)
@@ -104,27 +129,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--diagnostics", action="store_true")
     args = parser.parse_args()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    argv = [str(args.helper), str(args.pid)]
-    start_load = os.getloadavg()[0]
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=20)
-    raw_path = args.output.with_suffix(".regions.tsv")
-    raw_path.write_text(done.stdout)
-    result = {"schema": "rss-census-snapshot-v1", "captured_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-              "argv": argv, "binary": str(args.binary), "pid": args.pid,
-              "load_1m_start": start_load, "load_1m_end": os.getloadavg()[0],
-              "exit_code": done.returncode, "stderr": done.stderr,
-              "regions_path": str(raw_path)}
-    if done.returncode == 0:
-        result.update(parse_regions(done.stdout, args.binary, args.pid))
-    if args.diagnostics:
-        result["footprint_command"] = run_optional(["/usr/bin/footprint", "-p", str(args.pid)])
-        result["vmmap_command"] = run_optional(["/usr/bin/vmmap", "--summary", str(args.pid)])
-        result["vmmap_full_command"] = run_optional(["/usr/bin/vmmap", "-w", str(args.pid)])
-    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    result = snapshot(**vars(args))
     print(json.dumps({k: result.get(k) for k in ("pid", "exit_code", "rusage_v6", "region_residual_to_rss_bytes")}))
-    if done.returncode:
-        raise SystemExit(done.returncode)
 
 
 if __name__ == "__main__":

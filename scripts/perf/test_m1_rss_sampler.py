@@ -35,7 +35,7 @@ def valid_snapshot(pid: int, *, legacy: bool = False) -> str:
         f"# pid={pid} capture_wall_ns=123 rss_bytes=16 footprint_bytes=16 "
         f"user_cpu_ns=1 system_cpu_ns=2{'' if legacy else provenance}\n"
         f"{SAMPLER.REGION_SNAPSHOT_HEADER}\n"
-        "0x0000000000001000\t16384\t16384\t16384\t0\t16384\t3\t3\t1\t2\t0\t\n"
+        "0x0000000000001000\t16384\t16384\t16384\t0\t16384\t3\t3\t1\t2\t0\t\n# end 1\n"
     )
 
 
@@ -108,7 +108,7 @@ class RegionSnapshotTests(unittest.TestCase):
             self.assertIsNone(SAMPLER.validate_region_snapshot(output, 42))
             self.assertIn("pid=7", SAMPLER.validate_region_snapshot(output, 7))
             output.write_text(valid_snapshot(42) + "truncated\n", encoding="utf-8")
-            self.assertIn("row 2", SAMPLER.validate_region_snapshot(output, 42))
+            self.assertIn("incomplete", SAMPLER.validate_region_snapshot(output, 42))
             output.write_text("", encoding="utf-8")
             self.assertIn("lacks", SAMPLER.validate_region_snapshot(output, 42))
 

@@ -72,7 +72,7 @@ class CollectorTests(unittest.TestCase):
     def test_11_extensions_cannot_overwrite_counters(self):
         raw = ("# pid=1 capture_wall_ns=1 rss_bytes=16 footprint_bytes=8 user_cpu_ns=1 "
                "system_cpu_ns=1 future=rss_bytes=99\n" + FIELDS +
-               "\n0x0\t16\t16\t8\t8\t0\t5\t5\t0\t1\t0\t/tmp/haiderd\n")
+               "\n0x0\t16\t16\t8\t8\t0\t5\t5\t0\t1\t0\t/tmp/haiderd\n# end 1\n")
         self.assertEqual(snapshot.parse_regions(raw, self.root)["rusage_v6"]["rss_bytes"], 16)
         for text in (raw.replace("pid=1", "pid=2"), raw.replace("future=", ""),
                      raw.replace("rss_bytes=16", "rss_bytes=16x")):
@@ -93,7 +93,7 @@ class CollectorTests(unittest.TestCase):
 
         argv = ["collector", "--bin-dir", ".", "--tui-binary", "test", "--helper", "test",
                 "--output", str(self.root), "--repeats", "3"]
-        with patch.object(sys, "argv", argv), patch.object(tui_image, "digest", return_value="abc"), \
+        with patch.object(sys, "argv", argv), patch.object(live, "digest", return_value="abc"), \
                 patch.object(tui_image, "write_png", return_value=dict(path="a", sha256="png")), \
                 patch.object(tui_image, "workload_timing", return_value={}), \
                 patch.object(tui_image, "pty_probe", probe), redirect_stdout(io.StringIO()):

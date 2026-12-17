@@ -75,7 +75,9 @@ def repetitions(doc, scenario, repeats, widths):
             status = "repeated"
         elif positions:
             row = rows[positions[0]]
-            status = "ok" if row.get("outcome", "PASS") == "PASS" and not row.get("exit_code") else "failed"
+            # A conformance exit describes the suite. Each named case has its own status.
+            passed = row.get("outcome", "PASS") == "PASS"
+            status = "ok" if passed and (scenario == "conformance" or not row.get("exit_code")) else "failed"
         yield dict(width=width, repetition=repeat, status=status, positions=positions)
 
 
@@ -234,12 +236,21 @@ def load_output(path, kind=None):
         raise SystemExit("invalid materialized output or seal hash mismatch — materialize again")
 
 
+def check_generation(event, generation):
+    if event.get("worker_generation") != generation:
+        raise RuntimeError("event generation does not match the accepted turn")
+
+
 def completed_turn(stdout, shape, continuation=False):
     from turnperf_support import validate_jsonl
     for line in stdout.splitlines():
         if line.strip():
             decode(line)
     turn = validate_jsonl(stdout, shape, continuation=continuation)
+    # The CLI accepted line can omit generation. Its first envelope then binds the stream.
+    generation = turn["accepted"].get("worker_generation", turn["events"][0].get("worker_generation"))
+    for event in turn["events"]:
+        check_generation(event, generation)
     last = turn["events"][-1]
     if (not turn["session_id"] or not turn["run_id"] or turn["terminal_kind"] != "done"
             or last["payload"].get("state") != "done" or last.get("run_id") != turn["run_id"]

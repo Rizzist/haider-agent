@@ -8,11 +8,10 @@ idle event are required before session.detach(close_session=true) is sent.
 
 from __future__ import annotations
 
-from run_seal import SCHEMA
+from run_seal import SCHEMA, check_generation
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import importlib.util
 import json
 import os
@@ -29,7 +28,7 @@ import time
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
-from measure import Sampler, snapshot, slot_state  # noqa: E402
+from measure import sha256 as digest, Sampler, snapshot, slot_state  # noqa: E402
 sys.path.insert(0, str(REPO / "scripts/qa-gate"))
 from turnperf_support import cpu_accounting_self_check  # noqa: E402
 
@@ -40,10 +39,6 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 Client = MODULE.Client
 POLICY = Path("/Users/rizzist/Developer/haiderharness/state/evidence/973-accounts-ux/10-verify3-opus/loopback-only.sb")
-
-
-def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def wait_endpoint(root: Path, process: subprocess.Popen) -> Path:
@@ -73,6 +68,7 @@ def turn(client: Client, session_id: str, generation: int, index: int) -> dict:
         event = frame["envelope"]
         if frame["session_id"] != session_id or event["session_id"] != session_id:
             raise RuntimeError("event for another session")
+        check_generation(event, generation)
         payload = event["payload"]
         if payload.get("type") == "run_state" and event.get("run_id") == submitted["run_id"]:
             if payload.get("state") in {"errored", "cancelled"}:

@@ -8,8 +8,9 @@ from fractions import Fraction
 from pathlib import Path
 
 from conformance_rounds import LARGE, NO_TOOL
-from measurements import (Census, ERRORS, OFFSETS, VERSIONS, Unavailable, field,
-                          number, combined, checked_peak, case as checked_case, require, sequence)
+from measurements import (Census, ERRORS, OFFSETS, TOLERANCE_NS, VERSIONS, Unavailable, case as checked_case,
+                          checked_peak, combined, field, number, observed_peak, require, sequence,
+                          timed_snapshot)
 from reconcile import check_document, check_entry, endpoints, within_limit
 from report_table import timing
 from run_seal import Run, save_output
@@ -102,6 +103,9 @@ def counter(sample, *keys):
 
 def paired_samples(run, field, peak):
     samples = sequence(run["tui"], "samples")
+    if not peak and "painted_monotonic_ns" in run["tui"]:
+        target = run["tui"]["painted_monotonic_ns"] + 2_000_000_000
+        require(abs(samples[-1]["monotonic_ns"] - target) <= TOLERANCE_NS, "missed paired checkpoint")
     for s in samples:
         total = counter(s, "combined_" + field)
         try:
@@ -162,7 +166,7 @@ class Memory:
     def warm_and_widths(self, warm, widths, version, sha, client=None):
         for name in (("daemon", "client", "combined") if client else ("daemon",)):
             key = ("combined_simultaneous" if name == "combined" else name) + "_peak_rss_kib"
-            values = warm.turns.map(lambda ts: max((combined if name == "combined" else number)(t, key) for t in ts))
+            values = warm.turns.map(lambda ts: max((combined if name == "combined" else observed_peak)(t, key) for t in ts))
             self.sampled(values, name, "R4", version, client if name == "client" else sha, "persistent")
         for offset, row in OFFSETS.items():
             extra = {"sample_offset_s": offset} if offset != "0" else {}
@@ -232,13 +236,13 @@ def materialize(raw: Path) -> dict:
     for version in VERSIONS:
         data = Census(run, version)
         timings[version] = {f"R{i}": timing(data, f"R{i}") for i in range(1, 12)}
-        memory.peak(data.idle.map(lambda r: sequence(r, "samples")), "daemon", "R1",
+        memory.peak(data.idle_streams, "daemon", "R1",
                     version, data.daemon, "exec_idle")
         for offset in ("2s", "10s"):
-            memory.snapshots(data.idle.map(lambda r: field(r, "snapshots", offset)),
+            memory.snapshots(data.idle.map(lambda r: timed_snapshot(r, offset)),
                              f"daemon-{offset}", "R1", version, data.daemon, "exec_idle")
         for name in ("daemon", "client", "combined"):
-            read = combined if name == "combined" else number
+            read = combined if name == "combined" else observed_peak
             values = data.small.map(lambda r: read(r, f"{name}_peak_rss_kib"))
             memory.sampled(values, name, "R2", version, data.client if name == "client" else data.daemon, "one_shot")
         memory.conformance(data)

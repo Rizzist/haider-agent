@@ -38,14 +38,14 @@ def snap(offset=0):
 
 
 def burst(count=60):
-    return dict(repeat=1, burst_duration_s=3, distinct_sessions=count,
-                turns=[dict(index=i, session_id=str(i), client_cpu_ms=7, client_peak_rss_kib=20,
+    return dict(pid=42, repeat=1, burst_duration_s=3, distinct_sessions=count,
+                turns=[dict(daemon_pid=42, index=i, session_id=str(i), client_cpu_ms=7, client_peak_rss_kib=20,
                             daemon_peak_rss_kib=40, combined_simultaneous_peak_rss_kib=55)
                        for i in range(count)], snapshots={str(t): snap(t) for t in OFFSETS})
 
 
 def r8_run(width):
-    return dict(width=width, repeat=1, turn_wall_ns=12_000_000, turn_cpu_ms=9.5,
+    return dict(pid=42, width=width, repeat=1, turn_wall_ns=12_000_000, turn_cpu_ms=9.5,
                 turn_self_cpu_ms=9, turn_reaped_children_cpu_ms=.5,
                 turns=[dict(session_id=str(i), done=True, idle=True, command_id=f"r8-turn-{i}",
                             submitted=dict(session_id=str(i), run_id=str(i))) for i in range(width)],
@@ -62,7 +62,7 @@ class Measurements(unittest.TestCase):
         self.cells = self.write("cells.json", {"cells": []})
         self.write("r1-971-n5/report.json", dict(
             binary_hashes_before=HASHES, binary_hashes_after=HASHES, hashes_unchanged=True,
-            runs=[dict(snapshots={"2s": snap(2), "10s": snap(10)}, samples=[
+            runs=[dict(pid=42, snapshots={"2s": snap(2), "10s": snap(10)}, samples=[
                 dict(clock(i), rss_bytes=16384, footprint_bytes=8192) for i in (0, 100)])]))
         self.write("r2-971.json", dict(binaries={k: {"sha256": v} for k, v in HASHES.items()}, samples=[dict(client_peak_rss_kib=10, daemon_peak_rss_kib=10,
                                                    combined_peak_rss_kib=20, process_tree_cpu_ms=1, wall_ms=2)]))
@@ -144,7 +144,7 @@ class Measurements(unittest.TestCase):
         path = self.write(f"tui-971-{count}/run-1/rss-census-samples.json", list(map(clock, clocks)))
         self.write(f"tui-971-{count}/summary.json", dict(
             sha256_before=HASHES["haider-tui"], sha256_after=HASHES["haider-tui"], hashes_unchanged=True,
-            runs=1, samples=[dict(run=1, cpu_total_us=value, time_fields={"cpu_total_us": time_record("milliseconds", "fixture")},
+            runs=1, samples=[dict(pid=42, start_ticks=1, run=1, cpu_total_us=value, time_fields={"cpu_total_us": time_record("milliseconds", "fixture")},
                  rss_census_samples_path=str(path), tui_replay_rows=count, tui_sha256=HASHES["haider-tui"])]))
 
     def test_02_sizes_survive_separately_and_use_their_own_counters(self):
@@ -202,10 +202,10 @@ class Measurements(unittest.TestCase):
                 self.assertIsNone(snapshot_cpu_ms(dict(rusage_v6=usage)))
 
     def test_05_reaped_children_once_and_label_historical_data(self):
-        raw = ("# pid=1 capture_wall_ns=1 rss_bytes=16 footprint_bytes=8 user_cpu_ns=10000000 "
+        raw = ("# pid=42 start_ticks=1 capture_wall_ns=1 rss_bytes=16 footprint_bytes=8 user_cpu_ns=10000000 "
                "system_cpu_ns=20000000 child_user_cpu_ns=3000000 child_system_cpu_ns=1000000 "
                "cpu_unit=nanoseconds cpu_source=proc_pid_rusage(RUSAGE_INFO_V6) capture_wall_unit=nanoseconds "
-               "capture_wall_source=clock_gettime(CLOCK_REALTIME)\n" + FIELDS + "\n0x0\t16\t16\t8\t8\t0\t5\t5\t0\t1\t0\t/haiderd\n")
+               "capture_wall_source=clock_gettime(CLOCK_REALTIME)\n" + FIELDS + "\n0x0\t16\t16\t8\t8\t0\t5\t5\t0\t1\t0\t/haiderd\n# end 1\n")
         helper = parse_regions(raw, self.root)
         self.assertEqual(snapshot_cpu_ms(helper), 34)
         row = burst()

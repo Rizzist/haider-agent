@@ -63,14 +63,14 @@ int main(int argc, char **argv) {
     }
     uint64_t capture_wall_ns = (uint64_t)captured.tv_sec * UINT64_C(1000000000) +
                                (uint64_t)captured.tv_nsec;
-    printf("# pid=%d capture_wall_ns=%" PRIu64 " rss_bytes=%" PRIu64
+    printf("# pid=%d start_ticks=%" PRIu64 " capture_wall_ns=%" PRIu64 " rss_bytes=%" PRIu64
            " footprint_bytes=%" PRIu64
            " user_cpu_ns=%" PRIu64 " system_cpu_ns=%" PRIu64
            " child_user_cpu_ns=%" PRIu64 " child_system_cpu_ns=%" PRIu64
            " cpu_unit=nanoseconds cpu_source=proc_pid_rusage(RUSAGE_INFO_V6)"
            " capture_wall_unit=nanoseconds capture_wall_source=clock_gettime(CLOCK_REALTIME)"
            " mach_timebase_numer=%u mach_timebase_denom=%u\n",
-           pid, capture_wall_ns, usage.ri_resident_size, usage.ri_phys_footprint,
+           pid, usage.ri_proc_start_abstime, capture_wall_ns, usage.ri_resident_size, usage.ri_phys_footprint,
            ticks_to_ns(usage.ri_user_time, timebase), ticks_to_ns(usage.ri_system_time, timebase),
            ticks_to_ns(usage.ri_child_user_time, timebase),
            ticks_to_ns(usage.ri_child_system_time, timebase), timebase.numer, timebase.denom);
@@ -80,11 +80,13 @@ int main(int argc, char **argv) {
     for (;;) {
         struct proc_regionwithpathinfo region;
         memset(&region, 0, sizeof(region));
+        errno = 0;
         int result = proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, cursor,
                                   &region, sizeof(region));
         if (result <= 0) {
-            if (region_count == 0) {
-                fprintf(stderr, "proc_pidinfo returned no regions for pid %d\n", pid);
+            /* Darwin reports EINVAL when no mapping remains above cursor. */
+            if (region_count == 0 || result != 0 || errno != EINVAL) {
+                fprintf(stderr, "incomplete region walk for pid %d: %s\n", pid, strerror(errno));
                 return 5;
             }
             break;
@@ -113,10 +115,12 @@ int main(int argc, char **argv) {
         region_count++;
 
         uint64_t next = info->pri_address + info->pri_size;
-        if (info->pri_size == 0 || next <= cursor) {
-            break;
+        if (info->pri_address < cursor || next <= info->pri_address) {
+            fputs("invalid region range\n", stderr);
+            return 5;
         }
         cursor = next;
     }
-    return 0;
+    printf("# end %zu\n", region_count);
+    return fflush(stdout) == 0 && !ferror(stdout) ? 0 : 5;
 }

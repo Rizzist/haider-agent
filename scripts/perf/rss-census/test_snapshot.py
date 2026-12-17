@@ -14,7 +14,7 @@ class SnapshotTests(unittest.TestCase):
         raw = ("# pid=1 capture_wall_ns=1 rss_bytes=1048576 footprint_bytes=524288 user_cpu_ns=0 system_cpu_ns=0\n"
                + FIELDS + "\n"
                + "0x0\t10000000\t10000000\t0\t10000000\t0\t5\t5\t0\t1\t0\t/tmp/haiderd\n"
-               + "0x1\t262144\t262144\t262144\t0\t262144\t3\t3\t2\t1\t0\t\n")
+               + "0x1000000\t262144\t262144\t262144\t0\t262144\t3\t3\t2\t1\t0\t\n# end 2\n")
         result = snapshot.parse_regions(raw, Path("/tmp/haiderd"))
         self.assertEqual(result["resident_components_bytes"]["image_text"], 10_000_000)
         self.assertLess(result["region_residual_to_rss_bytes"], 0)

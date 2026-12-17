@@ -15,7 +15,7 @@ import pty
 import select
 import shutil
 import signal
-from time_units import CPU_KEYS, exact, median_mad, reading, time_ms
+from time_units import CPU_KEYS, exact, reading, time_ms
 import struct
 import sys
 import tempfile
@@ -31,7 +31,8 @@ from turnperf_support import (  # noqa: E402
     wait_session_idle, run_arguments,
 )
 sys.path.insert(0, str(HERE))
-from measure import Sampler, snapshot, slot_state  # noqa: E402
+from measurements import checkpoint
+from measure import sha256 as digest, Sampler, snapshot, slot_state, summary  # noqa: E402
 
 SIZE = (36, 118)
 
@@ -58,12 +59,10 @@ def write_png(path: Path) -> dict:
             "bytes": len(contents), "sha256": hashlib.sha256(contents).hexdigest()}
 
 
-def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def workload_timing(turns: list[dict], tui: dict, started_ns: int) -> dict:
     """B-style product CPU through settle; helper/provider CPU is excluded."""
+    if "unavailable" in tui:
+        return {"unavailable": tui["unavailable"]}
     parts = {k: exact(tui["checkpoint_cpu"][k]) for k in ("tui_tree_cpu_ns", "daemon_lifetime_tree_cpu_ns")}
     cli = sum(round(exact(turn["client_tree_cpu_ms"]) * 10**6) for turn in turns)
     return {"cli_turn_tree_cpu_ns": cli, "tui_tree_cpu_ns": parts["tui_tree_cpu_ns"],
@@ -122,8 +121,8 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                         break
                 if not image_on_screen:
                     raise TimeoutError("image attachment chip did not paint")
-            settle = time.monotonic() + 2
-            while time.monotonic() < settle:
+            painted = time.monotonic_ns()
+            while time.monotonic_ns() < painted + 2_000_000_000:
                 readable, _, _ = select.select([fd], [], [], .05)
                 if readable:
                     try:
@@ -133,20 +132,23 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                     if not chunk:
                         raise RuntimeError("TUI exited during settle")
                     output.extend(chunk)
-            checkpoint_ns = time.monotonic_ns()
-            def lifetime_ns(pid):
-                sample = reading(pid)
-                return round(sum(time_ms(sample, k) for k in CPU_KEYS) * 10**6)
-            checkpoint_cpu = {"tui_tree_cpu_ns": lifetime_ns(child),
-                              "daemon_lifetime_tree_cpu_ns": lifetime_ns(companion_pid)}
-            settled = snapshot(args.helper, child, args.tui_binary,
-                               args.output / f"tui-{index}-settled.json", False)
-            daemon_settled = snapshot(args.helper, companion_pid,
-                                      args.tui_binary.parent / "haiderd",
-                                      args.output / f"daemon-{index}-settled.json", False)
+        checkpoint_ns = time.monotonic_ns()
+
+        def lifetime_ns(sample):
+            return round(sum(time_ms(sample, k) for k in CPU_KEYS) * 10**6)
+
+        def settled(pid, binary, name):
+            start = time.monotonic_ns()
+            snap = snapshot(args.helper, pid, binary, args.output / f"{name}-{index}-settled.json", False)
+            return checkpoint(snap, 2, painted, start, time.monotonic_ns())
+
+        client, daemon = reading(child), reading(companion_pid)
+        checkpoint_cpu = {"tui_tree_cpu_ns": lifetime_ns(client),
+                          "daemon_lifetime_tree_cpu_ns": lifetime_ns(daemon)}
+        point = checkpoint({}, 2, painted, checkpoint_ns, time.monotonic_ns())
         if not sampler.samples:
-            raise RuntimeError("TUI sampler got no samples")
-        (args.output / f"tui-{index}-pty.txt").write_text(output.decode("utf-8", "replace"))
+            point["unavailable"] = "no TUI samples"
+        peak = None if "unavailable" in point else max(s["rss_bytes"] for s in sampler.samples)
         return {"pid": child, "argv": [str(profile.haider), "tui", "--session", session_id],
                 "pty_size": {"rows": SIZE[0], "columns": SIZE[1]},
                 "alt_screen_seen": b"\x1b[?1049h" in output,
@@ -154,10 +156,11 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                 "image_draft_on_screen": image_on_screen,
                 "image_fixture": image,
                 "pty_output_bytes": len(output), "pty_output_sha256": hashlib.sha256(output).hexdigest(),
-                "samples": sampler.samples, "sampled_peak_rss_bytes": max(
-                    sample["rss_bytes"] for sample in sampler.samples),
-                "settled": settled, "daemon_settled": daemon_settled,
-                "checkpoint_monotonic_ns": checkpoint_ns,
+                **point, "samples": sampler.samples, "sampled_peak_rss_bytes": peak,
+                "settled": settled(child, args.tui_binary, "tui"),
+                "daemon_settled": settled(companion_pid, args.tui_binary.parent / "haiderd", "daemon"),
+                "start_ticks": client["start_ticks"], "companion_start_ticks": daemon["start_ticks"],
+                "painted_monotonic_ns": painted, "checkpoint_monotonic_ns": checkpoint_ns,
                 "checkpoint_cpu": checkpoint_cpu,
                 "companion_pid": companion_pid,
                 "combined_method": "simultaneous_sample",
@@ -197,10 +200,12 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                         "cleanup_note": "SIGKILL sent to exact PTY child; wait timed out" if status is None else "reaped"}) + "\n")
 
 
-def one(args: argparse.Namespace, index: int) -> dict:
+def one(args: argparse.Namespace, index: int, row=None) -> dict:
     root = Path(tempfile.mkdtemp(prefix="rc.", dir="/tmp"))
-    row = {"repeat": index, "root": str(root), "load_1m_start": os.getloadavg()[0],
-           "slot_state_start": slot_state(), "turns": []}
+    if row is None:
+        row = {}
+    row.update(repeat=index, root=str(root), load_1m_start=os.getloadavg()[0],
+               slot_state_start=slot_state(), turns=[])
     profile = None
     with FakeProvider(root / "provider-ledger.jsonl") as provider:
         try:
@@ -255,40 +260,50 @@ def one(args: argparse.Namespace, index: int) -> dict:
             row["scratch_removed"] = True
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def collect_live(scenario, description, run):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--tui-binary", type=Path, required=True)
     parser.add_argument("--helper", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=5)
-    parser.add_argument("--image", action="store_true",
-                        help="upload a local PNG through the live TUI and measure its draft chip")
+    if scenario == "r9":
+        parser.add_argument("--image", action="store_true", help="upload a local PNG as a draft")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    os.environ["HAIDER_RSS_CENSUS_NATIVE_ONLY"] = "1"
     before = digest(args.tui_binary)
-    daemon_before = digest(args.tui_binary.parent / "haiderd")
+    daemon = args.tui_binary.parent / "haiderd"
+    daemon_before = digest(daemon)
     rows = []
     for index in range(1, args.repeats + 1):
-        row = one(args, index)
+        row = {"repeat": index, "outcome": "FAIL"}
         rows.append(row)
-        (args.output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
-        print(f"R9 repeat={index} TUI peak={row['tui']['sampled_peak_rss_bytes']}", flush=True)
-    after = digest(args.tui_binary)
-    daemon_after = digest(args.tui_binary.parent / "haiderd")
-    report = {"schema": SCHEMA["r9"], "binary": str(args.tui_binary),
-              "image_draft_mode": args.image,
+        try:
+            run(args, index, row)
+        finally:
+            path = args.output / "runs.json.tmp"
+            path.write_text(json.dumps(rows, indent=2) + "\n")
+            path.replace(args.output / "runs.json")
+        print(f"{scenario} repeat={index} TUI peak={row['tui']['sampled_peak_rss_bytes']}", flush=True)
+
+    def settled(key):
+        return summary([r["tui"]["settled"].get("rusage_v6", {}).get(key) for r in rows])
+
+    after, daemon_after = digest(args.tui_binary), digest(daemon)
+    report = {"schema": SCHEMA[scenario], "binary": str(args.tui_binary),
               "sha256_before": before, "sha256_after": after,
               "daemon_sha256_before": daemon_before, "daemon_sha256_after": daemon_after,
               "hashes_unchanged": before == after and daemon_before == daemon_after,
-              "repeats": args.repeats, "turns_per_session": 3, "rows": rows,
-              "rss_peak_bytes": median_mad([row["tui"]["sampled_peak_rss_bytes"] for row in rows]),
-              "rss_settled_bytes": median_mad([row["tui"]["settled"]["rusage_v6"]["rss_bytes"] for row in rows]),
-              "footprint_bytes": median_mad([row["tui"]["settled"]["rusage_v6"]["footprint_bytes"] for row in rows])}
+              "repeats": args.repeats, "rows": rows,
+              "rss_peak_bytes": summary([r["tui"]["sampled_peak_rss_bytes"] for r in rows]),
+              "rss_settled_bytes": settled("rss_bytes"), "footprint_bytes": settled("footprint_bytes")}
+    if scenario == "r9":
+        report.update(image_draft_mode=args.image, turns_per_session=3)
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     if not report["hashes_unchanged"]:
-        raise RuntimeError("TUI binary changed")
+        raise RuntimeError("TUI or daemon binary changed")
 
 
 if __name__ == "__main__":
-    main()
+    collect_live("r9", __doc__, one)

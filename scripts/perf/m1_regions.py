@@ -7,7 +7,7 @@ import re
 import shutil
 
 REQUIRED = {"pid", "capture_wall_ns", "rss_bytes", "footprint_bytes", "user_cpu_ns", "system_cpu_ns"}
-COUNTERS = REQUIRED | {"child_user_cpu_ns", "child_system_cpu_ns", "mach_timebase_numer", "mach_timebase_denom"}
+COUNTERS = REQUIRED | {"start_ticks", "child_user_cpu_ns", "child_system_cpu_ns", "mach_timebase_numer", "mach_timebase_denom"}
 REGION_SNAPSHOT_HEADER = (
     "address\tsize_bytes\tresident_bytes\tprivate_resident_bytes\t"
     "shared_resident_bytes\tdirtied_bytes\tprotection\tmax_protection\t"
@@ -42,12 +42,11 @@ def parse_region_lines(
         if key in metadata:
             return None, f"metadata repeats {key}"
         if key in COUNTERS:
-            if not value.isascii() or not value.isdecimal():
+            if len(value) > 20 or not value.isascii() or not value.isdecimal():
                 return None, f"metadata contains a non-numeric {key}"
-            try:
-                metadata[key] = int(value)
-            except ValueError:
-                return None, f"metadata counter {key} is too long"
+            metadata[key] = int(value)
+            if metadata[key] >= 1 << 64:
+                return None, f"metadata counter {key} out of range"
         else:
             # Units, sources and future extensions retain their exact spelling.
             metadata[key] = value
@@ -62,14 +61,23 @@ def parse_region_lines(
         return None, f"metadata does not name requested pid={expected_pid}"
     if lines[1] != REGION_SNAPSHOT_HEADER:
         return None, "TSV header does not match the region snapshot schema"
-    for index, line in enumerate(lines[2:], start=1):
+    if len(lines) < 4 or lines[-1] != f"# end {len(lines) - 3}":
+        return None, "incomplete region capture or wrong row count"
+    end = 0
+    for index, line in enumerate(lines[2:-1], start=1):
         fields = line.split("\t")
         if len(fields) != 12:
             return None, f"region row {index} does not have 12 TSV fields"
-        if not re.fullmatch(r"(?:0[xX])?[0-9a-fA-F]+", fields[0]) or any(
-            not value.isascii() or not value.isdecimal() for value in fields[1:11]
+        if not re.fullmatch(r"(?:0[xX])?[0-9a-fA-F]{1,16}", fields[0]) or any(
+            len(value) > 20 or not value.isascii() or not value.isdecimal() for value in fields[1:11]
         ):
             return None, f"region row {index} has a non-numeric counter"
+        address, size = int(fields[0], 16), int(fields[1])
+        if address < end or not size or address + size > 1 << 64:
+            return None, f"region row {index} overlaps or has an invalid range"
+        if any(int(v) > size for v in fields[2:5]):
+            return None, f"region row {index} resident bytes exceed mapping"
+        end = address + size
     return metadata, None
 
 

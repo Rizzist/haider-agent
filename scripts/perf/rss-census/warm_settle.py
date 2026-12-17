@@ -11,7 +11,6 @@ from __future__ import annotations
 from run_seal import SCHEMA, completed_turn
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,8 +29,8 @@ from turnperf_support import (  # noqa: E402
     run_arguments, wait_session_idle,
 )
 sys.path.insert(0, str(HERE))
-from measure import snapshot, slot_state  # noqa: E402
-from measurements import timer_side_valid  # noqa: E402
+from measure import sha256 as digest, snapshot, slot_state  # noqa: E402
+from measurements import checkpoint  # noqa: E402
 
 OFFSETS = (0, 4.5, 5, 6, 15, 60)
 H = Path("/Users/rizzist/Developer/haiderharness")
@@ -42,10 +41,6 @@ def abba(rounds: int) -> list[str]:
     for index in range(rounds):
         order.extend(("single", "tool") if index % 2 == 0 else ("tool", "single"))
     return order
-
-
-def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def own_build_running() -> bool:
@@ -97,9 +92,9 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                                      "shape": shape, "case_id": case_id,
                                      "session_id": parsed["session_id"], "run_id": parsed["run_id"],
                                      "wall_ms": result.wall_ms, "client_cpu_ms": result.cpu_ms,
-                                     "client_peak_rss_kib": result.child_peak_rss_kib,
-                                     "daemon_peak_rss_kib": result.observed_peak_rss_kib,
-                                     "combined_simultaneous_peak_rss_kib": result.combined_peak_rss_kib,
+                                     "client_peak_rss_kib": result.child_peak_rss_kib or None,
+                                     "daemon_peak_rss_kib": result.observed_peak_rss_kib or None,
+                                     "combined_simultaneous_peak_rss_kib": result.combined_peak_rss_kib or None,
                                      "daemon_pid": result.observed_pid,
                                      "provider_requests": len(ledger)})
             row["last_completion_monotonic_ns"] = completed
@@ -118,10 +113,9 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                 snap = snapshot(args.helper, pid, args.daemon_binary,
                                 args.output / f"warm-{repeat}-{label}s.json",
                                 args.diagnostics_at_end and offset == 0)
-                snap["capture_start_s"] = (capture_start - completed) / 1e9
-                snap["actual_offset_s"] = (time.monotonic_ns() - completed) / 1e9
-                snap["timer_side_valid"] = timer_side_valid(offset, snap["capture_start_s"], snap["actual_offset_s"])
-                row["snapshots"][str(offset)] = snap
+                if "rusage_v6" in snap:
+                    row.setdefault("start_ticks", snap["rusage_v6"]["start_ticks"])
+                row["snapshots"][str(offset)] = checkpoint(snap, offset, completed, capture_start, time.monotonic_ns())
             (args.output / f"provider-ledger-{repeat}.json").write_text(
                 json.dumps(provider.state.read_disk_ledger(), indent=2) + "\n")
             row["load_1m_end"] = os.getloadavg()[0]
@@ -165,6 +159,7 @@ def main() -> None:
                         help="separate slow footprint/vmmap probes at R4 end only")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    os.environ["HAIDER_RSS_CENSUS_NATIVE_ONLY"] = "1"
     toggles = wrapper_toggles(args.bin_dir)
     before = digest(args.daemon_binary)
     rows = []
@@ -172,7 +167,8 @@ def main() -> None:
         row = one(args, repeat)
         rows.append(row)
         (args.output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
-        print(f"warm repeat={repeat} duration={row['burst_duration_ns']}ns end={row['snapshots']['0']['rusage_v6']['rss_bytes']}", flush=True)
+        end = row["snapshots"]["0"]
+        print(f"warm repeat={repeat} duration={row['burst_duration_ns']}ns end={end.get('unavailable') or end['rusage_v6']['rss_bytes']}", flush=True)
     after = digest(args.daemon_binary)
     if toggles != wrapper_toggles(args.bin_dir):
         raise RuntimeError("warm wrapper settings changed")

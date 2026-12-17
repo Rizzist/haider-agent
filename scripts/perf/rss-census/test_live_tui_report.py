@@ -17,13 +17,13 @@ ONE = dict(mach_timebase_numer=1, mach_timebase_denom=1)
 
 
 def observation(value=4_800_000, *, ratio=RATIO, unit="mach_ticks", legacy=False, key="cpu_mach_ticks"):
-    start = {"pid": 42, key: 0, "monotonic_ns": 10_000_000}
-    end = {"pid": 42, "monotonic_ns": 38_000_000, key: value}
+    start = {"pid": 42, "start_ticks": 1, key: 0, "monotonic_ns": 10_000_000}
+    end = {"pid": 42, "start_ticks": 1, "monotonic_ns": 38_000_000, key: value}
     if not legacy:
         start["time_fields"] = {"monotonic_ns": time_record("nanoseconds", "monotonic clock")}
         start["time_fields"][key] = time_record(unit, "CPU fixture", **ratio)
         end["time_fields"] = dict(start["time_fields"])
-    return {"tui": {"samples": [start, end]}}
+    return {"tui": {"pid": 42, "samples": [start, end]}}
 
 
 def complete(row, scenario, repeat):

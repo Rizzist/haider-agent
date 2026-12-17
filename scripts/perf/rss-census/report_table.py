@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
 from pathlib import Path
 
-from measurements import (OFFSETS, SIZES, VERSIONS, WIDTHS, elapsed, field, number, replay_cpu,
-                          sequence, snapshot_cpu_ms, width_cpu, width_wall)
-from fractions import Fraction
+from measurements import (OFFSETS, SIZES, VERSIONS, WIDTHS, elapsed, number, replay_cpu,
+                          snapshot_cpu_ms, timed_snapshot, width_cpu, width_wall)
 from time_units import fixed
 from run_seal import load_output, MISMATCH
 
@@ -18,12 +18,12 @@ MIB = 1 << 20
 def timing(data, row):
     if row == "R1":
         def cpu(run):
-            snap = field(run, "snapshots", "10s")
+            snap = timed_snapshot(run, "10s")
             for key in ("user_cpu_ns", "system_cpu_ns"):
                 number(snap, "rusage_v6", key)
             return snapshot_cpu_ms(snap)
         return (data.idle.map(cpu).format("ms daemon lifetime at +10s"),
-                data.idle.map(lambda r: elapsed(sequence(r, "samples"))).format("ms idle sampling window"))
+                data.idle_streams.map(elapsed).format("ms idle sampling window"))
     if row == "R2":
         return (data.small.map(lambda r: number(r, "process_tree_cpu_ms")).format("ms"),
                 data.small.map(lambda r: number(r, "wall_ms")).format("ms"))

@@ -189,6 +189,7 @@ class DarwinProcessMetrics:
             # Legacy *_us keys are retained for existing readers. These raw
             # counters are Mach ticks; consumers must use the saved records.
             "time_fields": dict(self.time_fields),
+            "start_ticks": int(usage.ri_proc_start_abstime),
             "phys_footprint_bytes": int(usage.ri_phys_footprint),
             "resident_bytes": int(usage.ri_resident_size),
             "lifetime_max_phys_footprint_bytes": int(
@@ -385,14 +386,6 @@ def measure_tui(
     os.kill(pid, signal.SIGWINCH)
 
     sampler = None
-    if rss_census_sampler:
-        # Opt-in census path only. Routine footprint guards retain their
-        # existing one-shot sampling and timing behavior.
-        sys.path.insert(0, str(Path(__file__).resolve().parent / "rss-census"))
-        from measure import Sampler, sha256  # type: ignore[import-not-found]
-        sampler = Sampler(pid)
-        sampler.__enter__()
-
     response_sent = False
     query_seen = False
     alt_screen_seen = False
@@ -437,6 +430,12 @@ def measure_tui(
             if graphics and response_sent and b"\x1bP" in tail:
                 settle_start = time.monotonic()
 
+        if rss_census_sampler:
+            # First complete frame proves exec. Exclude the PTY launcher.
+            from measure import Sampler, sha256
+            from measurements import checkpoint
+            sampler = Sampler(pid)
+            sampler.__enter__()
         settle_deadline = settle_start + settle_seconds
         while time.monotonic() < settle_deadline:
             ready, _, _ = select.select([fd], [], [], 0.05)
@@ -451,8 +450,12 @@ def measure_tui(
                 del tail[:-1_000_000]
 
         load_before_read = require_load_below(load_limit, "before-read")
+        if sampler is not None:
+            sampler.__exit__(None, None, None)
+        read_ns = time.monotonic_ns()
         sample = metrics.read(pid)
-        sample.update(save_vmmap(pid, artefact_dir / "vmmap-summary.txt"))
+        if sampler is not None:
+            sample.update(checkpoint({}, settle_seconds, round(settle_start * 1e9), read_ns, time.monotonic_ns()))
         sample.update(
             {
                 "pid": pid,
@@ -464,7 +467,6 @@ def measure_tui(
             }
         )
         if sampler is not None:
-            sampler.__exit__(None, None, None)
             # The launch path can be a sandbox wrapper. Bind this replay to
             # the executable actually running at the sample boundary.
             executable = ctypes.create_string_buffer(4096)
@@ -482,7 +484,7 @@ def measure_tui(
             )
             sample["rss_census_peak_rss_bytes"] = max(value["rss_bytes"] for value in sampler.samples)
             sample["rss_census_launch_argv"] = [str(haider), "tui", "--demo"]
-        (artefact_dir / "pty-tail.bin").write_bytes(bytes(tail))
+        sample.update(save_vmmap(pid, artefact_dir / "vmmap-summary.txt"))
         return sample
     finally:
         if sampler is not None and sampler.thread.is_alive():
@@ -1202,7 +1204,12 @@ def main(argv: list[str] | None = None) -> int:
             if not args.keep_profiles:
                 shutil.rmtree(root, ignore_errors=True)
 
-    summary = summarize(args.surface, samples, calibration=args.calibrate)
+    missed = next((s["unavailable"] for s in samples if "unavailable" in s), None)
+    if missed:
+        summary = dict(surface=args.surface, runs=len(samples), samples=samples,
+                       measurement_accepted=False, unavailable=missed)
+    else:
+        summary = summarize(args.surface, samples, calibration=args.calibrate)
     if args.rss_census_sampler:
         summary["schema"] = SCHEMA["tui"]
     summary_path = args.output / "summary.json"
@@ -1210,6 +1217,8 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     print(json.dumps(summary, indent=2, sort_keys=True))
+    if missed:
+        return 1
     if not summary["measurement_accepted"]:
         print(
             "REJECTED diagnostic only: required vmmap evidence is unavailable",

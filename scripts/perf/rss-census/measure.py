@@ -8,7 +8,7 @@ profile lives under a short /tmp path to leave room for Unix sockets.
 
 from __future__ import annotations
 
-from run_seal import SCHEMA, unique
+from run_seal import SCHEMA
 
 import argparse
 import ctypes
@@ -16,8 +16,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from time_units import median_mad
-import subprocess
 import sys
 import tempfile
 import threading
@@ -27,7 +25,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "scripts/qa-gate"))
 from turnperf_support import ThrowawayProfile  # noqa: E402
-from time_units import mach_timebase, time_record  # noqa: E402
+from snapshot import snapshot
+from measurements import checkpoint
+from time_units import mach_timebase, time_record, median_mad  # noqa: E402
 
 POLICY = Path("/Users/rizzist/Developer/haiderharness/state/evidence/973-accounts-ux/10-verify3-opus/loopback-only.sb")
 SLOTS = Path("/Users/rizzist/Developer/haiderharness/state/build-slots")
@@ -108,6 +108,7 @@ class Sampler:
                     companion_fields = (ctypes.c_uint64 * 10).from_buffer(companion, 16)
                     sample.update(
                         companion_pid=self.companion_pid,
+                        companion_start_ticks=int(companion_fields[8]),
                         companion_rss_bytes=int(companion_fields[6]),
                         companion_footprint_bytes=int(companion_fields[7]),
                         companion_cpu_mach_ticks=int(companion_fields[0] + companion_fields[1]),
@@ -124,7 +125,7 @@ class Sampler:
 
     def __exit__(self, *_args: object) -> None:
         self.done.set()
-        self.thread.join(timeout=2)
+        self.thread.join()
 
 
 def write_wrappers(directory: Path, binary_dir: Path, toggles: dict[str, str]) -> dict:
@@ -148,15 +149,8 @@ def write_wrappers(directory: Path, binary_dir: Path, toggles: dict[str, str]) -
     return record
 
 
-def snapshot(helper: Path, pid: int, binary: Path, output: Path, diagnostics: bool) -> dict:
-    argv = [sys.executable, str(HERE / "snapshot.py"), "--pid", str(pid),
-            "--binary", str(binary), "--helper", str(helper), "--output", str(output)]
-    if diagnostics:
-        argv.append("--diagnostics")
-    done = subprocess.run(argv, text=True, capture_output=True, timeout=80)
-    if done.returncode:
-        raise RuntimeError(f"snapshot {output} failed {done.returncode}: {done.stderr}")
-    return json.loads(output.read_text(), object_pairs_hook=unique)
+def summary(values):
+    return median_mad(values) if values and None not in values else None
 
 
 def idle(args: argparse.Namespace) -> None:
@@ -177,25 +171,29 @@ def idle(args: argparse.Namespace) -> None:
                "launch_argv": [str(profile.haider), "--ready"], "sandbox": wrappers,
                "snapshots": {}}
         try:
-            started = time.monotonic()
+            started = time.monotonic_ns()
             profile.ready()
-            pid, _, status = profile.status()
+            pid, _, row["status"] = profile.status()
             row["pid"] = pid
-            row["status"] = status
+
+            def capture(seconds):
+                start = time.monotonic_ns()
+                snap = snapshot(args.helper, pid, binary_dir / "haiderd",
+                                output / f"idle-{repeat+1}-{seconds}s.json",
+                                args.diagnostics and repeat == 0 and seconds == 2)
+                return checkpoint(snap, seconds, started, start, time.monotonic_ns())
+
             with Sampler(pid) as samples:
                 for seconds in (2, 10):
-                    delay = started + seconds - time.monotonic()
-                    if delay > 0:
-                        time.sleep(delay)
-                    snap = snapshot(args.helper, pid, binary_dir / "haiderd",
-                                    output / f"idle-{repeat+1}-{seconds}s.json",
-                                    args.diagnostics and repeat == 0 and seconds == 2)
-                    row["snapshots"][f"{seconds}s"] = snap
+                    time.sleep(max(0, (started - time.monotonic_ns()) / 1e9 + seconds))
+                    if seconds == 2:
+                        row["snapshots"]["2s"] = capture(2)
+            row["snapshots"]["10s"] = capture(10)
             row["samples"] = samples.samples
-            if not samples.samples:
-                raise RuntimeError("no 2 ms RSS samples")
-            row["sampled_peak_rss_bytes"] = max(s["rss_bytes"] for s in samples.samples)
-            row["sampled_peak_footprint_bytes"] = max(s["footprint_bytes"] for s in samples.samples)
+            if samples.samples:
+                row["start_ticks"] = samples.samples[0]["start_ticks"]
+            for key in ("rss_bytes", "footprint_bytes"):
+                row["sampled_peak_" + key] = max((s[key] for s in samples.samples), default=None)
         finally:
             row["load_1m_end"] = os.getloadavg()[0]
             row["slot_state_end"] = slot_state()
@@ -209,13 +207,17 @@ def idle(args: argparse.Namespace) -> None:
             rows.append(row)
             (output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
     hashes_after = {name: sha256(binary_dir / name) for name in hashes_before}
+
+    def settled(key):
+        return summary([r["snapshots"]["10s"].get("rusage_v6", {}).get(key) for r in rows])
+
     report = {"schema": SCHEMA["r1"], "contender": args.contender,
               "binary_dir": str(binary_dir), "binary_hashes_before": hashes_before,
               "binary_hashes_after": hashes_after, "hashes_unchanged": hashes_before == hashes_after,
               "sampler_cadence_ms": SAMPLE_SECONDS * 1000, "repeats": args.repeats,
-              "rss_peak": median_mad([r["sampled_peak_rss_bytes"] for r in rows]),
-              "rss_settled_10s": median_mad([r["snapshots"]["10s"]["rusage_v6"]["rss_bytes"] for r in rows]),
-              "footprint_10s": median_mad([r["snapshots"]["10s"]["rusage_v6"]["footprint_bytes"] for r in rows]),
+              "rss_peak": summary([r["sampled_peak_rss_bytes"] for r in rows]),
+              "rss_settled_10s": settled("rss_bytes"),
+              "footprint_10s": settled("footprint_bytes"),
               "runs": rows}
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: report[k] for k in ("contender", "hashes_unchanged", "rss_peak", "rss_settled_10s", "footprint_10s")}))

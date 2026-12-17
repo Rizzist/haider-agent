@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from run_seal import SCHEMA, completed_turn, unique
+from run_seal import completed_turn, unique
 
 import argparse
 import base64
@@ -13,7 +13,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-from time_units import median_mad
 import sys
 import tempfile
 import threading
@@ -24,7 +23,7 @@ sys.path.insert(0, str(HERE.parents[2] / "scripts/qa-gate"))
 from turnperf_support import (  # noqa: E402
     PROVIDER_ID, MODEL_ID, ThrowawayProfile, wait_session_idle,
 )
-from tui_live_short import digest, pty_probe, write_png, workload_timing  # noqa: E402
+from tui_live_short import collect_live, pty_probe, write_png, workload_timing  # noqa: E402
 from measure import slot_state  # noqa: E402
 
 
@@ -176,40 +175,7 @@ def one(args: argparse.Namespace, index: int, row: dict) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin-dir", type=Path, required=True)
-    parser.add_argument("--tui-binary", type=Path, required=True)
-    parser.add_argument("--helper", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--repeats", type=int, default=5)
-    args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    before = digest(args.tui_binary)
-    daemon_before = digest(args.tui_binary.parent / "haiderd")
-    rows = []
-    for index in range(1, args.repeats + 1):
-        row = {"repeat": index, "outcome": "FAIL"}
-        rows.append(row)
-        try:
-            one(args, index, row)
-        finally:
-            checkpoint = args.output / "runs.json.tmp"
-            checkpoint.write_text(json.dumps(rows, indent=2) + "\n")
-            checkpoint.replace(args.output / "runs.json")
-        print(f"R11 repeat={index} TUI peak={row['tui']['sampled_peak_rss_bytes']}", flush=True)
-    after = digest(args.tui_binary)
-    daemon_after = digest(args.tui_binary.parent / "haiderd")
-    report = {"schema": SCHEMA["r11"], "binary": str(args.tui_binary),
-              "sha256_before": before, "sha256_after": after,
-              "daemon_sha256_before": daemon_before, "daemon_sha256_after": daemon_after,
-              "hashes_unchanged": before == after and daemon_before == daemon_after,
-              "repeats": args.repeats, "rows": rows,
-              "rss_peak_bytes": median_mad([row["tui"]["sampled_peak_rss_bytes"] for row in rows]),
-              "rss_settled_bytes": median_mad([row["tui"]["settled"]["rusage_v6"]["rss_bytes"] for row in rows]),
-              "footprint_bytes": median_mad([row["tui"]["settled"]["rusage_v6"]["footprint_bytes"] for row in rows])}
-    (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    if not report["hashes_unchanged"]:
-        raise RuntimeError("binary hash changed")
+    collect_live("r11", __doc__, one)
 
 
 if __name__ == "__main__":

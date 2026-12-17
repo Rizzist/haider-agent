@@ -190,7 +190,7 @@ class AttributionTests(SealedReports, unittest.TestCase):
     def test_peak_uses_footprint_at_the_rss_maximum(self):
         def add_sample(row, i):
             if "width" in row:
-                row["samples"].insert(0, dict(rss_bytes=15*MIB, footprint_bytes=14*MIB))
+                row["samples"].insert(0, dict(pid=42, start_ticks=1, rss_bytes=15*MIB, footprint_bytes=14*MIB))
         rows = entries(self.reports(change=add_sample))
         self.assertIn("physical_footprint +12.000", rows["R8-973-daemon-w2-rss_peak_bytes"][-3])
 
