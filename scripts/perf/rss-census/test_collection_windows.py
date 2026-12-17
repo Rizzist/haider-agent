@@ -332,3 +332,21 @@ class WindowTests(unittest.TestCase):
         row = dict(width(2), turn_cpu_ns=42)
         data = self.record("no-clock", "r8", runs=[row], options=dict(widths=[2]))
         self.assertIn("endpoint", data.widths[2].map(m.width_wall).reason)
+
+    def test_real_cli_success_kind_and_done_state(self):
+        accepted = dict(event="accepted", session_id="s", head_seq=1)
+        for kind in ("success", "failure", "cancellation", "timeout"):
+            event = dict(seq=1, session_id="s", run_id="r", worker_generation=1,
+                         payload=dict(type="run_state", state="done", terminal_kind=kind))
+            stdout = "\n".join(map(json.dumps, [accepted, event]))
+            data = self.record(kind, "r2", samples=[dict(index=1, terminal_kind=kind)],
+                parameters=dict(measured=1), mode="one-shot", failures=[],
+                binaries={key: dict(sha256=SHA) for key in BUILDS})
+            with self.subTest(kind=kind, source="one-shot"):
+                self.assertEqual(bool(data.small.reason), kind != "success")
+            with self.subTest(kind=kind, source="cli"):
+                if kind == "success":
+                    self.assertEqual(seal.completed_turn(stdout, "single")["run_id"], "r")
+                else:
+                    with self.assertRaises(RuntimeError):
+                        seal.completed_turn(stdout, "single")

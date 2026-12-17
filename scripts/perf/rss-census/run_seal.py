@@ -8,6 +8,7 @@ import os
 from decimal import Decimal
 
 SEAL = "run-seal.json"
+SUCCESS_KINDS = ("success", "done")  # CLI wire value and earlier census fixtures
 WARNING = "inputs sealed after collection; identity not verified"
 MISMATCH = "file does not match its seal"
 RUN = "run"
@@ -138,7 +139,7 @@ class Collection:
                     require(row["toggle"] == ARMS.get(arm, {}), "arm settings mismatch")
                     width_turns(row)
                 elif scenario == "r2":
-                    require(row["terminal_kind"] == "done", "unfinished turn")
+                    require(row["terminal_kind"] in SUCCESS_KINDS, "unfinished turn")
                 elif scenario in ("r9", "r11"):
                     expected = 3 if scenario == "r9" else 1
                     turns = row["turns"] if scenario == "r9" else [row["turn"]]
@@ -252,7 +253,7 @@ def completed_turn(stdout, shape, continuation=False):
     for event in turn["events"]:
         check_generation(event, generation)
     last = turn["events"][-1]
-    if (not turn["session_id"] or not turn["run_id"] or turn["terminal_kind"] != "done"
+    if (not turn["session_id"] or not turn["run_id"] or turn["terminal_kind"] not in SUCCESS_KINDS
             or last["payload"].get("state") != "done" or last.get("run_id") != turn["run_id"]
             or turn["accepted"].get("run_id", turn["run_id"]) != turn["run_id"]
             or any(event.get("session_id") != turn["session_id"] for event in turn["events"])):
