@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from run_seal import unique
 import json
 import re
 from pathlib import Path
@@ -60,7 +61,7 @@ def main() -> int:
     parser.add_argument("--identity", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    result = compare(json.loads(args.identity.read_text()))
+    result = compare(json.loads(args.identity.read_text(), object_pairs_hook=unique))
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
     return 0 if result["zero_overhead_proof_passed"] else 1

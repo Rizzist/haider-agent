@@ -102,6 +102,15 @@ class SourceTests(unittest.TestCase):
             p.write_text('{"a":[{"b":1,"\\u0062":2}]}')
             self.assertIsNone(m.read_json(p))
 
+    def test_duplicate_build_identity(self):
+        import compare_builds
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "identity.json"
+            f.write_text('{"builds": {}, "builds": {}}')
+            with patch.object(sys, "argv", ["compare", "--identity", str(f), "--output", d]):
+                with self.assertRaisesRegex(ValueError, "repeated JSON key"):
+                    compare_builds.main()
+
 
 class SealedTests(unittest.TestCase):
     def setUp(self):
@@ -109,7 +118,7 @@ class SealedTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
-    def collect(self):
+    def collect(self, replay_peak=2**20):
         from run_seal import Collection, SCHEMA
         c = Collection(self.root)
         from collect import layouts
@@ -146,7 +155,9 @@ class SealedTests(unittest.TestCase):
                 elif scenario == "tui":
                     path = p.parent / "run-1" / STREAM
                     path.parent.mkdir()
-                    path.write_text(json.dumps(stream()))
+                    samples = stream()
+                    samples[0]["rss_bytes"] = replay_peak
+                    path.write_text(json.dumps(samples))
                     payload.update(runs=1, samples=[dict(run=1, tui_replay_rows=size, tui_sha256=SHA,
                         cpu_total_us=size, time_fields={"cpu_total_us": time_record("microseconds","fixture")},
                         resident_bytes=16384, phys_footprint_bytes=8192, rss_census_samples_path=str(path))])
@@ -252,6 +263,12 @@ class SealedTests(unittest.TestCase):
         self.assertIn("file does not match its seal", wall)
         self.assertIn("50000 rows: 5.50", wall)
         self.assertIn("1000 rows: 1.00", cpu)
+        self.assertIn("unavailable: file does not match its seal", self.render()[False, attribution_table])
+
+    def test_attribution_uses_exact_bytes(self):
+        self.collect(replay_peak=2**64 - 1000)
+        text = self.render()[False, attribution_table]
+        self.assertIn("R10-973-tui-1000-rows-rss_peak_bytes | +17592186044415.999", text)
 
     def test_output_hash_required_everywhere(self):
         from run_seal import SEAL, save_output

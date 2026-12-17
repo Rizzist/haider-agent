@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 import argparse
+from run_seal import unique
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import signal
-import statistics
+from time_units import median_mad
 import subprocess
 import sys
 import time
@@ -58,19 +59,13 @@ def measure_one(binary: Path, helper: Path, output: Path, repeat: int) -> dict:
         done = subprocess.run(command, capture_output=True, text=True, timeout=25)
         if done.returncode:
             raise RuntimeError(f"snapshot {binary.name} failed: {done.stderr}")
-        snapshot = json.loads(path.read_text())
+        snapshot = json.loads(path.read_text(), object_pairs_hook=unique)
         return {"argv": argv, "pid": process.pid, "snapshot": snapshot,
                 "load_1m_start": started_load, "load_1m_end": os.getloadavg()[0]}
     finally:
         if process.poll() is None:
             process.send_signal(signal.SIGTERM)
         process.communicate(timeout=5)
-
-
-def median_mad(values: list[int]) -> dict:
-    median = int(statistics.median(values))
-    return {"median": median, "mad": int(statistics.median(abs(v - median) for v in values)),
-            "min": min(values), "max": max(values)}
 
 
 def main() -> None:

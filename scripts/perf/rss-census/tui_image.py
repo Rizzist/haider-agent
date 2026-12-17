@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from run_seal import SCHEMA, completed_turn
+from run_seal import SCHEMA, completed_turn, unique
 
 import argparse
 import base64
@@ -57,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        body = json.loads(raw)
+        body = json.loads(raw, object_pairs_hook=unique)
         image_blocks = []
         for message in body.get("messages", []):
             for block in message.get("content", []):
@@ -125,7 +125,7 @@ def one(args: argparse.Namespace, index: int, row: dict) -> None:
     try:
         with FakeAnthropic() as provider:
             profile = ThrowawayProfile(args.bin_dir, provider.base_url, root=root / "profile")
-            config = json.loads((profile.profile / "providers.json").read_text())
+            config = json.loads((profile.profile / "providers.json").read_text(), object_pairs_hook=unique)
             config["providers"][0]["api_family"] = "anthropic_messages"
             (profile.profile / "providers.json").write_text(json.dumps(config) + "\n")
             png = write_png(root / "rss-census.png")

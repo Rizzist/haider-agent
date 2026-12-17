@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from run_seal import unique
 import hashlib
 import json
 import os
@@ -33,7 +34,7 @@ def run(*argv: str) -> str:
 
 def capture(args: argparse.Namespace) -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    document = json.loads(args.output.read_text()) if args.output.exists() else {"builds": {}}
+    document = json.loads(args.output.read_text(), object_pairs_hook=unique) if args.output.exists() else {"builds": {}}
     binaries = {}
     for name in NAMES:
         path = args.binary_dir / name
