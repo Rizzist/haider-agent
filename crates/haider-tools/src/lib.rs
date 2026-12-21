@@ -82,8 +82,8 @@ pub const FILE_PREVIEW_MAX_LINES: usize = 2_000;
 pub use broker::{
     ALLOW_SCREEN_CONTROL_SESSION_GRANT, ALLOW_SCREEN_SESSION_GRANT, AlwaysAllowRule, EffectBroker,
     EffectBrokerCloseError, EffectBrokerCloseReport, EffectOperation, FileReviewEdit,
-    FileReviewRecipe, JournalSink, PermissionPolicy, PolicyDecision, SessionGrant,
-    SessionGrantScope,
+    FileReviewRecipe, JournalSink, PermissionPolicy, PolicyDecision, RefusalPage, RefusalPages,
+    SessionGrant, SessionGrantScope,
 };
 #[cfg(unix)]
 pub use checkpoint::restore_checkpoint_plan_anchored;
