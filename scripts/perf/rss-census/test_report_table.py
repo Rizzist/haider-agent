@@ -159,6 +159,9 @@ class ReportTimingTests(unittest.TestCase):
                 time.sleep(.002)
         self.assertTrue(sampler.samples)
         for sample in sampler.samples:
+            for prefix in ("", "companion_"):
+                self.assertTrue(sample[prefix + "program_before"])
+                self.assertEqual(sample[prefix + "program_before"], sample[prefix + "program_after"])
             for key in ("monotonic_ns", "cpu_mach_ticks", "companion_cpu_mach_ticks", "pair_read_span_ns"):
                 self.assertIsNotNone(time_ms(sample, key))
                 self.assertTrue(sample["time_fields"][key]["source"])

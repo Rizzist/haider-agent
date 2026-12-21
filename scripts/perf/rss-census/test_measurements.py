@@ -37,11 +37,20 @@ def snap(offset=0):
                 region_resident_sum_bytes=16384, malloc_tags_resident_bytes={})
 
 
+def warm_turn(i):
+    samples = [dict(pid=43, companion_pid=42, monotonic_ns=t, program_before="/bin/haider",
+                    program_after="/bin/haider", companion_program_before="/bin/haiderd",
+                    companion_program_after="/bin/haiderd", rss_kib=c, companion_rss_kib=d)
+               for t, c, d in ((0, 20, 35), (100_000_000, 10, 40))]
+    return dict(daemon_pid=42, index=i, session_id=str(i), client_cpu_ms=7, client_peak_rss_kib=20,
+                daemon_peak_rss_kib=40, combined_simultaneous_peak_rss_kib=55,
+                pid=43, program="/bin/haider", companion_program="/bin/haiderd", samples=samples,
+                started_monotonic_ns=0, ended_monotonic_ns=100_000_000)
+
+
 def burst(count=60):
     return dict(pid=42, repeat=1, burst_duration_s=3, distinct_sessions=count,
-                turns=[dict(daemon_pid=42, index=i, session_id=str(i), client_cpu_ms=7, client_peak_rss_kib=20,
-                            daemon_peak_rss_kib=40, combined_simultaneous_peak_rss_kib=55)
-                       for i in range(count)], snapshots={str(t): snap(t) for t in OFFSETS})
+                turns=[warm_turn(i) for i in range(count)], snapshots={str(t): snap(t) for t in OFFSETS})
 
 
 def r8_run(width):
@@ -173,7 +182,7 @@ class Measurements(unittest.TestCase):
         result = self.render()
         for row in ("R9", "R10", "R11"):
             cpu, wall = result[row, "971"][-2:]
-            self.assertIn("200.00 ±", cpu)
+            self.assertIn("200.00 ±" if row == "R10" else "missed sampling window", cpu)
             self.assertIn("unavailable", wall)
             self.assertNotIn("0.00 ±", wall)
 

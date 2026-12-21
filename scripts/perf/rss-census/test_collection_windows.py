@@ -102,9 +102,11 @@ class WindowTests(unittest.TestCase):
         def read(pid):
             return dict(pid=pid, start_ticks=1, time_fields={k: time_record("nanoseconds", "fixture")
                         for k in CPU_KEYS}, **dict.fromkeys(CPU_KEYS, 1))
+        program = str(args.tui_binary.resolve())
         class Sampler:
             def __init__(self, *args):
-                self.samples = stream()
+                self.samples = [dict(stream()[0], monotonic_ns=500_000_000,
+                                     program_before=program, program_after=program)]
             def __enter__(self):
                 return self
             def __exit__(self, *args):
@@ -321,12 +323,14 @@ class WindowTests(unittest.TestCase):
     def test_paired_settle_needs_a_recent_sample(self):
         for lag in (5_000_000, 250_000_000, 250_000_001, 2_000_000_000):
             sample = dict(monotonic_ns=2_000_000_000-lag, rss_bytes=16, companion_rss_bytes=8,
-                          combined_rss_bytes=24)
-            run = {"tui": dict(painted_monotonic_ns=0, samples=[sample])}
+                          combined_rss_bytes=24, program_before="/tui", program_after="/tui",
+                          companion_program_before="/daemon", companion_program_after="/daemon")
+            run = {"tui": dict(painted_monotonic_ns=0, program="/tui", companion_program="/daemon",
+                               samples=[dict(sample, monotonic_ns=0), sample])}
             for peak in (True, False):
                 group = m.Group([run]).map(lambda r: materialize.paired_samples(r, "rss_bytes", peak))
                 with self.subTest(lag=lag, peak=peak):
-                    self.assertEqual(bool(group.reason), not peak and lag > 250_000_000)
+                    self.assertEqual(bool(group.reason), lag > 250_000_000)
 
     def test_modern_turn_requires_its_endpoints(self):
         row = dict(width(2), turn_cpu_ns=42)

@@ -141,9 +141,13 @@ class AccountingTests(unittest.TestCase):
         samples = [dict(rss_bytes=a, companion_rss_bytes=b, combined_rss_bytes=a+b,
                         footprint_bytes=1, companion_footprint_bytes=2, combined_footprint_bytes=3,
                         pair_read_span_ns=1) for a, b in [(1, 20), (10, 1)]]
+        for i, sample in enumerate(samples):
+            sample.update(program_before="/tui", program_after="/tui", companion_program_before="/daemon",
+                          companion_program_after="/daemon", monotonic_ns=i*2_000_000_000)
+        tui = dict(program="/tui", companion_program="/daemon", painted_monotonic_ns=0, samples=samples)
         samples[1]["combined_rss_bytes"] += 1
         with self.assertRaisesRegex(ValueError, "same-iteration"):
-            paired_samples({"tui": {"samples": samples}}, "rss_bytes", True)
+            paired_samples({"tui": tui}, "rss_bytes", True)
 
 
 if __name__ == "__main__":

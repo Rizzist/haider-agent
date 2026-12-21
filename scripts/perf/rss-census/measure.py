@@ -12,6 +12,7 @@ from run_seal import SCHEMA
 
 import argparse
 import ctypes
+from functools import cache
 import hashlib
 import json
 import os
@@ -63,6 +64,30 @@ def slot_state() -> dict:
     return state
 
 
+@cache
+def pidpath():
+    read = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath
+    read.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    read.restype = ctypes.c_int
+    return read
+
+
+def program_path(pid):
+    buffer = ctypes.create_string_buffer(4096)
+    return os.fsdecode(buffer.value) if pidpath()(pid, buffer, len(buffer)) > 0 else None
+
+
+def program_read(pid, read, sample, prefix=""):
+    """An exec can change the program without changing the PID or start tick."""
+    before = program_path(pid)
+    value = read(pid)
+    after = program_path(pid)
+    sample[prefix + "pid"] = pid
+    sample[prefix + "program_before"] = before
+    sample[prefix + "program_after"] = after
+    return value
+
+
 class Sampler:
     def __init__(self, pid: int, companion_pid: int | None = None) -> None:
         self.pid = pid
@@ -88,34 +113,30 @@ class Sampler:
             )
         self.thread = threading.Thread(target=self._loop, name="rss-census-sampler")
 
+    def _usage(self, pid):
+        # The first ten fields of v6 retain their v0 offsets.
+        usage = ctypes.create_string_buffer(1024)
+        if self.lib.proc_pid_rusage(pid, RUSAGE_INFO_V6, usage) == 0:
+            return (ctypes.c_uint64 * 10).from_buffer(usage, 16)
+
     def _loop(self) -> None:
         while not self.done.is_set():
-            # v6 is larger than v0, but its first ten fields retain their v0
-            # offsets. The generously sized buffer avoids an undersized write.
-            usage = ctypes.create_string_buffer(1024)
-            if self.lib.proc_pid_rusage(self.pid, RUSAGE_INFO_V6, usage) == 0:
-                fields = (ctypes.c_uint64 * 10).from_buffer(usage, 16)
-                sample = {"pid": self.pid, "start_ticks": int(fields[8]), "time_fields": self.time_fields, "monotonic_ns": time.monotonic_ns(),
-                          "rss_bytes": int(fields[6]),
-                          "footprint_bytes": int(fields[7]),
-                          "cpu_mach_ticks": int(fields[0] + fields[1])}
+            sample = {"pid": self.pid, "time_fields": self.time_fields}
+            fields = (self._usage(self.pid) if self.companion_pid is None else
+                      program_read(self.pid, self._usage, sample))
+            if fields is not None:
+                sample.update(start_ticks=fields[8], monotonic_ns=time.monotonic_ns(),
+                              rss_bytes=fields[6], footprint_bytes=fields[7],
+                              cpu_mach_ticks=fields[0] + fields[1])
                 if self.companion_pid is not None:
-                    companion = ctypes.create_string_buffer(1024)
-                    if self.lib.proc_pid_rusage(self.companion_pid, RUSAGE_INFO_V6, companion) != 0:
-                        # A missing process must not become a zero-valued combined sample.
-                        self.done.wait(SAMPLE_SECONDS)
-                        continue
-                    companion_fields = (ctypes.c_uint64 * 10).from_buffer(companion, 16)
-                    sample.update(
-                        companion_pid=self.companion_pid,
-                        companion_start_ticks=int(companion_fields[8]),
-                        companion_rss_bytes=int(companion_fields[6]),
-                        companion_footprint_bytes=int(companion_fields[7]),
-                        companion_cpu_mach_ticks=int(companion_fields[0] + companion_fields[1]),
-                        combined_rss_bytes=int(fields[6] + companion_fields[6]),
-                        combined_footprint_bytes=int(fields[7] + companion_fields[7]),
-                        pair_read_span_ns=time.monotonic_ns() - sample["monotonic_ns"],
-                    )
+                    other = program_read(self.companion_pid, self._usage, sample, "companion_")
+                    if other is None:
+                        sample["companion_missing"] = True
+                    else:
+                        sample.update(companion_start_ticks=other[8], companion_rss_bytes=other[6],
+                                      companion_footprint_bytes=other[7],
+                                      companion_cpu_mach_ticks=other[0] + other[1],
+                                      pair_read_span_ns=time.monotonic_ns() - sample["monotonic_ns"])
                 self.samples.append(sample)
             self.done.wait(SAMPLE_SECONDS)
 

@@ -31,7 +31,7 @@ from turnperf_support import (  # noqa: E402
     wait_session_idle, run_arguments,
 )
 sys.path.insert(0, str(HERE))
-from measurements import checkpoint
+from measurements import Unavailable, checkpoint, tui_samples
 from measure import sha256 as digest, Sampler, snapshot, slot_state, summary  # noqa: E402
 
 SIZE = (36, 118)
@@ -146,9 +146,22 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
         checkpoint_cpu = {"tui_tree_cpu_ns": lifetime_ns(client),
                           "daemon_lifetime_tree_cpu_ns": lifetime_ns(daemon)}
         point = checkpoint({}, 2, painted, checkpoint_ns, time.monotonic_ns())
-        if not sampler.samples:
-            point["unavailable"] = "no TUI samples"
-        peak = None if "unavailable" in point else max(s["rss_bytes"] for s in sampler.samples)
+        tui_snapshot = settled(child, args.tui_binary, "tui")
+        daemon_snapshot = settled(companion_pid, args.tui_binary.parent / "haiderd", "daemon")
+        stream = dict(samples=sampler.samples, painted_monotonic_ns=painted,
+                      program=str(args.tui_binary.resolve()),
+                      companion_program=str((args.tui_binary.parent / "haiderd").resolve()))
+        stream["sampled_peak_rss_bytes"] = None
+        if "unavailable" not in point:
+            try:
+                stream["sampled_peak_rss_bytes"] = max(s["rss_bytes"] for s in tui_samples(stream))
+                for sample in tui_samples(stream, paired=True):
+                    for key in ("rss_bytes", "footprint_bytes"):
+                        sample["combined_" + key] = sample[key] + sample["companion_" + key]
+            except Unavailable as error:
+                stream["pair_unavailable"] = str(error)
+                if stream["sampled_peak_rss_bytes"] is None:
+                    stream["peak_unavailable"] = str(error)
         return {"pid": child, "argv": [str(profile.haider), "tui", "--session", session_id],
                 "pty_size": {"rows": SIZE[0], "columns": SIZE[1]},
                 "alt_screen_seen": b"\x1b[?1049h" in output,
@@ -156,11 +169,10 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                 "image_draft_on_screen": image_on_screen,
                 "image_fixture": image,
                 "pty_output_bytes": len(output), "pty_output_sha256": hashlib.sha256(output).hexdigest(),
-                **point, "samples": sampler.samples, "sampled_peak_rss_bytes": peak,
-                "settled": settled(child, args.tui_binary, "tui"),
-                "daemon_settled": settled(companion_pid, args.tui_binary.parent / "haiderd", "daemon"),
+                **point, **stream,
+                "settled": tui_snapshot, "daemon_settled": daemon_snapshot,
                 "start_ticks": client["start_ticks"], "companion_start_ticks": daemon["start_ticks"],
-                "painted_monotonic_ns": painted, "checkpoint_monotonic_ns": checkpoint_ns,
+                "checkpoint_monotonic_ns": checkpoint_ns,
                 "checkpoint_cpu": checkpoint_cpu,
                 "companion_pid": companion_pid,
                 "combined_method": "simultaneous_sample",

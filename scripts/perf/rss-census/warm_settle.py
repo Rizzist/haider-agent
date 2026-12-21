@@ -24,13 +24,14 @@ import time
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "scripts/qa-gate"))
+import turnperf_support  # noqa: E402
 from turnperf_support import (  # noqa: E402
     FakeProvider, ThrowawayProfile, assert_provider_ledger, assert_tool_effect,
     run_arguments, wait_session_idle,
 )
 sys.path.insert(0, str(HERE))
-from measure import sha256 as digest, snapshot, slot_state  # noqa: E402
-from measurements import checkpoint  # noqa: E402
+from measure import program_read, sha256 as digest, snapshot, slot_state  # noqa: E402
+from measurements import Unavailable, checkpoint, warm_peak  # noqa: E402
 
 OFFSETS = (0, 4.5, 5, 6, 15, 60)
 H = Path("/Users/rizzist/Developer/haiderharness")
@@ -57,6 +58,36 @@ def own_build_running() -> bool:
     return False
 
 
+def warm_command(profile, shape, pid, daemon):
+    samples = []
+
+    def sample(client):
+        poll = {}
+        usage = program_read(client, turnperf_support._process_usage, poll)
+        poll["monotonic_ns"] = time.monotonic_ns()
+        other = program_read(pid, turnperf_support._process_usage, poll, "companion_")
+        if usage and usage[1]:
+            poll["rss_kib"] = usage[1]
+        if other and other[1]:
+            poll["companion_rss_kib"] = other[1]
+        samples.append(poll)
+
+    start = time.monotonic_ns()
+    result = profile.command(run_arguments(shape), timeout=82, observe_pid=pid, rss_sampler=sample)
+    completed = time.monotonic_ns()
+    turn = dict(pid=result.client_pid, daemon_pid=result.observed_pid, samples=samples,
+                started_monotonic_ns=start, ended_monotonic_ns=completed,
+                program=str((daemon.parent / "haider").resolve()), companion_program=str(daemon.resolve()))
+    for name in ("daemon", "client", "combined"):
+        key = ("combined_simultaneous" if name == "combined" else name) + "_peak_rss_kib"
+        try:
+            turn[key] = warm_peak(turn, name)
+        except Unavailable as error:
+            turn[key] = None
+            turn.setdefault("peak_unavailable", {})[name] = str(error)
+    return result, turn
+
+
 def one(args: argparse.Namespace, repeat: int) -> dict:
     if own_build_running():
         raise RuntimeError("own Cargo build occupies a slot; warm memory row deferred")
@@ -76,8 +107,8 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
             started = time.monotonic_ns()
             for index, shape in enumerate(order):
                 case_id = provider.state.begin_case(shape)
-                result = profile.command(run_arguments(shape), timeout=82, observe_pid=pid)
-                completed = time.monotonic_ns()
+                result, observation = warm_command(profile, shape, pid, args.daemon_binary)
+                completed = observation["ended_monotonic_ns"]
                 if result.returncode or result.timed_out:
                     raise RuntimeError(f"turn {index} failed: exit={result.returncode} {result.stderr[-300:]}")
                 parsed = completed_turn(result.stdout, shape)
@@ -92,10 +123,7 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                                      "shape": shape, "case_id": case_id,
                                      "session_id": parsed["session_id"], "run_id": parsed["run_id"],
                                      "wall_ms": result.wall_ms, "client_cpu_ms": result.cpu_ms,
-                                     "client_peak_rss_kib": result.child_peak_rss_kib or None,
-                                     "daemon_peak_rss_kib": result.observed_peak_rss_kib or None,
-                                     "combined_simultaneous_peak_rss_kib": result.combined_peak_rss_kib or None,
-                                     "daemon_pid": result.observed_pid,
+                                     **observation,
                                      "provider_requests": len(ledger)})
             row["last_completion_monotonic_ns"] = completed
             row["burst_duration_ns"] = completed - started

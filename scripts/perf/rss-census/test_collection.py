@@ -31,7 +31,7 @@ def command(stdout):
     return SimpleNamespace(stdout=stdout, stderr="", timed_out=False, returncode=0,
                            cpu_ms=7, wall_ms=12, child_peak_rss_kib=20,
                            observed_peak_rss_kib=30, combined_peak_rss_kib=40,
-                           observed_pid=42, argv=[])
+                           observed_pid=42, client_pid=43, argv=[])
 
 
 class CollectorTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class CollectorTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.args = SimpleNamespace(output=self.root, bin_dir=self.root, helper=None,
-                                    image=False, daemon_binary=None, diagnostics_at_end=False)
+                                    image=False, daemon_binary=self.root / "haiderd", diagnostics_at_end=False)
 
     def fake_profile(self, module):
         def replace(name, **kwargs):

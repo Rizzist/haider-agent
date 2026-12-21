@@ -18,12 +18,15 @@ ONE = dict(mach_timebase_numer=1, mach_timebase_denom=1)
 
 def observation(value=4_800_000, *, ratio=RATIO, unit="mach_ticks", legacy=False, key="cpu_mach_ticks"):
     start = {"pid": 42, "start_ticks": 1, key: 0, "monotonic_ns": 10_000_000}
-    end = {"pid": 42, "start_ticks": 1, "monotonic_ns": 38_000_000, key: value}
+    end = {"pid": 42, "start_ticks": 1, "monotonic_ns": 2_010_000_000, key: value}
     if not legacy:
         start["time_fields"] = {"monotonic_ns": time_record("nanoseconds", "monotonic clock")}
         start["time_fields"][key] = time_record(unit, "CPU fixture", **ratio)
         end["time_fields"] = dict(start["time_fields"])
-    return {"tui": {"pid": 42, "samples": [start, end]}}
+    for sample in (start, end):
+        sample.update(program_before="/bin/haider-tui", program_after="/bin/haider-tui")
+    return {"tui": {"pid": 42, "program": "/bin/haider-tui", "painted_monotonic_ns": 10_000_000,
+                    "samples": [start, end]}}
 
 
 def complete(row, scenario, repeat):
@@ -84,7 +87,7 @@ class LiveTuiReportTests(unittest.TestCase):
             for cells in self.render():
                 for cpu, wall in cells.values():
                     self.assertIn("200.00 ± 0.00 ms TUI-only", cpu)
-                    self.assertIn("28.00 ± 0.00 ms TUI paint", wall)
+                    self.assertIn("2000.00 ± 0.00 ms TUI paint", wall)
 
     def test_convert_each_observation_before_median_and_spread(self):
         self.sidecar.write_text(json.dumps(RATIO))
@@ -112,7 +115,7 @@ class LiveTuiReportTests(unittest.TestCase):
     def test_clock_endpoints_and_cpu_use_independent_records(self):
         tagged = observation()
         start, end = tagged["tui"]["samples"]
-        start.update(monotonic_ns=10_000, time_fields={
+        start.update(time_fields={
             "monotonic_ns": time_record("microseconds", "converted clock")})
         self.write("r9-971", [tagged])
         end["time_fields"].pop("monotonic_ns")

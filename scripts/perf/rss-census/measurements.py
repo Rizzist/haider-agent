@@ -77,7 +77,10 @@ def observed_peak(row, key):
 def combined(row, key):
     # Independent maxima bound the simultaneous observation, never replace it.
     a, b = (observed_peak(row, k + "_peak_rss_kib") for k in ("client", "daemon"))
-    peak = number(row, key)
+    return bounded_peak(a, b, number(row, key))
+
+
+def bounded_peak(a, b, peak):
     require(max(a, b) <= peak <= a + b, "impossible combined peak")
     return peak
 
@@ -128,26 +131,81 @@ def series(subject, samples, prefix=""):
     return samples
 
 
+def program_samples(subject, samples, start, end, prefixes):
+    """Use only the requested images, then check coverage on the surviving polls."""
+
+    def matches(s, prefix):
+        program = subject.get(prefix + "program")
+        return (isinstance(program, str) and program.startswith("/")
+                and s.get(prefix + "program_before") == program
+                and s.get(prefix + "program_after") == program)
+
+    polls = [s for s in samples if all(matches(s, p) for p in prefixes)]
+    require(polls, "program not verified")
+    require(type(start) is int and type(end) is int and 0 <= start < end, "missing sampling window")
+    samples = [s for s in polls if start <= s["monotonic_ns"] <= end + TOLERANCE_NS]
+    require(samples and samples[0]["monotonic_ns"] <= start + TOLERANCE_NS,
+            "missed sampling window start")
+    require(samples[-1]["monotonic_ns"] >= end - TOLERANCE_NS
+            and samples[-1]["monotonic_ns"] > samples[0]["monotonic_ns"],
+            "missed sampling window end")
+    return samples
+
+
+def tui_samples(tui, paired=False):
+    painted = tui.get("painted_monotonic_ns")
+    end = painted + 2_000_000_000 if type(painted) is int else None
+    prefixes = ("", "companion_") if paired else ("",)
+    samples = tui.get("samples", [])
+    if paired:
+        samples = [s for s in samples if not s.get("companion_missing")]
+    return program_samples(tui, samples, painted, end, prefixes)
+
+
+def warm_peak(turn, name):
+    """Archived daemon maxima were sampled on the already running daemon."""
+    if name == "daemon" and "samples" not in turn:
+        return observed_peak(turn, "daemon_peak_rss_kib")
+    prefixes = {"client": ("",), "daemon": ("companion_",), "combined": ("", "companion_")}[name]
+    # A missing native read is not a zero and cannot supply an endpoint.
+    polls = [s for s in turn.get("samples", []) if all(s.get(p + "rss_kib") for p in prefixes)]
+    samples = program_samples(turn, polls, turn.get("started_monotonic_ns"), turn.get("ended_monotonic_ns"),
+                              prefixes)
+    for prefix in prefixes:
+        pid = turn["daemon_pid" if prefix else "pid"]
+        require(all(s[prefix + "pid"] == pid for s in samples), "warm process mismatch")
+    if name == "combined":
+        peak = max(number(s, "rss_kib") + number(s, "companion_rss_kib") for s in samples)
+        return bounded_peak(warm_peak(turn, "client"), warm_peak(turn, "daemon"), peak)
+    if name == "daemon" and "daemon_peak_rss_kib" in turn:
+        observed_peak(turn, "daemon_peak_rss_kib")
+    return max(number(s, prefixes[0] + "rss_kib") for s in samples)
+
+
 def checked_run(row):
     data = row.get("tui", row)
     if "unavailable" in data:
         raise Unavailable(data["unavailable"])
     if "turn_cpu_ns" in row:
         require(len(row.get("readings", [])) == 2, "missing turn endpoint")
-    if "samples" in data:
+    # Missing live polls do not invalidate separate snapshots or checkpoint CPU.
+    if "samples" in data and ("tui" not in row or data["samples"]):
         samples = series(data, data["samples"])
         if "companion_pid" in data:
             require(data["companion_pid"] == row["daemon_pid"], "companion process mismatch")
-            series(data, samples, "companion_")
+            companions = [s for s in samples if not s.get("companion_missing")]
+            if companions:
+                series(data, companions, "companion_")
     return row
 
 
-def elapsed(samples):
+def elapsed(samples, *, primary_only=False):
     require(isinstance(samples, list) and len(samples) >= 2, "missing clock endpoint")
     duration = 0
     for a, b in zip(samples, samples[1:]):
         require(isinstance(a, dict) and isinstance(b, dict), "invalid record")
-        keys = [k for k in ("cpu_mach_ticks", "companion_cpu_mach_ticks") if k in a or k in b]
+        counters = ("cpu_mach_ticks",) if primary_only else ("cpu_mach_ticks", "companion_cpu_mach_ticks")
+        keys = [k for k in counters if k in a or k in b]
         require(a.get("companion_pid") == b.get("companion_pid"), "process mismatch")
         duration += interval(a, b, "monotonic_ns", keys)[0]
     return duration
@@ -396,6 +454,6 @@ class Census:
         if pair.reason != "not collected":
             return (pair.map(live_cpu).format("ms turn CLIs/reaped children + TUI/daemon through settle"),
                     pair.map(lambda r: live_wall(r["workload_timing"])).format("ms first turn through TUI settle"))
-        samples = self.live[row].map(lambda r: sequence(field(r, "tui"), "samples"))
+        samples = self.live[row].map(lambda r: tui_samples(field(r, "tui")))
         return (samples.map(lambda s: time_ms(s[-1], "cpu_mach_ticks")).format("ms TUI-only through settle"),
-                samples.map(elapsed).format("ms TUI paint+2s settle"))
+                samples.map(lambda s: elapsed(s, primary_only=True)).format("ms TUI paint+2s settle"))

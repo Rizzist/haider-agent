@@ -163,12 +163,17 @@ class SealedReports:
                         resident_bytes=16384, phys_footprint_bytes=8192, rss_census_samples_path=str(path))])
                 else:
                     samples = stream()
+                    samples[-1]["monotonic_ns"] = 2_000_000_000
                     for sample in samples:
-                        sample.update(companion_pid=43, companion_start_ticks=2, companion_rss_bytes=4096, combined_rss_bytes=2**20+4096,
+                        sample.update(program_before="/bin/haider-tui", program_after="/bin/haider-tui",
+                                      companion_program_before="/bin/haiderd", companion_program_after="/bin/haiderd",
+                                      companion_pid=43, companion_start_ticks=2, companion_rss_bytes=4096, combined_rss_bytes=2**20+4096,
                                       companion_footprint_bytes=1024, combined_footprint_bytes=2048,
                                       pair_read_span_ns=5, cpu_mach_ticks=42)
                         sample["time_fields"]["cpu_mach_ticks"] = time_record("nanoseconds", "fixture")
-                    row = dict(daemon_pid=43, tui=dict(pid=42, companion_pid=43, samples=samples, settled=snap(), daemon_settled=snap()), png=dict(bytes=49172))
+                    row = dict(daemon_pid=43, tui=dict(pid=42, companion_pid=43, samples=samples,
+                               program="/bin/haider-tui", companion_program="/bin/haiderd", painted_monotonic_ns=0,
+                               settled=snap(), daemon_settled=snap()), png=dict(bytes=49172))
                     complete(row, scenario, 1)
                     turns = row["turns"] if scenario == "r9" else [row["turn"]]
                     for t in turns:

@@ -52,6 +52,20 @@ the target and finish within 250 ms of it. The final paired sample may be up
 to 250 ms before or after the target. A missed checkpoint carries a reason
 and contributes no value to that group. The raw diagnostic files remain.
 
+R4 samples each warm command from invocation through return. R9 and R11
+measure the live TUI from the painted frame through the two-second settle.
+The raw trace retains launcher polls. Each process read records the executable
+path from `proc_pidpath` immediately before and after the counters. Both must
+match the resolved path of the intended binary. The attached daemon and
+combined TUI figures require both programs in the same poll. The warm daemon
+can be measured independently of its client.
+
+Filtering precedes peak selection, footprint attribution, addition and
+sample timing. Each series needs distinct readings within 250 ms of both
+ends. A missed window invalidates the dependent group, including a warm
+burst with a missing turn. Independently timed snapshots and workload
+counters remain separate. R2 and R3 keep their launch-tree scopes.
+
 Census commands use native process reads only, so a fallback ps cannot add
 CPU to the measured child. A missing process peak also prevents a combined
 peak. A failed, missing or repeated conformance case affects only that case
@@ -123,6 +137,10 @@ from the field suffix alone are invalid. Hashes detect accidental changes.
 They cannot protect against someone rewriting the files and their seal or
 replacing the outputs and checksums together.
 
+Old archives without executable readings show `program not verified` for
+the warm client and live TUI series and provide no dependent peaks. The
+older warm daemon measurement starts on an already running daemon.
+
 The seal itself is trusted. It protects the raw files, but an edit or
 damage to the seal before materialization can reassign valid observations.
 The collector also trusts each producer’s clock description. A source
@@ -145,7 +163,12 @@ collecting. Older TSV files without a trailer cannot establish completeness.
 Both the trigger and the capture must fall within 30 ms of message completion.
 The M1 readers retain the inherited trigger ordering rule (P3). They do not
 prove that the filename trigger occurred in the sample stream or that it
-preceded the capture. They also rely on the supplied event order.
+preceded the capture. They also rely on the supplied event order. Checking
+launcher hand-offs in those inherited M1 readers is deferred to 0.0.974.
+
+After this repair, a further incorrect number blocks this lane only when
+it occurs in a real run on a busy machine without controlled scheduling,
+withheld readings or artificial programs.
 
 Run the controls with
 

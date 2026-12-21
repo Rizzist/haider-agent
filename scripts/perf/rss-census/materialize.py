@@ -8,9 +8,9 @@ from fractions import Fraction
 from pathlib import Path
 
 from conformance_rounds import LARGE, NO_TOOL
-from measurements import (Census, ERRORS, OFFSETS, TOLERANCE_NS, VERSIONS, Unavailable, case as checked_case,
-                          checked_peak, combined, field, number, observed_peak, require, sequence,
-                          timed_snapshot)
+from measurements import (Census, ERRORS, OFFSETS, VERSIONS, Unavailable, case as checked_case,
+                          checked_peak, combined, field, number, observed_peak, require,
+                          timed_snapshot, tui_samples, warm_peak)
 from reconcile import check_document, check_entry, endpoints, within_limit
 from report_table import timing
 from run_seal import Run, save_output
@@ -102,10 +102,7 @@ def counter(sample, *keys):
 
 
 def paired_samples(run, field, peak):
-    samples = sequence(run["tui"], "samples")
-    if not peak and "painted_monotonic_ns" in run["tui"]:
-        target = run["tui"]["painted_monotonic_ns"] + 2_000_000_000
-        require(abs(samples[-1]["monotonic_ns"] - target) <= TOLERANCE_NS, "missed paired checkpoint")
+    samples = tui_samples(run["tui"], paired=True)
     for s in samples:
         total = counter(s, "combined_" + field)
         try:
@@ -165,8 +162,7 @@ class Memory:
 
     def warm_and_widths(self, warm, widths, version, sha, client=None):
         for name in (("daemon", "client", "combined") if client else ("daemon",)):
-            key = ("combined_simultaneous" if name == "combined" else name) + "_peak_rss_kib"
-            values = warm.turns.map(lambda ts: max((combined if name == "combined" else observed_peak)(t, key) for t in ts))
+            values = warm.turns.map(lambda ts: max(warm_peak(t, name) for t in ts))
             self.sampled(values, name, "R4", version, client if name == "client" else sha, "persistent")
         for offset, row in OFFSETS.items():
             extra = {"sample_offset_s": offset} if offset != "0" else {}
@@ -212,7 +208,7 @@ class Memory:
                 (pair, "tui-paired", "", "settled", data.tui),
                 (pair, "daemon-tui-attached", "companion_", "daemon_settled", data.daemon),
                 (data.live[row], name, "", "settled", data.tui)):
-            self.peak(group.map(lambda r: sequence(field(r, "tui"), "samples")),
+            self.peak(group.map(lambda r: tui_samples(field(r, "tui"), paired=bool(prefix))),
                       label, row, version, sha, "tui_attached", prefix, **extra)
             self.snapshots(group.map(lambda r: field(r, "tui", settled)), label, row, version, sha,
                            "tui_attached", **extra)
