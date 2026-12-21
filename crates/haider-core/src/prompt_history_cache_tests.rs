@@ -1337,6 +1337,30 @@ async fn reply_arena_remains_canonical_across_history_page_boundaries() {
     assert_canonical(&cached.envelopes, &expected);
     assert!(cached.active_reply_arenas.is_empty());
     assert!(cached.completed_reply_arenas.is_empty());
+
+    #[cfg(feature = "rss-census")]
+    {
+        // The deltas, completed item and commit refer to one arena. The wave
+        // charges all three references even after the handoff maps empty.
+        let mut baseline = cached.envelopes.clone();
+        for row in &mut baseline {
+            if row.payload.reply_text().is_some() {
+                assert!(row.payload.replace_reply_text(ReplyText::default()));
+            }
+        }
+        let without_text = baseline.iter().map(envelope_weight_bytes).sum::<usize>()
+            + (cached.envelopes.capacity() - cached.envelopes.len()) * size_of::<RawEnvelope>();
+        let cache = PromptHistoryCache::default();
+        cache.install(session_id, cached).await;
+        let (stats, detail) = cache.rss_census_retention().await;
+        assert_eq!(stats.envelope_bytes, without_text + 3 * expected.len());
+        assert_eq!(detail["envelope_policy_charge_bytes"], stats.envelope_bytes);
+        assert_eq!(
+            detail.get("retained_reply_text_bytes"),
+            Some(&serde_json::Value::Null)
+        );
+        assert!(detail.get("decoded_body_bytes_estimate").is_none());
+    }
 }
 
 /// MUTATION CHECK: retaining the complete decoded journal at terminal idle
@@ -2543,5 +2567,83 @@ fn warm_suffix_and_checkpoint_anchor_reads_request_through_their_seal() {
             rest[..end].contains(bound),
             "`{signature}` must request through its seal"
         );
+    }
+}
+
+// Independent wave rule. Prefixes win on alias, distinct outer projections
+// both count even if they share the same underlying text.
+#[tokio::test]
+async fn projection_policy_charge_preserves_wave_order_and_saturation() {
+    let run = RunId::new("alias");
+    let prefix = Arc::new(CompiledPromptProjection {
+        messages: vec![Message::user_text("shared")],
+        stable_history_end: 0,
+        current_user_start: 0,
+        latest_compaction_summary_end: None,
+    });
+    let distinct = Arc::new((*prefix).clone());
+    for evicted in [false, true] {
+        for prefix_charge in [0, 17, usize::MAX] {
+            for exact in [None, Some(&prefix), Some(&distinct)] {
+                let mut entry = CachedPromptSession {
+                    bodies_evicted: evicted,
+                    ..Default::default()
+                };
+                entry.append_prefixes.insert(
+                    PromptProjectionScope {
+                        branch_id: None,
+                        agent_id: None,
+                        compaction_epoch: 0,
+                    },
+                    CachedCompiledPrefix {
+                        head_seq: 1,
+                        current_run: run.clone(),
+                        current_run_terminal: false,
+                        projection: Some(Arc::clone(&prefix)),
+                        body_bytes: prefix_charge,
+                        cursor: PromptProjectionCursor::Journal,
+                    },
+                );
+                entry.projections.insert(
+                    PromptProjectionKey {
+                        head_seq: 1,
+                        current_run: run.clone(),
+                        branch_id: None,
+                        agent_id: None,
+                        compaction_epoch: 0,
+                    },
+                    CachedExactProjection {
+                        projection: exact.cloned(),
+                        body_bytes: 23,
+                        cursor: PromptProjectionCursor::Journal,
+                    },
+                );
+                let expected = if evicted {
+                    0
+                } else if exact.is_some_and(|p| Arc::ptr_eq(p, &distinct)) {
+                    prefix_charge.saturating_add(23)
+                } else {
+                    prefix_charge
+                };
+                assert_eq!(entry.retained_projection_bytes(), expected);
+                let cache = PromptHistoryCache::default();
+                cache
+                    .sessions
+                    .lock()
+                    .await
+                    .insert(SessionId::new("one"), entry);
+                let stats = cache.retention_stats().await;
+                assert_eq!(stats.projection_bytes, expected);
+                #[cfg(feature = "rss-census")]
+                {
+                    let (sample, detail) = cache.rss_census_retention().await;
+                    assert_eq!(sample, stats);
+                    assert_eq!(
+                        detail["per_session"][0]["projection_policy_charge_bytes"],
+                        expected
+                    );
+                }
+            }
+        }
     }
 }

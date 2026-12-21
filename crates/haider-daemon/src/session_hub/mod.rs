@@ -142,6 +142,9 @@ pub(crate) async fn open_retention_test_hub(
     Ok((store, hub))
 }
 
+#[cfg(all(test, feature = "rss-census"))]
+mod rss_census_tests;
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 fn lockdown_crash_checkpoint(stage: &str) {
@@ -286,6 +289,62 @@ const IDLE_DERIVED_STATE_RELEASE_DELAY: Duration = Duration::from_secs(5);
 fn retention_trace_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("HAIDER_DAEMON_RETENTION_TRACE").is_some())
+}
+
+#[cfg(feature = "rss-census")]
+fn rss_census_workers() -> Option<usize> {
+    tokio::runtime::Handle::try_current()
+        .ok()
+        .map(|runtime| runtime.metrics().num_workers())
+}
+
+#[cfg(all(feature = "rss-census", target_os = "macos"))]
+#[allow(unsafe_code)] // Opt-in Darwin allocator FFI is isolated to the retention diagnostic.
+fn rss_census_allocator_stats() -> serde_json::Value {
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct MallocStatistics {
+        blocks_in_use: u32,
+        size_in_use: usize,
+        max_size_in_use: usize,
+        size_allocated: usize,
+    }
+    unsafe extern "C" {
+        fn malloc_default_zone() -> *mut c_void;
+        fn malloc_zone_statistics(zone: *mut c_void, stats: *mut MallocStatistics);
+    }
+    let mut stats = MallocStatistics::default();
+    // This observes the default zone only; other zones and free-but-resident
+    // pages are a separately named residual in the census.
+    unsafe { malloc_zone_statistics(malloc_default_zone(), &mut stats) };
+    serde_json::json!({
+        "zone": "default",
+        "blocks_in_use": stats.blocks_in_use,
+        "size_in_use_bytes": stats.size_in_use,
+        "max_size_in_use_bytes": stats.max_size_in_use,
+        "size_allocated_bytes": stats.size_allocated,
+        "other_zones_included": false,
+    })
+}
+
+#[cfg(all(feature = "rss-census", not(target_os = "macos")))]
+fn rss_census_allocator_stats() -> serde_json::Value {
+    serde_json::json!({"unavailable": "Darwin malloc zones only"})
+}
+
+#[cfg(all(feature = "rss-census", target_os = "macos"))]
+#[allow(unsafe_code)] // Opt-in SQLite memory counter uses the library's C ABI.
+fn rss_census_sqlite_memory_used() -> Option<u64> {
+    unsafe extern "C" {
+        fn sqlite3_memory_used() -> i64;
+    }
+    u64::try_from(unsafe { sqlite3_memory_used() }).ok()
+}
+
+#[cfg(all(feature = "rss-census", not(target_os = "macos")))]
+fn rss_census_sqlite_memory_used() -> Option<u64> {
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1328,6 +1387,8 @@ struct HubInner {
     /// Ephemeral compiled-prompt acceleration. Journal bytes remain the
     /// authority; the cache is discarded with this daemon generation.
     prompt_history: PromptHistoryCache,
+    #[cfg(feature = "rss-census")]
+    evict_on_idle: bool,
     /// Exact durable-head prefixes for the worker's fused turn-setup fold.
     /// Like prompt history, this is daemon-lifetime only; restart rebuilds
     /// from journal authority before installing a new revision.
@@ -2630,11 +2691,36 @@ impl SessionHub {
             .await
     }
 
+    #[cfg(feature = "rss-census")]
+    fn attachment_counts(&self, session_id: &SessionId) -> (usize, usize) {
+        let owners = self
+            .inner
+            .attachments
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let matching = owners
+            .values()
+            .filter(|owner| owner.session_id == *session_id)
+            .count();
+        let total = owners.len();
+        drop(owners);
+        #[cfg(test)]
+        rss_census_tests::after_attachment_read();
+        (matching, total)
+    }
+
     async fn trace_retention_snapshot(&self, session_id: &SessionId, head_seq: u64, phase: &str) {
         if !retention_trace_enabled() {
             return;
         }
+        #[cfg(feature = "rss-census")]
+        let (prompt, prompt_detail) = self.inner.prompt_history.rss_census_retention().await;
+        #[cfg(feature = "rss-census")]
+        let (turn_setup_entries, turn_setup_detail) =
+            self.inner.turn_setup_reductions.rss_census_stats().await;
+        #[cfg(not(feature = "rss-census"))]
         let prompt = self.inner.prompt_history.retention_stats().await;
+        #[cfg(not(feature = "rss-census"))]
         let turn_setup_entries = self
             .inner
             .turn_setup_reductions
@@ -2647,6 +2733,9 @@ impl SessionHub {
             observe_session_runs,
             observe_session_bytes,
         ) = self.inner.observe_digests.retention_stats(session_id);
+        #[cfg(feature = "rss-census")]
+        let (attachments, attachments_total) = self.attachment_counts(session_id);
+        #[cfg(not(feature = "rss-census"))]
         let attachments = self
             .inner
             .attachments
@@ -2655,6 +2744,7 @@ impl SessionHub {
             .values()
             .filter(|owner| owner.session_id == *session_id)
             .count();
+        #[cfg(not(feature = "rss-census"))]
         eprintln!(
             "haider_retention {}",
             serde_json::json!({
@@ -2671,6 +2761,53 @@ impl SessionHub {
                 "attachments": attachments,
             })
         );
+        #[cfg(feature = "rss-census")]
+        {
+            let warm_projection_detail = self.inner.warm_journal_projections.rss_census_stats();
+            let tool_pack_detail = crate::worker::tool_pack_rss_census_stats();
+            let sqlite_memory_used_bytes = rss_census_sqlite_memory_used();
+            let allocator_default_zone = rss_census_allocator_stats();
+            eprintln!(
+                "haider_retention {}",
+                serde_json::json!({
+                    "phase": phase,
+                    "session_id": session_id.to_string(),
+                    "head_seq": head_seq,
+                    "prompt": prompt,
+                    "turn_setup_entries": turn_setup_entries,
+                    "observe_ready": observe_ready,
+                    "observe_building": observe_building,
+                    "observe_bytes": observe_bytes,
+                    "observe_session_runs": observe_session_runs,
+                    "observe_session_bytes": observe_session_bytes,
+                    "attachments": attachments,
+                    "rss_census": {
+                        "prompt_detail": prompt_detail,
+                        "turn_setup_detail": turn_setup_detail,
+                        "warm_projection_detail": warm_projection_detail,
+                        "tool_pack_detail": tool_pack_detail,
+                        "attachments_owner_struct_bytes_estimate": attachments
+                            .saturating_mul(std::mem::size_of::<AttachmentOwner>()),
+                        "attachments_total_count": attachments_total,
+                        "attachments_total_owner_struct_bytes_estimate": attachments_total
+                            .saturating_mul(std::mem::size_of::<AttachmentOwner>()),
+                        // These allocations live outside the sampled caches and
+                        // attachment owner structs. Unknown bytes are not zero.
+                        "quota_wait_and_partial_reply_bytes": null,
+                        "run_provider_selection_fold_bytes": null,
+                        "usage_meter_cache_and_flight_bytes": null,
+                        "account_lifecycle_and_catalog_cache_bytes": null,
+                        "delivery_queue_and_deferred_reply_bytes": null,
+                        "tool_registry_discovery_definition_bytes": null,
+                        "sqlite_memory_used_bytes": sqlite_memory_used_bytes,
+                        "allocator_default_zone": allocator_default_zone,
+                        "tokio_worker_threads_configured": rss_census_workers(),
+                        "tokio_blocking_threads_observed": null,
+                        "stack_committed_bytes_from_regions": null,
+                    },
+                })
+            );
+        }
     }
 
     fn schedule_idle_derived_state_release(&self, session_id: SessionId, idle_seq: u64) {
@@ -2737,6 +2874,16 @@ impl SessionHub {
         // The terminal compiled prompt is the bounded warm-start state for the
         // next turn. Release decoded journal bodies while retaining that
         // projection; close/delete paths still evict the session outright.
+        #[cfg(feature = "rss-census")]
+        let prompt_bytes = if inner.evict_on_idle {
+            inner.prompt_history.evict_session_bodies(session_id).await
+        } else {
+            inner
+                .prompt_history
+                .compact_session_history(session_id)
+                .await
+        };
+        #[cfg(not(feature = "rss-census"))]
         let prompt_bytes = inner
             .prompt_history
             .compact_session_history(session_id)
@@ -2845,7 +2992,12 @@ impl SessionHub {
             completion_publications: completion_publications.clone(),
             haider_code_plan_changes: haider_code_plan_changes.clone(),
         });
+        // Initialize the process trace switch before the first turn.
+        #[cfg(feature = "rss-census")]
+        retention_trace_enabled();
         let inner = Arc::new(HubInner {
+            #[cfg(feature = "rss-census")]
+            evict_on_idle: std::env::var("HAIDER_RSS_CENSUS_IDLE_EVICT").as_deref() == Ok("1"),
             provider_rebind_revision: Arc::new(AtomicU64::new(0)),
             unavailable_catalog_backoff: Mutex::new(HashMap::new()),
             store,

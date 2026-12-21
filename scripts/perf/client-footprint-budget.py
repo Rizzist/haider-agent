@@ -36,6 +36,10 @@ import termios
 import time
 from urllib.parse import urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "rss-census"))
+from run_seal import RUN, SCHEMA, STREAM
+from time_units import mach_timebase, time_record  # noqa: E402
+
 
 RUSAGE_INFO_V4 = 4
 PROC_PIDTASKINFO = 4
@@ -155,8 +159,20 @@ class DarwinProcessMetrics:
             ctypes.c_int,
         ]
         self.lib.proc_pidinfo.restype = ctypes.c_int
+        timebase = mach_timebase()
+        self.time_fields = {
+            key: time_record("mach_ticks", source, **timebase)
+            for key, source in {
+                "user_time_us": "proc_pid_rusage(RUSAGE_INFO_V4).ri_user_time",
+                "system_time_us": "proc_pid_rusage(RUSAGE_INFO_V4).ri_system_time",
+                "cpu_total_us": "proc_pid_rusage(RUSAGE_INFO_V4).ri_user_time + ri_system_time",
+                "task_user_time_us": "proc_pidinfo(PROC_PIDTASKINFO).total_user",
+                "task_system_time_us": "proc_pidinfo(PROC_PIDTASKINFO).total_system",
+                "task_cpu_total_us": "proc_pidinfo(PROC_PIDTASKINFO).total_user + total_system",
+            }.items()
+        }
 
-    def read(self, pid: int) -> dict[str, int]:
+    def read(self, pid: int) -> dict[str, object]:
         usage = RusageInfoV4()
         if self.lib.proc_pid_rusage(pid, RUSAGE_INFO_V4, ctypes.byref(usage)) != 0:
             error = ctypes.get_errno()
@@ -170,6 +186,10 @@ class DarwinProcessMetrics:
             error = ctypes.get_errno()
             raise OSError(error, os.strerror(error), pid)
         return {
+            # Legacy *_us keys are retained for existing readers. These raw
+            # counters are Mach ticks; consumers must use the saved records.
+            "time_fields": dict(self.time_fields),
+            "start_ticks": int(usage.ri_proc_start_abstime),
             "phys_footprint_bytes": int(usage.ri_phys_footprint),
             "resident_bytes": int(usage.ri_resident_size),
             "lifetime_max_phys_footprint_bytes": int(
@@ -348,6 +368,7 @@ def measure_tui(
     load_wait_seconds: float,
     metrics: DarwinProcessMetrics,
     artefact_dir: Path,
+    rss_census_sampler: bool = False,
 ) -> dict[str, object]:
     pid, fd = pty.fork()
     if pid == 0:
@@ -364,6 +385,7 @@ def measure_tui(
     )
     os.kill(pid, signal.SIGWINCH)
 
+    sampler = None
     response_sent = False
     query_seen = False
     alt_screen_seen = False
@@ -408,6 +430,12 @@ def measure_tui(
             if graphics and response_sent and b"\x1bP" in tail:
                 settle_start = time.monotonic()
 
+        if rss_census_sampler:
+            # First complete frame proves exec. Exclude the PTY launcher.
+            from measure import Sampler, sha256
+            from measurements import checkpoint
+            sampler = Sampler(pid)
+            sampler.__enter__()
         settle_deadline = settle_start + settle_seconds
         while time.monotonic() < settle_deadline:
             ready, _, _ = select.select([fd], [], [], 0.05)
@@ -422,8 +450,12 @@ def measure_tui(
                 del tail[:-1_000_000]
 
         load_before_read = require_load_below(load_limit, "before-read")
+        if sampler is not None:
+            sampler.__exit__(None, None, None)
+        read_ns = time.monotonic_ns()
         sample = metrics.read(pid)
-        sample.update(save_vmmap(pid, artefact_dir / "vmmap-summary.txt"))
+        if sampler is not None:
+            sample.update(checkpoint({}, settle_seconds, round(settle_start * 1e9), read_ns, time.monotonic_ns()))
         sample.update(
             {
                 "pid": pid,
@@ -434,9 +466,29 @@ def measure_tui(
                 "alt_screen_seen": alt_screen_seen,
             }
         )
-        (artefact_dir / "pty-tail.bin").write_bytes(bytes(tail))
+        if sampler is not None:
+            # The launch path can be a sandbox wrapper. Bind this replay to
+            # the executable actually running at the sample boundary.
+            executable = ctypes.create_string_buffer(4096)
+            if metrics.lib.proc_pidpath(pid, executable, len(executable)) <= 0:
+                raise RuntimeError("could not identify the replay TUI")
+            sample["tui_sha256"] = sha256(Path(os.fsdecode(executable.value)))
+            sampler_path = artefact_dir / STREAM
+            sampler_path.write_text(json.dumps(sampler.samples) + "\n", encoding="utf-8")
+            if not sampler.samples:
+                raise RuntimeError("RSS census TUI sampler captured no samples")
+            sample["rss_census_samples_path"] = str(sampler_path)
+            sample["rss_census_sample_cadence_ms"] = 2
+            sample["time_fields"]["rss_census_sample_cadence_ms"] = time_record(
+                "milliseconds", "rss-census.measure.SAMPLE_SECONDS * 1000"
+            )
+            sample["rss_census_peak_rss_bytes"] = max(value["rss_bytes"] for value in sampler.samples)
+            sample["rss_census_launch_argv"] = [str(haider), "tui", "--demo"]
+        sample.update(save_vmmap(pid, artefact_dir / "vmmap-summary.txt"))
         return sample
     finally:
+        if sampler is not None and sampler.thread.is_alive():
+            sampler.__exit__(None, None, None)
         (artefact_dir / "pty-tail.bin").write_bytes(bytes(tail))
         terminate_pty_child(pid, fd)
         os.close(fd)
@@ -929,6 +981,10 @@ def summarize(
 ) -> dict[str, object]:
     footprint = [int(sample["phys_footprint_bytes"]) for sample in samples]
     cpu = [int(sample["cpu_total_us"]) for sample in samples]
+    cpu_record = samples[0].get("time_fields", {}).get("cpu_total_us")
+    common_cpu_record = cpu_record and all(
+        sample.get("time_fields", {}).get("cpu_total_us") == cpu_record for sample in samples
+    )
     footprint_median = statistics.median(footprint)
     return {
         "surface": surface,
@@ -948,6 +1004,9 @@ def summarize(
             "max": max(cpu),
             "mad": median_absolute_deviation(cpu),
         },
+        # Aggregates retain the counter's provenance only when all samples
+        # agree. Mixed or historical inputs must remain unit unknown.
+        "time_fields": {"cpu_total_us": cpu_record} if common_cpu_record else {},
         "budget_basis": {
             "metric": "phys_footprint_bytes.median",
             "headroom_percent": BUDGET_HEADROOM_PERCENT,
@@ -1013,6 +1072,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=0,
         help="demo-only long transcript: one raw assistant message with N visual rows",
     )
+    parser.add_argument("--rss-census-sampler", action="store_true",
+                        help="opt-in 2 ms TUI RSS samples for the RSS census")
     parser.add_argument("--calibrate", action="store_true")
     parser.add_argument(
         "--diagnostic-allow-missing-vmmap",
@@ -1028,6 +1089,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             or args.output is not None
             or args.budget_bytes is not None
             or args.tui_replay_rows != 0
+            or args.rss_census_sampler
             or args.calibrate
             or args.diagnostic_allow_missing_vmmap
             or args.keep_profiles
@@ -1048,6 +1110,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--tui-replay-rows must be non-negative")
     if args.tui_replay_rows > 0 and not str(args.surface).startswith("tui-demo-"):
         parser.error("--tui-replay-rows requires a tui-demo surface")
+    if args.rss_census_sampler and not str(args.surface).startswith("tui-demo-"):
+        parser.error("--rss-census-sampler requires a tui-demo surface")
     if args.settle_seconds <= 0:
         parser.error("--settle-seconds must be positive")
     if args.calibrate and args.runs != CALIBRATION_RUNS:
@@ -1112,8 +1176,9 @@ def main(argv: list[str] | None = None) -> int:
                 sample = measure_tui(
                     **common,
                     graphics=args.surface == "tui-demo-sixel",
+                    rss_census_sampler=args.rss_census_sampler,
                 )
-            sample["run"] = index
+            sample[RUN] = index
             sample["tui_replay_rows"] = args.tui_replay_rows
             sample["load_before_spawn"] = load_before_spawn
             samples.append(sample)
@@ -1123,7 +1188,7 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"{args.surface} run={index} "
                 f"footprint={sample['phys_footprint_bytes']} "
-                f"cpu_us={sample['cpu_total_us']} threads={sample['threads']} "
+                f"cpu_ticks={sample['cpu_total_us']} threads={sample['threads']} "
                 f"load={load_before_spawn:.2f}/{sample['load_before_read']:.2f}",
                 flush=True,
             )
@@ -1139,12 +1204,21 @@ def main(argv: list[str] | None = None) -> int:
             if not args.keep_profiles:
                 shutil.rmtree(root, ignore_errors=True)
 
-    summary = summarize(args.surface, samples, calibration=args.calibrate)
+    missed = next((s["unavailable"] for s in samples if "unavailable" in s), None)
+    if missed:
+        summary = dict(surface=args.surface, runs=len(samples), samples=samples,
+                       measurement_accepted=False, unavailable=missed)
+    else:
+        summary = summarize(args.surface, samples, calibration=args.calibrate)
+    if args.rss_census_sampler:
+        summary["schema"] = SCHEMA["tui"]
     summary_path = args.output / "summary.json"
     summary_path.write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     print(json.dumps(summary, indent=2, sort_keys=True))
+    if missed:
+        return 1
     if not summary["measurement_accepted"]:
         print(
             "REJECTED diagnostic only: required vmmap evidence is unavailable",

@@ -75,6 +75,9 @@ mod wd_pdf_runtime_tests;
 #[cfg(test)]
 #[path = "worker_limit_wait_tests.rs"]
 pub(crate) mod worker_limit_wait_tests;
+#[cfg(all(test, feature = "rss-census"))]
+#[path = "worker_rss_census_tests.rs"]
+pub(crate) mod worker_rss_census_tests;
 #[cfg(test)]
 #[path = "worker_tool_catalog_refresh_tests.rs"]
 mod worker_tool_catalog_refresh_tests;
@@ -11239,7 +11242,43 @@ pub(crate) struct WarmJournalProjectionCache {
     reduction_gates: [tokio::sync::Mutex<()>; WARM_JOURNAL_PROJECTION_REDUCTION_STRIPES],
 }
 
+#[cfg(feature = "rss-census")]
+fn census_entries<T>(sessions: Vec<SessionId>) -> serde_json::Value {
+    let count = sessions.len();
+    let mut counts = std::collections::BTreeMap::new();
+    for session in sessions {
+        *counts.entry(session.0).or_insert(0_usize) += 1;
+    }
+    let per_session: Vec<_> = counts
+        .into_iter()
+        .map(|(id, n)| {
+            serde_json::json!({
+                "session_id": id,
+                "entries": n,
+                "entry_struct_bytes_lower_bound": n.saturating_mul(size_of::<T>()),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "entries": count,
+        "entry_struct_bytes_lower_bound": count.saturating_mul(size_of::<T>()),
+        "per_session": per_session,
+        "nested_allocations_included": false,
+    })
+}
+
 impl WarmJournalProjectionCache {
+    #[cfg(feature = "rss-census")]
+    pub(crate) fn rss_census_stats(&self) -> serde_json::Value {
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let sessions = entries.projections.keys().cloned().collect();
+        drop(entries);
+        census_entries::<CachedWarmJournalProjection>(sessions)
+    }
+
     fn reduction_gate(&self, session_id: &SessionId) -> &tokio::sync::Mutex<()> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         session_id.hash(&mut hasher);
@@ -11568,6 +11607,22 @@ pub(crate) struct TurnSetupReductionCache {
 }
 
 impl TurnSetupReductionCache {
+    #[cfg(feature = "rss-census")]
+    pub(crate) async fn rss_census_stats(&self) -> (usize, serde_json::Value) {
+        let entries = self.entries.lock().await;
+        let sessions: Vec<_> = entries
+            .reductions
+            .keys()
+            .map(|(id, _)| id.clone())
+            .collect();
+        drop(entries);
+        (
+            sessions.len(),
+            census_entries::<CachedTurnSetupReduction>(sessions),
+        )
+    }
+
+    #[cfg(not(feature = "rss-census"))]
     pub(crate) async fn retention_entry_count(&self) -> usize {
         self.entries.lock().await.reductions.len()
     }
@@ -15685,6 +15740,83 @@ fn install_cached_turn_tool_catalog(
 fn turn_tool_pack_cache() -> &'static StdMutex<TurnToolPackCache> {
     static CACHE: OnceLock<StdMutex<TurnToolPackCache>> = OnceLock::new();
     CACHE.get_or_init(|| StdMutex::new(TurnToolPackCache::new()))
+}
+
+#[cfg(feature = "rss-census")]
+pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
+    let cache = turn_tool_pack_cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    tool_pack_rss_census_stats_for(cache)
+}
+
+#[cfg(feature = "rss-census")]
+fn tool_pack_rss_census_stats_for(
+    cache: impl std::ops::Deref<Target = TurnToolPackCache>,
+) -> serde_json::Value {
+    // All allocations are live during this one read. Keep addresses only as
+    // opaque IDs for the sample. Never dereference them or emit them.
+    fn id<T: ?Sized>(arc: &Arc<T>) -> usize {
+        Arc::as_ptr(arc).cast::<()>() as usize
+    }
+
+    fn unique_bytes(rows: Vec<(usize, usize)>) -> usize {
+        let mut seen = HashSet::new();
+        rows.into_iter()
+            .filter_map(|(id, bytes)| seen.insert(id).then_some(bytes))
+            .fold(0, usize::saturating_add)
+    }
+
+    let entries = cache.packs.len();
+    let slots = cache.packs.capacity();
+    let order = cache.insertion_order.capacity();
+    let mut catalogs = Vec::with_capacity(entries);
+    let mut payloads = Vec::new();
+    let mut definitions = Vec::new();
+    let header = 2 * size_of::<usize>();
+    let mut record = |slice: &Arc<[ToolDefinition]>| {
+        definitions.push((
+            id(slice),
+            std::mem::size_of_val(slice.as_ref()).saturating_add(header),
+        ));
+    };
+    for catalog in cache.packs.values() {
+        catalogs.push((id(catalog), size_of::<CachedTurnToolCatalog>() + header));
+        let packs = &catalog.packs;
+        record(&packs.base);
+        record(&packs.current);
+        let mut owned = size_of::<SharedToolPacks>() + header + packs.current_digest.capacity();
+        if let Some((fallback, digest)) = &packs.fallback {
+            record(fallback);
+            owned += digest.capacity();
+        }
+        payloads.push((id(packs), owned));
+        let web = &packs.local_web_tool_names;
+        payloads.push((
+            id(web),
+            std::mem::size_of_val(web.as_ref()) + web.iter().map(String::capacity).sum::<usize>(),
+        ));
+        let mut variants =
+            packs.variants.capacity() * size_of::<(Vec<String>, (Arc<[ToolDefinition]>, String))>();
+        for (names, (slice, digest)) in packs.variants.iter() {
+            record(slice);
+            variants += names.capacity() * size_of::<String>()
+                + names.iter().map(String::capacity).sum::<usize>()
+                + digest.capacity();
+        }
+        payloads.push((id(&packs.variants), variants));
+    }
+    drop(cache);
+    serde_json::json!({
+        "entries": entries,
+        "key_and_pointer_slot_bytes_estimate": slots.saturating_mul(size_of::<TurnToolPackCacheKey>() + size_of::<Arc<CachedTurnToolCatalog>>()),
+        "insertion_order_slot_bytes_estimate": order.saturating_mul(size_of::<TurnToolPackCacheKey>()),
+        "catalog_entry_struct_bytes_shallow_non_additive": unique_bytes(catalogs),
+        "shared_pack_payload_bytes_shallow_non_additive": unique_bytes(payloads),
+        "definition_slice_bytes_shallow_shared_non_additive": unique_bytes(definitions),
+        "nested_catalog_allocations_included": false,
+        "estimate_notice": "Shallow turn cache estimates exclude nested catalog and definition data. Shared allocations may overlap the registry and allocator counters.",
+    })
 }
 
 const FILTERED_TOOL_PACK_CACHE_CAPACITY: usize = 128;
