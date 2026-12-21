@@ -2,8 +2,8 @@
 # Exact M1 peak-RSS case from rss/a.md section 4.
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)
 SAMPLER="$SCRIPT_DIR/m1-rss-sampler.py"
 BENCH_ROOT=${M1_BENCH_ROOT:-/Users/rizzist/Documents/CODING/haidercode-web}
 HAIDER_BIN=${M1_HAIDER_BIN:-/Users/rizzist/.claude/jobs/1a0b5b6c/tmp/bench967e/bin/haider}
@@ -236,11 +236,13 @@ PY
 analyze_run() {
     run_dir=$1
     load=$2
-    python3 - "$run_dir" "$load" <<'PY'
+    python3 - "$run_dir" "$load" "${REPO_ROOT:-.}/scripts/perf" <<'PY'
 import json
 from pathlib import Path
-import shutil
 import sys
+
+sys.path.insert(0, sys.argv[3])
+from m1_regions import peak_region_summary
 
 run = Path(sys.argv[1])
 load = float(sys.argv[2])
@@ -326,47 +328,6 @@ r_pre = max(pre, key=lambda row: row[0])[4]
 r_item = min(at_item, key=lambda row: row[0])[4]
 r_max = max(row[4] for row in window)
 r_cli_max = max(row[4] for row in cli)
-region_snapshot = run / "daemon-regions.tsv"
-selected_region = None
-if region_snapshot.exists():
-    prefix = f"{region_snapshot.stem}-"
-    region_candidates = []
-    for path in run.glob(f"{prefix}*{region_snapshot.suffix}"):
-        identity = path.stem.removeprefix(prefix)
-        try:
-            wall_text, rss_text = identity.rsplit("-", 1)
-            snapshot_wall_ns = int(wall_text)
-            snapshot_rss = int(rss_text)
-        except ValueError:
-            continue
-        metadata_fields = path.read_text(encoding="utf-8").splitlines()[0].split()
-        metadata = {}
-        try:
-            for field in metadata_fields[1:]:
-                key, value = field.split("=", 1)
-                metadata[key] = int(value)
-        except ValueError:
-            continue
-        capture_wall_ns = metadata.get("capture_wall_ns")
-        if (
-            item_ns <= snapshot_wall_ns <= item_ns + 30_000_000
-            and isinstance(capture_wall_ns, int)
-            and item_ns <= capture_wall_ns <= item_ns + 30_000_000
-            and metadata.get("pid") == daemon[0][2]
-        ):
-            region_candidates.append(
-                (snapshot_rss, snapshot_wall_ns, path, metadata)
-            )
-    if not region_candidates:
-        raise SystemExit(
-            "region helper did not preserve a capture inside the "
-            "item..item+30ms window"
-        )
-    selected_region = max(
-        region_candidates,
-        key=lambda row: (row[3]["rss_bytes"], row[3]["capture_wall_ns"]),
-    )
-    shutil.copyfile(selected_region[2], run / "daemon-regions-peak.tsv")
 summary = {
     "load_1m": load,
     "load_start_1m": load,
@@ -383,23 +344,7 @@ summary = {
     "delta_post_bytes": r_max - r_item,
     "sanity_growth_bytes": r_max - r_pre,
 }
-if selected_region is not None:
-    summary.update(
-        {
-            "region_snapshot_file": "daemon-regions-peak.tsv",
-            "region_snapshot_source_file": selected_region[2].name,
-            "region_snapshot_trigger_wall_ns": selected_region[1],
-            "region_snapshot_trigger_rss_bytes": selected_region[0],
-            "region_snapshot_capture_wall_ns": selected_region[3]["capture_wall_ns"],
-            "region_snapshot_capture_rss_bytes": selected_region[3]["rss_bytes"],
-            "region_snapshot_capture_minus_sampler_rmax_bytes": (
-                selected_region[3]["rss_bytes"] - r_max
-            ),
-            "region_snapshot_capture_footprint_bytes": selected_region[3][
-                "footprint_bytes"
-            ],
-        }
-    )
+summary.update(peak_region_summary(run, daemon[0][2], item_ns, r_max))
 if proxy_result.get("request_count") != 2:
     raise SystemExit(f"fake proxy saw {proxy_result.get('request_count')} requests, expected 2")
 (run / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -448,19 +393,18 @@ for key in ("workspace", "home", "config", "data", "state", "tmp", "credential",
     print(value[key])
 PY
 )
-    old_ifs=$IFS
-    IFS='
-'
-    set -- $state_values
-    IFS=$old_ifs
-    workspace=$1
-    home=$2
-    config=$3
-    data=$4
-    state=$5
-    case_tmp=$6
-    credential=$7
-    base_url=$8
+    {
+        IFS= read -r workspace
+        IFS= read -r home
+        IFS= read -r config
+        IFS= read -r data
+        IFS= read -r state
+        IFS= read -r case_tmp
+        IFS= read -r credential
+        IFS= read -r base_url
+    } <<EOF
+$state_values
+EOF
 
     if [ -n "$REGION_SNAPSHOT_TOOL" ]; then
         python3 "$SAMPLER" \

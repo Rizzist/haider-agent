@@ -43,6 +43,22 @@ pub(crate) const AUTOMATIC_CONTINUATION_NOTE: &str = "The previous response was 
 
 const HISTORY_PAGE: usize = 256;
 const PROMPT_CACHE_SESSION_LIMIT: usize = 16;
+
+#[cfg(feature = "rss-census")]
+struct PromptSessionLimit(usize);
+
+#[cfg(feature = "rss-census")]
+impl Default for PromptSessionLimit {
+    fn default() -> Self {
+        Self(
+            match std::env::var("HAIDER_RSS_CENSUS_PROMPT_CAP").as_deref() {
+                Ok("8") => 8,
+                _ => PROMPT_CACHE_SESSION_LIMIT,
+            },
+        )
+    }
+}
+
 const PROMPT_SUFFIX_PAGE_BYTES: usize = 8 * 1024 * 1024;
 /// Every outer journal kind read by prompt reconstruction.
 ///
@@ -127,6 +143,8 @@ pub struct PromptCompactionPlanRequest<'a> {
 /// back to the same journal fold from zero.
 #[derive(Default)]
 pub struct PromptHistoryCache {
+    #[cfg(feature = "rss-census")]
+    session_limit: PromptSessionLimit,
     sessions: Mutex<HashMap<SessionId, CachedPromptSession>>,
     // Compilation temporarily owns a session outside `sessions` across store
     // awaits. Serialize its readers and idle compaction so an overlapping
@@ -140,14 +158,35 @@ pub struct PromptHistoryCache {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct PromptHistoryRetentionStats {
     pub sessions: usize,
+    #[cfg_attr(feature = "rss-census", serde(rename = "body_policy_charge_bytes"))]
     pub body_bytes: usize,
+    #[cfg_attr(feature = "rss-census", serde(rename = "envelope_policy_charge_bytes"))]
     pub envelope_bytes: usize,
+    #[cfg_attr(
+        feature = "rss-census",
+        serde(rename = "projection_policy_charge_bytes")
+    )]
     pub projection_bytes: usize,
     pub envelopes: usize,
     pub exact_projections: usize,
     pub append_prefixes: usize,
     pub journal_index_entries: usize,
     pub tree_entries: usize,
+}
+
+#[cfg(feature = "rss-census")]
+#[derive(Serialize)]
+struct PromptCensusRow {
+    session_id: SessionId,
+    envelope_policy_charge_bytes: usize,
+    projection_policy_charge_bytes: usize,
+    node_spine_bytes_estimate: usize,
+    index_slots_bytes_lower_bound: usize,
+    retained_reply_text_bytes: Option<usize>,
+    active_reply_arenas: usize,
+    completed_reply_arenas: usize,
+    bodies_evicted: bool,
+    head_seq: u64,
 }
 
 #[derive(Default)]
@@ -1019,6 +1058,78 @@ impl PromptHistoryCache {
 
     /// Samples one cache's retained shape for the opt-in memory-attribution
     /// harness. This is diagnostic only; cache admission never reads it.
+    #[cfg(feature = "rss-census")]
+    pub async fn rss_census_retention(&self) -> (PromptHistoryRetentionStats, serde_json::Value) {
+        let sessions = self.sessions.lock().await;
+        let mut stats = PromptHistoryRetentionStats {
+            sessions: sessions.len(),
+            ..PromptHistoryRetentionStats::default()
+        };
+        let mut per_session = Vec::with_capacity(sessions.len());
+        let mut projections = Vec::with_capacity(sessions.len());
+        for (id, cached) in sessions.iter() {
+            stats.envelopes += cached.envelopes.len();
+            stats.exact_projections += cached.projections.len();
+            stats.append_prefixes += cached.append_prefixes.len();
+            stats.journal_index_entries += cached.render_facts.entry_count();
+            stats.tree_entries += cached.tree_index.ordered.len();
+            let slots = [
+                cached.projections.capacity(),
+                cached.append_prefixes.capacity(),
+                cached.render_facts.timelines.capacity(),
+                cached.tree_index.by_id.capacity(),
+                cached.tree_index.by_run.capacity(),
+                cached.lineage_scopes.capacity(),
+            ]
+            .into_iter()
+            .fold(0, usize::saturating_add);
+            projections.push(cached.projection_charges().collect::<Vec<_>>());
+            per_session.push(PromptCensusRow {
+                session_id: id.clone(),
+                envelope_policy_charge_bytes: cached.retained_envelope_allocation_bytes(),
+                projection_policy_charge_bytes: 0,
+                node_spine_bytes_estimate: cached
+                    .tree_index
+                    .ordered
+                    .capacity()
+                    .saturating_mul(size_of::<IndexedTreeEntry>()),
+                index_slots_bytes_lower_bound: slots.saturating_mul(4 * size_of::<usize>()),
+                retained_reply_text_bytes: None,
+                active_reply_arenas: cached.active_reply_arenas.len(),
+                completed_reply_arenas: cached.completed_reply_arenas.len(),
+                bodies_evicted: cached.bodies_evicted,
+                head_seq: cached.head_seq,
+            });
+        }
+        drop(sessions);
+
+        let mut total_spine = 0_usize;
+        let mut total_slots = 0_usize;
+        for (row, charges) in per_session.iter_mut().zip(projections) {
+            row.projection_policy_charge_bytes = CachedPromptSession::projection_charge(charges);
+            stats.envelope_bytes = stats
+                .envelope_bytes
+                .saturating_add(row.envelope_policy_charge_bytes);
+            stats.projection_bytes = stats
+                .projection_bytes
+                .saturating_add(row.projection_policy_charge_bytes);
+            total_spine = total_spine.saturating_add(row.node_spine_bytes_estimate);
+            total_slots = total_slots.saturating_add(row.index_slots_bytes_lower_bound);
+        }
+        stats.body_bytes = stats.envelope_bytes.saturating_add(stats.projection_bytes);
+        let detail = serde_json::json!({
+            "estimate_notice": "Logical policy charge can count shared text more than once. Retained reply text is unmeasured. Slot estimates exclude nested allocations.",
+            "sessions": stats.sessions,
+            "projection_policy_charge_bytes": stats.projection_bytes,
+            "envelope_policy_charge_bytes": stats.envelope_bytes,
+            "node_spine_bytes_estimate": total_spine,
+            "index_slots_bytes_lower_bound": total_slots,
+            "retained_reply_text_bytes": null,
+            "per_session": per_session,
+        });
+        (stats, detail)
+    }
+
     pub async fn retention_stats(&self) -> PromptHistoryRetentionStats {
         let sessions = self.sessions.lock().await;
         let mut stats = PromptHistoryRetentionStats {
@@ -1582,6 +1693,10 @@ impl PromptHistoryCache {
             .saturating_add(1);
         cached.last_touched = last_touched;
         let mut sessions = self.sessions.lock().await;
+        #[cfg(feature = "rss-census")]
+        let session_limit = self.session_limit.0;
+        #[cfg(not(feature = "rss-census"))]
+        let session_limit = PROMPT_CACHE_SESSION_LIMIT;
         let candidate_is_current = sessions.get(&session_id).is_none_or(|current| {
             cached.mutation_generation > current.mutation_generation
                 || (cached.mutation_generation == current.mutation_generation
@@ -1589,7 +1704,7 @@ impl PromptHistoryCache {
         });
         if candidate_is_current {
             if !sessions.contains_key(&session_id)
-                && sessions.len() >= PROMPT_CACHE_SESSION_LIMIT
+                && sessions.len() >= session_limit
                 && let Some(evicted) = sessions
                     .iter()
                     .min_by_key(|(_, entry)| entry.last_touched)
@@ -2010,27 +2125,34 @@ impl CachedPromptSession {
             .saturating_add(envelope_capacity_slack)
     }
 
+    // Preserve prefix-first charging when an exact projection aliases it.
+    fn projection_charges(&self) -> impl Iterator<Item = (usize, usize)> {
+        self.append_prefixes
+            .values()
+            .map(|p| (&p.projection, p.body_bytes))
+            .chain(
+                self.projections
+                    .values()
+                    .map(|p| (&p.projection, p.body_bytes)),
+            )
+            .filter_map(|(projection, bytes)| {
+                projection
+                    .as_ref()
+                    .map(|p| (Arc::as_ptr(p) as usize, bytes))
+            })
+            .take_while(|_| !self.bodies_evicted)
+    }
+
+    fn projection_charge(charges: impl IntoIterator<Item = (usize, usize)>) -> usize {
+        let mut seen = HashSet::new();
+        charges
+            .into_iter()
+            .filter_map(|(id, bytes)| seen.insert(id).then_some(bytes))
+            .fold(0, usize::saturating_add)
+    }
+
     fn retained_projection_bytes(&self) -> usize {
-        if self.bodies_evicted {
-            return 0;
-        }
-        let mut total = 0_usize;
-        let mut projections = HashSet::new();
-        for prefix in self.append_prefixes.values() {
-            if let Some(projection) = prefix.projection.as_ref()
-                && projections.insert(Arc::as_ptr(projection) as usize)
-            {
-                total = total.saturating_add(prefix.body_bytes);
-            }
-        }
-        for exact in self.projections.values() {
-            if let Some(projection) = exact.projection.as_ref()
-                && projections.insert(Arc::as_ptr(projection) as usize)
-            {
-                total = total.saturating_add(exact.body_bytes);
-            }
-        }
-        total
+        Self::projection_charge(self.projection_charges())
     }
 
     fn retained_heap_bytes(&self) -> usize {
@@ -5819,10 +5941,47 @@ mod cache_bound_tests {
         }
     }
 
+    #[cfg(feature = "rss-census")]
+    #[tokio::test]
+    async fn rss_census_prompt_totals_and_details_precede_queued_removal() {
+        let cache = PromptHistoryCache::default();
+        let mut entry = resident(42);
+        entry.retained_envelope_bytes = 123;
+        entry.projections.reserve(2);
+        let slots = entry.projections.capacity() * 4 * size_of::<usize>();
+        cache.install(SessionId::new("one"), entry).await;
+        let expected = cache.retention_stats().await;
+        // Queue a removal immediately behind the reader on the FIFO mutex.
+        let guard = cache.sessions.lock().await;
+        let ((total, detail), (), ()) = tokio::join!(
+            biased;
+            cache.rss_census_retention(),
+            async { cache.sessions.lock().await.clear() },
+            async { drop(guard) }
+        );
+        assert_eq!(total, expected);
+        assert_eq!(detail["sessions"], 1);
+        assert_eq!(detail["per_session"][0]["head_seq"], 42);
+        for row in [&detail, &detail["per_session"][0]] {
+            assert_eq!(row["envelope_policy_charge_bytes"], 123);
+            assert_eq!(row["projection_policy_charge_bytes"], 0);
+            assert_eq!(row["index_slots_bytes_lower_bound"], slots);
+            assert_eq!(
+                row.get("retained_reply_text_bytes"),
+                Some(&serde_json::Value::Null)
+            );
+        }
+        assert_eq!(cache.retention_stats().await.sessions, 0);
+    }
+
     #[tokio::test]
     async fn session_limit_evicts_the_least_recently_touched_entry() {
         let cache = PromptHistoryCache::default();
-        for index in 0..PROMPT_CACHE_SESSION_LIMIT {
+        #[cfg(feature = "rss-census")]
+        let limit = cache.session_limit.0;
+        #[cfg(not(feature = "rss-census"))]
+        let limit = PROMPT_CACHE_SESSION_LIMIT;
+        for index in 0..limit {
             cache
                 .install(SessionId::new(format!("session-{index}")), resident(1))
                 .await;
