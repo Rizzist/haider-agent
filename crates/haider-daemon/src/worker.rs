@@ -22485,9 +22485,14 @@ impl BrokerToolDispatcher {
         run_id: &RunId,
         state: &mut crate::orchestration::RuntimeStateV1,
         pending: &crate::orchestration::PendingCallV1,
-        result: BoundedResult,
+        mut result: BoundedResult,
         retry_backoff_ms: Option<u64>,
     ) -> Result<(), HaiderError> {
+        // A script may return its entire child result to the model. Keep the
+        // page fact out of both the script value and its replay receipt.
+        let page = result
+            .data
+            .take_if(|data| matches!(data, haider_protocol::tool::ToolResultData::FilePage { .. }));
         let payload = serde_json::json!({
             "version": 1,
             "script_id": state.admitted.script_id,
@@ -22535,6 +22540,7 @@ impl BrokerToolDispatcher {
             status: result.status.item_status(),
             activity: None,
         };
+        result.data = result.data.or(page);
         let mut prefix = vec![
             EventPayload::ToolResult {
                 call_id: pending.call_id.clone(),
@@ -23509,9 +23515,8 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     }
                 };
                 let text = String::from_utf8_lossy(&bytes);
-                let redacted = haider_tools::redact_lockdown_text(&text);
                 return Ok(ToolDispatchResult::Completed(lockdown_read_result(
-                    &redacted,
+                    &text,
                     operation.offset,
                     operation.limit,
                 )));
@@ -27454,10 +27459,10 @@ fn lockdown_quota_result(
 
 fn lockdown_read_result(text: &str, offset: Option<usize>, limit: Option<usize>) -> BoundedResult {
     let start = offset.unwrap_or(1).saturating_sub(1);
+    let stop = start.saturating_add(limit.unwrap_or(usize::MAX));
+    let (text, visible_content) = haider_tools::redact_lockdown_read(text, start..stop);
     let lines = text.lines().collect::<Vec<_>>();
-    let end = start
-        .saturating_add(limit.unwrap_or(usize::MAX))
-        .min(lines.len());
+    let end = stop.min(lines.len());
     let selected = lines
         .iter()
         .skip(start)
@@ -27490,7 +27495,7 @@ fn lockdown_read_result(text: &str, offset: Option<usize>, limit: Option<usize>)
         truncated,
         truncation: None,
         effects: Vec::new(),
-        data: None,
+        data: Some(haider_protocol::tool::ToolResultData::FilePage { visible_content }),
         artifact: None,
         images: Vec::new(),
         cursor: truncated.then(|| end.saturating_add(1).to_string()),

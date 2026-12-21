@@ -1,8 +1,9 @@
 //! Numbered prefix paging for explicit file reads. Redaction precedes paging,
 //! so PEM state and secrets spanning the requested range are still recognized.
 
+use crate::redact::visible_text;
 use crate::{CasSink, FsRead, ResultBounds, ToolResult};
-use haider_protocol::tool::{BoundedResult, ToolResultStatus, ToolTruncation};
+use haider_protocol::tool::{BoundedResult, ToolResultData, ToolResultStatus, ToolTruncation};
 
 pub(crate) async fn bounded_file_read<C: CasSink>(
     contents: String,
@@ -10,8 +11,8 @@ pub(crate) async fn bounded_file_read<C: CasSink>(
     bounds: ResultBounds,
     cas: &mut C,
 ) -> ToolResult<BoundedResult> {
-    let redacted =
-        crate::redact::ExplicitReadPaths::new(&operation.path).redact(&operation.path, &contents);
+    let (redacted, markers) = crate::redact::ExplicitReadPaths::new(&operation.path)
+        .redact_for_page(&operation.path, &contents);
     let budget = bounds.max_preview_bytes;
     let offset = operation.offset.unwrap_or(1);
     let limit = operation.limit.unwrap_or(crate::FILE_PREVIEW_MAX_LINES);
@@ -19,15 +20,21 @@ pub(crate) async fn bounded_file_read<C: CasSink>(
     let mut preview = String::new();
     let mut next = None;
     let mut selected_redaction = false;
+    let mut visible_content = false;
+    let mut line_end = 0;
     for (index, (line, original_line)) in redacted
         .text
         .split_inclusive('\n')
         .zip(contents.split_inclusive('\n'))
         .enumerate()
-        .skip(offset - 1)
     {
+        let line_start = line_end;
+        line_end += line.len();
         let number = index + 1;
-        if index - (offset - 1) >= limit {
+        if number < offset {
+            continue;
+        }
+        if number - offset >= limit {
             if operation.limit.is_none() {
                 next = Some((number, 1));
             }
@@ -53,6 +60,9 @@ pub(crate) async fn bounded_file_read<C: CasSink>(
             next = Some((number, start_column));
             break;
         }
+        let from = line_start + start;
+        visible_content =
+            visible_content || visible_text(&redacted.text, from..from + end, &markers);
         preview.push_str(&label);
         preview.push_str(&line[..end]);
         if end < line.len() {
@@ -95,7 +105,7 @@ pub(crate) async fn bounded_file_read<C: CasSink>(
         truncated,
         truncation: None,
         effects: Vec::new(),
-        data: None,
+        data: Some(ToolResultData::FilePage { visible_content }),
         artifact,
         images: Vec::new(),
         cursor: None,

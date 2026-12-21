@@ -326,7 +326,7 @@ pub(crate) mod tool_result_payload {
     }
 }
 
-// Keep new observation metadata outside the strict legacy `data` enum. Old
+// Keep new observation and file page metadata outside the strict legacy `data` enum. Old
 // readers ignore the additive field and still decode the preview and history.
 // Accept the earlier lane encoding on read so existing journals remain usable.
 mod compatible_result_data {
@@ -339,6 +339,8 @@ mod compatible_result_data {
         data: Option<ToolResultData>,
         #[serde(default)]
         child_observation: Option<ToolResultData>,
+        #[serde(default)]
+        visible_file_content: Option<bool>,
     }
 
     pub fn serialize<S: Serializer>(
@@ -351,12 +353,23 @@ mod compatible_result_data {
             data: Option<&'a ToolResultData>,
             #[serde(skip_serializing_if = "Option::is_none")]
             child_observation: Option<&'a ToolResultData>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            visible_file_content: Option<bool>,
         }
-        let observation = matches!(data, Some(ToolResultData::ChildStillRunning { .. }));
-        let fields = Output {
-            data: (!observation).then_some(data.as_ref()).flatten(),
-            child_observation: observation.then_some(data.as_ref()).flatten(),
+        let mut fields = Output {
+            data: None,
+            child_observation: None,
+            visible_file_content: None,
         };
+        match data {
+            Some(ToolResultData::FilePage { visible_content }) => {
+                fields.visible_file_content = Some(*visible_content);
+            }
+            Some(ToolResultData::ChildStillRunning { .. }) => {
+                fields.child_observation = data.as_ref();
+            }
+            _ => fields.data = data.as_ref(),
+        }
         fields.serialize(serializer)
     }
 
@@ -364,7 +377,11 @@ mod compatible_result_data {
         deserializer: D,
     ) -> Result<Option<ToolResultData>, D::Error> {
         let fields = Fields::deserialize(deserializer)?;
-        Ok(fields.child_observation.or(fields.data))
+        Ok(fields.child_observation.or(fields.data).or_else(|| {
+            fields
+                .visible_file_content
+                .map(|visible_content| ToolResultData::FilePage { visible_content })
+        }))
     }
 }
 
@@ -373,6 +390,9 @@ mod compatible_result_data {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ToolResultData {
+    /// Nonblank source text survived masking and paging. Carried beside
+    /// legacy data as an optional boolean so old readers can skip it.
+    FilePage { visible_content: bool },
     /// Actor-authored discovery receipt. Only a successful, correlated
     /// `list_tools` result promotes these names into a session's tool view.
     ToolsDiscovered { promoted: Vec<String> },

@@ -108,6 +108,7 @@ fn usage_origins_open_without_fetching_and_render_identically_in_plain_and_style
             "1 cold",
             "inferred",
             "tool split n/a",
+            "Accounts recounts fork copies. Origins skips them.",
         ] {
             assert!(text.contains(expected), "missing {expected} in {text}");
         }

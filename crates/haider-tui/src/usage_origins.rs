@@ -134,7 +134,7 @@ pub(crate) fn rows(
         }
         lines.push(row(
             Tone::Note,
-            "  Provider-hosted tool split n/a · no separate token counters",
+            "  Hosted tool split n/a · Accounts recounts fork copies. Origins skips them.",
         ));
     }
     if let Some(cache) = &cache

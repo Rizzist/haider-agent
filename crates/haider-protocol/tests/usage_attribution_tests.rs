@@ -62,3 +62,20 @@ fn checked_origin_and_miss_sums_keep_overflow_unavailable_after_roundtrip() {
         rmp_serde::from_slice(&rmp_serde::to_vec_named(&summary).expect("pack")).expect("unpack");
     assert_eq!(summary, decoded);
 }
+
+#[test]
+fn file_page_fact_is_additive_and_never_uses_the_strict_legacy_data_tag() {
+    use haider_protocol::EventPayload;
+    let old = r#"{"type":"tool_result","call_id":"read","result":{"preview":"1: [RED","truncated":false}}"#;
+    let event: EventPayload = serde_json::from_str(old).expect("old result");
+    assert_eq!(serde_json::to_string(&event).expect("encode"), old);
+    for visible in [false, true] {
+        let mut value = serde_json::to_value(&event).expect("event");
+        value["result"]["visible_file_content"] = json!(visible);
+        let page: EventPayload = serde_json::from_value(value.clone()).expect("read new result");
+        assert_eq!(serde_json::to_value(&page).expect("new result"), value);
+        let bytes = rmp_serde::to_vec_named(&page).expect("named fields");
+        let replayed: EventPayload = rmp_serde::from_slice(&bytes).expect("journal");
+        assert_eq!(serde_json::to_value(replayed).expect("replay"), value);
+    }
+}

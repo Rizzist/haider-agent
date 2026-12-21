@@ -103,9 +103,6 @@ pub(crate) struct ExplicitReadSpans {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RawRedaction {
     pub raw: Range<usize>,
-    /// Read only by the rendering-equivalence test, which proves the spans
-    /// reproduce `fs_read` byte for byte.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub marker: &'static str,
 }
 
@@ -148,14 +145,72 @@ impl<'a> ExplicitReadPaths<'a> {
         Self(path)
     }
 
-    pub(crate) fn redact(&self, path: &Path, input: &str) -> RedactedText {
-        let policy = if self.0 == path {
+    fn policy(&self, path: &Path) -> RedactionPolicy {
+        if self.0 == path {
             RedactionPolicy::ExplicitPath
         } else {
             RedactionPolicy::Standard
-        };
-        redact_lines(input, policy)
+        }
     }
+
+    pub(crate) fn redact(&self, path: &Path, input: &str) -> RedactedText {
+        redact_lines(input, self.policy(path))
+    }
+
+    /// Convert source spans to byte ranges in the very same rendering
+    /// that will be paged. Literal marker text has no replacement span.
+    pub(crate) fn redact_for_page(
+        &self,
+        path: &Path,
+        input: &str,
+    ) -> (RedactedText, Vec<Range<usize>>) {
+        redact_for_page(input, self.policy(path))
+    }
+}
+
+fn redact_for_page(input: &str, policy: RedactionPolicy) -> (RedactedText, Vec<Range<usize>>) {
+    let mut spans = Vec::new();
+    let text = redact_lines_with_spans(input, policy, Some(&mut spans));
+    let mut source = 0;
+    let mut rendered = 0;
+    let markers = spans
+        .into_iter()
+        .map(|span| {
+            let start = rendered + (span.raw.start - source);
+            source = span.raw.end;
+            rendered = start + span.marker.len();
+            start..rendered
+        })
+        .collect();
+    (text, markers)
+}
+
+/// Intersect the actual page slice with the gaps between substitutions.
+/// Neither a clipped marker nor its surrounding whitespace is file text.
+pub(crate) fn visible_text(text: &str, slice: Range<usize>, markers: &[Range<usize>]) -> bool {
+    let mut start = slice.start;
+    let first = markers.partition_point(|marker| marker.end <= start);
+    for marker in &markers[first..] {
+        if marker.start >= slice.end {
+            break;
+        }
+        if marker.start > start && !text[start..marker.start].trim().is_empty() {
+            return true;
+        }
+        start = marker.end;
+    }
+    start < slice.end && !text[start..slice.end].trim().is_empty()
+}
+
+/// The sandbox reader selects whole lines after forced redaction. Measure
+/// the same zero-based range before it receives labels or elision markers.
+pub fn redact_lockdown_read(input: &str, lines: Range<usize>) -> (String, bool) {
+    let (rendered, markers) = redact_for_page(input, RedactionPolicy::Lockdown);
+    let mut rows = rendered.text.split_inclusive('\n');
+    let start = rows.by_ref().take(lines.start).map(str::len).sum::<usize>();
+    let end = start + rows.take(lines.len()).map(str::len).sum::<usize>();
+    let visible = visible_text(&rendered.text, start..end, &markers);
+    (rendered.text, visible)
 }
 
 /// Secret-safe process/capture text. Redact the complete text before slicing;
@@ -972,6 +1027,40 @@ fn secret_assignment_spans(input: &str, quoted: &mut QuotedValue) -> Vec<Span> {
 }
 
 fn is_existing_redaction_marker(value: &str) -> bool {
+    redaction_markers().any(|marker| value == marker)
+}
+
+/// Earliest one-based column at which this entire line could be made of
+/// placeholders and whitespace. The first and last may both be clipped.
+/// Markers are ASCII. The column of a suffix cannot be smaller than its
+/// offset in the marker, even if other file text preceded that marker.
+pub fn legacy_marker_column(mut body: &str) -> Option<usize> {
+    let mut column = 1;
+    let mut first = true;
+    while !body.is_empty() {
+        let text = body.trim_start();
+        if text.is_empty() {
+            break;
+        }
+        let end = text.find(']').map_or(text.len(), |i| i + 1);
+        let fragment = &text[..end];
+        if first && text == body {
+            column = redaction_markers()
+                .filter_map(|marker| marker.find(fragment))
+                .min()?
+                + 1;
+        } else if !redaction_markers().any(|marker| marker.starts_with(fragment)) {
+            return None;
+        }
+        first = false;
+        body = &text[end..];
+    }
+    Some(column)
+}
+
+/// Exact replacement strings, including those used by older numbered
+/// file pages. Only legacy consumers need to recognize these on wire.
+fn redaction_markers() -> impl Iterator<Item = &'static str> {
     use SecretKind::*;
     [
         PrivateKey,
@@ -992,7 +1081,7 @@ fn is_existing_redaction_marker(value: &str) -> bool {
         HighEntropy,
     ]
     .into_iter()
-    .any(|kind| value == kind.marker())
+    .map(SecretKind::marker)
 }
 
 /// Classify the terminal field captured by the winning assignment rule. A

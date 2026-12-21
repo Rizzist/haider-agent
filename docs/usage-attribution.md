@@ -29,10 +29,16 @@ category wins.
 2. **Skill** groups requests after a successful local read of
    `skills/<name>/SKILL.md` in the same run. A later successful skill read
    changes the group. A matching result must include file content.
-   A directory listing, empty page or redaction marker alone cannot
-   activate a skill. This measures the request context. It cannot tell
-   whether the model followed the instructions or how many tokens the
-   file itself cost.
+   The reader records whether the page contains any nonblank file text
+   after masking and paging. A literal example counts, even when it
+   looks like a placeholder. Text beside a placeholder also counts.
+   Directory listings and empty pages leave the current skill unchanged.
+   So do pages containing only line numbers, footers, placeholders or
+   fragments of placeholders. If an old
+   journal cannot distinguish a replacement from real text, subsequent
+   requests go to **Unattributed** until a proven skill read or run end.
+   This measures the request context. It cannot tell whether the model
+   followed the instructions or how many tokens the file itself cost.
 3. **Monitor** identifies one active monitor admission. Multiple active
    admissions at dispatch put the request under **Unattributed**.
    **Workflow** identifies the active root in the session, including a
@@ -44,10 +50,14 @@ category wins.
    scope goes to **Unattributed**.
 
 The daemon reconstructs context at dispatch from existing journal facts.
-A later streaming update replaces the earlier snapshot. A fork's copied
-prefix contributes only in its original session. Legacy cumulative records
-replace earlier snapshots for the same run, agent, request kind and
-account, even when a rotation changes the cache epoch. They have no
+A later streaming update replaces the earlier snapshot. Forking a session
+copies its earlier requests into the new session. **Accounts** counts that
+copied work again. **Origins** and local history count it once in the
+original session, so their totals can be lower. New requests in the fork
+count as usual.
+
+Legacy cumulative records replace earlier snapshots for the same run,
+agent, request kind and account, even when a rotation changes the cache epoch. They have no
 per-request cache diagnostics. Reading the table leaves the account totals and the history
 ledger unchanged.
 
@@ -72,5 +82,7 @@ when the recorded gap refers to a different request than the prefix does. These 
 cannot establish that a provider retained or evicted an entry.
 
 The optional `usage.report` field `report.attribution` carries these rows and
-cache counts by provider. Older daemons omit it. No journal format changes
-or extra inference requests are required.
+cache counts by provider. Older daemons omit it. New file reads can include
+the optional boolean `result.visible_file_content` in the tool result.
+Older readers ignore it. The field stays out of model prompts. Viewing
+Origins makes no extra inference requests.

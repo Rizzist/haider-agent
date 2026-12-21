@@ -971,3 +971,237 @@ fn attribution_compaction_epoch_change_breaks_the_old_lifetime() {
     assert_eq!(total(&report, &Origin::Compaction), 107);
     assert_eq!(total(&report, &Origin::Main), 214);
 }
+
+fn complete_page(journal: &mut Journal, path: &str, column: usize) {
+    journal.push(
+        "r",
+        json!({
+            "type":"item", "event":"completed", "item_id":"t",
+            "item":{"item":"tool_call","activity":"read","status":"completed",
+                    "call_id":"read","name":"fs_read","args":{"path":path,"column":column}}
+        }),
+    );
+}
+
+#[tokio::test]
+async fn attribution_skill_pages_follow_visible_bytes_through_the_reader_and_report() {
+    use haider_protocol::effect::EffectClass;
+    use haider_protocol::ids::ArtifactRef;
+    use haider_tools::{
+        CasSink, EffectBroker, FsRead, JournalSink, PermissionPolicy, ResultBounds, ToolResult,
+    };
+
+    struct Sink;
+    #[async_trait::async_trait]
+    impl JournalSink for Sink {
+        fn dispatch_sequence(&self) -> u64 {
+            1
+        }
+        async fn append(&mut self, _: haider_protocol::EventPayload) -> ToolResult<()> {
+            Ok(())
+        }
+    }
+    #[async_trait::async_trait]
+    impl CasSink for Sink {
+        async fn put(&mut self, _: &[u8]) -> ToolResult<ArtifactRef> {
+            Ok(ArtifactRef::new("unused"))
+        }
+        async fn put_file(&mut self, _: &std::path::Path) -> ToolResult<ArtifactRef> {
+            Ok(ArtifactRef::new("unused"))
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("workspace");
+    let mut broker = EffectBroker::new_at(
+        Box::new(Sink),
+        dir.path(),
+        SessionId::new("fixture"),
+        1,
+        1_900_000_000_000,
+    )
+    .expect("broker");
+    let mut policy = PermissionPolicy::default();
+    policy.allow(EffectClass::FsRead);
+    let sample = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk";
+    let mixed = format!("{sample} Use 4 spaces");
+    let pair = format!("{sample}  {sample}");
+    let mut wrong = Vec::new();
+    for (name, text, column, budget, visible) in [
+        (
+            "link",
+            "[REDACTED](./style.md) Follow the style guide here.",
+            1,
+            200,
+            true,
+        ),
+        (
+            "example",
+            "[REDACTED:example] Write this literal in the example.",
+            1,
+            200,
+            true,
+        ),
+        (
+            "literal",
+            "[File preview truncated; this is sample text] Keep all headings.",
+            1,
+            200,
+            true,
+        ),
+        (
+            "left",
+            "[haider:truncated tutorial] Include this sample.",
+            1,
+            200,
+            true,
+        ),
+        ("column", sample, 2, 200, false),
+        ("suffix", sample, 7, 200, false),
+        ("mixed", mixed.as_str(), 1, 200, true),
+        ("prefix", sample, 1, 7, false),
+        ("pair", pair.as_str(), 5, 200, false),
+        ("first", "[REDACTED:high_entropy]", 1, 200, true),
+        ("partial", "☃ followed by instructions", 1, 6, true),
+        ("metadata", "☃", 1, 5, false),
+        ("blank", " \t\r\n\u{2003}", 1, 200, false),
+        ("end", "abc", 4, 200, false),
+        ("marker", sample, 1, 200, false),
+        (".azure", "hidden by path", 1, 4, false),
+        ("empty", "", 1, 200, false),
+    ] {
+        let path = format!("skills/{name}/SKILL.md");
+        let p = dir.path().join(&path);
+        std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&p, text).expect("write fixture");
+        let result = broker
+            .fs_read(
+                &FsRead::new(&path).with_column(Some(column)),
+                &policy,
+                &mut Sink,
+                ResultBounds {
+                    max_preview_bytes: budget,
+                },
+            )
+            .await
+            .expect("read");
+        assert!(!result.preview.contains(sample));
+        let event = haider_protocol::EventPayload::ToolResult {
+            call_id: "read".into(),
+            result,
+        };
+        let payload = serde_json::to_value(event).expect("event");
+        assert_eq!(payload["result"]["visible_file_content"], visible, "{name}");
+        for previous in [false, true] {
+            let mut j = Journal::default();
+            if previous {
+                j.read("r", "skills/original/SKILL.md", "completed");
+            }
+            j.push("r", payload.clone());
+            complete_page(&mut j, &path, column);
+            for ordinal in 1..=2 {
+                j.attempt("r", ordinal);
+                j.push("r", usage(ordinal, 0));
+            }
+            let expected = if visible {
+                Origin::SkillRead { name: name.into() }
+            } else if previous {
+                Origin::SkillRead {
+                    name: "original".into(),
+                }
+            } else {
+                Origin::Main
+            };
+            let report = j.report();
+            if total(&report, &expected) != 214 {
+                wrong.push((name, previous, report.origins[0].origin.clone()));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "wrong owners (file, prior skill present, observed) {wrong:?}"
+    );
+}
+
+#[test]
+fn attribution_legacy_pages_preserve_only_proven_skill_ownership() {
+    for (page, column, truncated, expected) in [
+        ("1: [REDACTED:high_entropy]", 1, false, Some("next")),
+        ("1: [haider:truncated tutorial]", 1, false, Some("next")),
+        (
+            "1: [File preview truncated; sample]",
+            1,
+            false,
+            Some("next"),
+        ),
+        (
+            "1: [REDACTED:high_entropy] Use 4 spaces",
+            1,
+            true,
+            Some("next"),
+        ),
+        ("1: REDACTED:high_entropy]", 2, true, None),
+        (
+            "1: TED:high_entropy] [REDACTED:high_entropy]",
+            7,
+            true,
+            None,
+        ),
+        (
+            "1: [RED\n[File preview truncated; continue with fs_read({})]\n",
+            1,
+            true,
+            None,
+        ),
+        ("1: TED:high_entropy]", 1, true, Some("next")),
+        (
+            "1:    [REDACTED:high_entropy][REDACTED:password]",
+            1,
+            true,
+            None,
+        ),
+        (
+            "1: [REDACTED:password]\n2: Use four spaces",
+            1,
+            true,
+            Some("next"),
+        ),
+        ("1: 2: ", 3, false, None),
+        ("1: 2: ", 1, false, Some("next")),
+        ("1: 2: [REDACTED:password]", 3, true, None),
+        ("1:  \n2: TED:high_entropy]", 7, true, Some("next")),
+        ("1\tExample: other text", 1, true, Some("next")),
+        ("1: visible words", 8, true, Some("next")),
+        ("1:  \n2: \t", 1, false, Some("original")),
+    ] {
+        let mut j = Journal::default();
+        j.read("r", "skills/original/SKILL.md", "completed");
+        j.result("r", "read", json!({"preview":page,"truncated":truncated}));
+        complete_page(&mut j, "skills/next/SKILL.md", column);
+        for ordinal in 1..=2 {
+            j.attempt("r", ordinal);
+            j.push("r", usage(ordinal, 0));
+        }
+        j.read("r", "skills/restored/SKILL.md", "completed");
+        j.attempt("r", 3);
+        j.push("r", usage(3, 0));
+        let report = j.report();
+        let owner = expected.map_or(Origin::Unattributed, |name| Origin::SkillRead {
+            name: name.into(),
+        });
+        assert_eq!(
+            total(&report, &owner),
+            214,
+            "{page:?} column={column} {report:?}"
+        );
+        assert_eq!(
+            total(
+                &report,
+                &Origin::SkillRead {
+                    name: "restored".into()
+                }
+            ),
+            107
+        );
+    }
+}

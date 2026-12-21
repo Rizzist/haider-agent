@@ -20,7 +20,7 @@ use haider_protocol::usage::{
 };
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 /// The account reducer historically ignored this field. Do not lose an
 /// entire legacy usage item if a future writer adds a source variant.
@@ -41,8 +41,8 @@ pub(super) struct SessionContext {
 
 #[derive(Default)]
 struct RunContext {
-    skill: Option<String>,
-    file_results: HashSet<String>,
+    skill: Option<Origin>,
+    file_results: HashMap<String, FilePage>,
     attempts: HashMap<u64, Dispatch>,
 }
 
@@ -89,9 +89,9 @@ impl SessionContext {
                 };
                 let results = &mut self.runs.entry(run.to_string()).or_default().file_results;
                 if envelope.render.prompt == PromptRender::Verbatim
-                    && payload.get("result").is_some_and(has_file_content)
+                    && let Some(page) = payload.get("result").and_then(file_page)
                 {
-                    results.insert(call.to_owned());
+                    results.insert(call.to_owned(), page);
                 } else {
                     results.remove(call);
                 }
@@ -120,11 +120,11 @@ impl SessionContext {
                     && item.get("item").and_then(Value::as_str) == Some("tool_call")
                     && let Some(id) = item.get("call_id").and_then(Value::as_str)
                     && let Some(state) = self.runs.get_mut(run.as_str())
-                    && state.file_results.remove(id)
+                    && let Some(page) = state.file_results.remove(id)
                     && envelope.render.prompt == PromptRender::Verbatim
                     && let Some(skill) = skill_read(item)
                 {
-                    state.skill = Some(skill);
+                    state.skill = Some(page.owner(item, skill));
                 }
             }
             _ => {}
@@ -132,12 +132,12 @@ impl SessionContext {
     }
 
     fn dispatch_origin(&self, run: &RunId) -> Option<Origin> {
-        if let Some(name) = self
+        if let Some(owner) = self
             .runs
             .get(run.as_str())
             .and_then(|state| state.skill.as_ref())
         {
-            return Some(Origin::SkillRead { name: name.clone() });
+            return Some(owner.clone());
         }
         let mut monitors = self.completions.active_monitors(run);
         if let Some(watch) = monitors.next() {
@@ -156,34 +156,93 @@ impl SessionContext {
     }
 }
 
-// Bounded file reads have plain previews. Directory listings carry typed
-// data, and an empty page may contain only numbering and a continuation.
-fn has_file_content(result: &Value) -> bool {
+// Keep only a small fact until the corresponding call supplies its arguments.
+// A result known to contain no file text needs no pending entry.
+enum FilePage {
+    Visible,
+    PossiblyMasked { minimum_column: usize },
+}
+
+impl FilePage {
+    fn owner(self, item: &Value, name: String) -> Origin {
+        if let Self::PossiblyMasked { minimum_column } = self {
+            let column = item.pointer("/args/column").map_or(Some(1), Value::as_u64);
+            if column.is_none_or(|column| column == 0 || column >= minimum_column as u64) {
+                // A plausible switch with no proof displaces the prior skill
+                // and lower priority origins until the next proven read.
+                return Origin::Unattributed;
+            }
+        }
+        Origin::SkillRead { name }
+    }
+}
+
+fn file_page(result: &Value) -> Option<FilePage> {
     if result.get("data").is_some_and(|data| !data.is_null())
         || result
             .get("status")
             .is_some_and(|status| status != "completed")
     {
-        return false;
+        return None;
     }
-    result
-        .get("preview")
-        .and_then(Value::as_str)
-        .is_some_and(|preview| {
-            preview.lines().any(|line| {
-                let text = line
-                    .split_once(':')
-                    .filter(|(number, _)| {
-                        !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())
-                    })
-                    .map_or(line, |(_, body)| body)
-                    .trim();
-                !text.is_empty()
-                    && !text.starts_with("[File preview truncated;")
-                    && !text.starts_with("[haider:truncated ")
-                    && !text.starts_with("[REDACTED")
-            })
-        })
+    match result.get("visible_file_content") {
+        Some(Value::Bool(true)) => Some(FilePage::Visible),
+        Some(Value::Bool(false)) => None,
+        Some(_) => Some(FilePage::PossiblyMasked { minimum_column: 1 }),
+        None => legacy_file_page(result),
+    }
+}
+
+// The previous writers used numbered rows. The continuation, footer and
+// whole-file mask were unnumbered. Only the first row can start mid-marker.
+// A single proven character on any row is sufficient for the whole page.
+fn legacy_file_page(result: &Value) -> Option<FilePage> {
+    let preview = result.get("preview")?.as_str()?;
+    let unmasked =
+        result.get("truncated") == Some(&Value::Bool(false)) && result.get("reason").is_none();
+    let mut page = None;
+    for (index, line) in preview.lines().enumerate() {
+        let Some((number, body)) = numbered_row(line) else {
+            continue;
+        };
+        if body.trim().is_empty() {
+            continue;
+        }
+        // A column past the LF leaves the next label directly after this
+        // one. It might also be literal file text. Wait for the column.
+        if index == 0
+            && let Some((next, rest)) = numbered_row(body)
+            && number.checked_add(1) == Some(next)
+            && (rest.trim().is_empty()
+                || (!unmasked && haider_tools::legacy_marker_column(rest) == Some(1)))
+        {
+            page = Some(FilePage::PossiblyMasked { minimum_column: 2 });
+            continue;
+        }
+        if unmasked {
+            return Some(FilePage::Visible);
+        }
+        if body.trim() == "[REDACTED:sensitive_file]" && result.get("truncated").is_none() {
+            continue;
+        }
+        let Some(minimum_column) = haider_tools::legacy_marker_column(body) else {
+            return Some(FilePage::Visible);
+        };
+        if index > 0 && minimum_column > 1 {
+            return Some(FilePage::Visible);
+        }
+        page.get_or_insert(FilePage::PossiblyMasked { minimum_column });
+    }
+    page
+}
+
+fn numbered_row(line: &str) -> Option<(usize, &str)> {
+    // Regular previews use ": " and the lockdown reader uses a tab.
+    let (number, rest) = line.split_at(line.find([':', '\t'])?);
+    let body = rest
+        .strip_prefix(": ")
+        .or_else(|| rest.strip_prefix('\t'))?;
+    Some((number.parse().ok()?, body))
 }
 
 /// A completed local read is evidence of context, not a claim that the

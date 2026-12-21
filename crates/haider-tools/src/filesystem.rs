@@ -9297,7 +9297,11 @@ where
         truncated,
         truncation: None,
         effects: Vec::new(),
-        data,
+        // Directory data stays authoritative. The only other path here
+        // replaced the entire file before paging, including tiny slices.
+        data: data.or(Some(ToolResultData::FilePage {
+            visible_content: false,
+        })),
         artifact,
         images: Vec::new(),
         cursor: None,

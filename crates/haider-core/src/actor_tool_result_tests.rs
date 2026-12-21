@@ -1500,3 +1500,26 @@ fn refusal_keeps_the_complete_ordinary_page_at_the_model_boundary() {
     refusal.status = ToolResultStatus::Completed;
     assert!(super::refusal_parts("fs_edit", &refusal).1.is_empty());
 }
+
+#[test]
+fn file_page_fact_keeps_the_same_model_bytes_on_first_send_and_replay() {
+    for truncated in [false, true] {
+        let mut old = result(format!("1: {}", "long guide 🌿 ".repeat(3000)));
+        if truncated {
+            old.declare_truncation(ToolTruncation::from_bytes(b"synthetic", 0));
+        }
+        let baseline = model_tool_result_preview("fs_read", &old);
+        assert_eq!(baseline, (old.preview.clone(), truncated));
+        for visible in [false, true] {
+            let mut page = serde_json::to_value(&old).expect("legacy");
+            page["visible_file_content"] = serde_json::json!(visible);
+            let current: BoundedResult = serde_json::from_value(page.clone()).expect("read page");
+            let bytes = serde_json::to_vec(&current).expect("persist");
+            let replayed: BoundedResult = serde_json::from_slice(&bytes).expect("replay");
+            assert_eq!(serde_json::to_value(&replayed).expect("wire"), page);
+            for read in [&current, &replayed] {
+                assert_eq!(model_tool_result_preview("fs_read", read), baseline);
+            }
+        }
+    }
+}

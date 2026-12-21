@@ -866,6 +866,9 @@ async fn tool_script_brokers_each_child_and_replays_committed_terminal_without_e
     );
     let terminal = first.orchestration.expect("structured terminal");
     assert_eq!(terminal.status, ScriptTerminalStatusV1::Completed);
+    let returned = &terminal.value.as_ref().expect("returned file result").0;
+    assert_eq!(returned["preview"], "1: brokered orchestration\n");
+    assert!(returned.get("visible_file_content").is_none());
     assert_eq!(terminal.counts.calls, 1);
     assert_eq!(terminal.counts.attempts, 1);
     assert!(terminal.terminal_ref.is_some());
