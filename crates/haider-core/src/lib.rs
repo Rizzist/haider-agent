@@ -33,6 +33,7 @@ mod recovery;
 mod sqlite_store;
 mod turn_workspace;
 
+pub use actor::REFUSAL_PAGE;
 pub use actor::{
     COMPACTION_MIN_FREED_PERCENT, CacheDiagnosticKey, CancelToken, ChildWaitCheckpoint,
     ContextCompactionError, ContextCompactionOutcome, ContextCompactionRequest, ContextCompactor,

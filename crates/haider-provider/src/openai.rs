@@ -570,7 +570,7 @@ impl OpenAiHttp {
         body: Vec<u8>,
     ) -> Result<reqwest::Request, ProviderError> {
         self.validate_origin(url).await?;
-        let request = self.json_request_builder(url)?.body(body);
+        let request = crate::request_upload::json_body(self.json_request_builder(url)?, body);
         request.build().map_err(transport_error)
     }
 

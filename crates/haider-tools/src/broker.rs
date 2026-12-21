@@ -62,7 +62,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Port through which the actor will durably envelope effect payloads.
@@ -87,6 +88,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[async_trait]
 pub trait JournalSink: Send {
     async fn append(&mut self, payload: EventPayload) -> ToolResult<()>;
+
+    /// Sequence assigned to the last dispatch batch. Zero means no known
+    /// position, so delivery cannot establish freshness.
+    fn dispatch_sequence(&self) -> u64 {
+        0
+    }
 
     /// Appends an ordered group of payloads before the caller may act on the
     /// final one. Production sinks should commit the group atomically. The
@@ -626,6 +633,170 @@ struct OneShotRule {
     decision: PolicyDecision,
 }
 
+/// A refusal read has one immutable journal position. Sending its result
+/// changes visibility only. A retired page can never become current again.
+pub struct RefusalPage {
+    pub(crate) record: FileFreshness,
+    read_seq: u64,
+    stale: AtomicBool,
+}
+
+impl RefusalPage {
+    pub(crate) fn can_count(&self, after: u64) -> bool {
+        self.read_seq > after && !self.stale.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn retire(&self) {
+        self.stale.store(true, Ordering::Release);
+    }
+}
+
+/// One set per session, branch and workspace selection. Only the dispatcher
+/// that refused a call keeps its waiting page alive.
+#[derive(Default)]
+pub struct RefusalPages {
+    files: Mutex<HashMap<PathBuf, Arc<Mutex<FilePages>>>>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct FilePages {
+    pub(crate) newest_record: u64,
+    pub(crate) waiting: Vec<Weak<RefusalPage>>,
+    pub(crate) delivered: Option<Arc<RefusalPage>>,
+}
+
+impl FilePages {
+    pub(crate) fn stage(
+        file: &Mutex<Self>,
+        record: FileFreshness,
+        read_seq: u64,
+    ) -> Arc<RefusalPage> {
+        let page = Arc::new(RefusalPage {
+            record,
+            read_seq,
+            stale: Default::default(),
+        });
+        let mut file = file
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        file.waiting.retain(|p| p.strong_count() != 0);
+        file.waiting.push(Arc::downgrade(&page));
+        page
+    }
+
+    fn observe(&mut self, seq: u64) {
+        self.newest_record = self.newest_record.max(seq);
+        if let Some(page) = &self.delivered
+            && !page.can_count(self.newest_record)
+        {
+            self.newest_record = self.newest_record.max(page.read_seq);
+            page.retire();
+            self.delivered = None;
+        }
+    }
+
+    fn deliver(&mut self, page: Arc<RefusalPage>) {
+        let pending = Arc::downgrade(&page);
+        let Some(i) = self.waiting.iter().position(|p| p.ptr_eq(&pending)) else {
+            return;
+        };
+        self.waiting.swap_remove(i);
+        let after = self.delivered.as_ref().map_or(self.newest_record, |old| {
+            old.read_seq.max(self.newest_record)
+        });
+        if page.can_count(after)
+            && let Some(old) = self.delivered.replace(page)
+        {
+            old.retire();
+        }
+    }
+}
+
+impl RefusalPages {
+    /// Reserve the file before reading. An intervening observation detaches
+    /// this slot, so a read still in flight cannot join the replacement.
+    pub(crate) fn file(&self, path: &Path) -> Arc<Mutex<FilePages>> {
+        self.files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(path.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    fn existing(&self, path: &Path) -> Option<Arc<Mutex<FilePages>>> {
+        self.files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(path)
+            .cloned()
+    }
+
+    pub(crate) fn snapshot(&self, path: &Path) -> Option<FilePages> {
+        Some(
+            self.existing(path)?
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        )
+    }
+
+    fn record(&self, path: &Path) {
+        if let Some(file) = self
+            .files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(path)
+        {
+            file.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .observe(u64::MAX);
+        }
+    }
+
+    pub fn reset(&self) {
+        for (_, file) in self
+            .files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain()
+        {
+            file.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .observe(u64::MAX);
+        }
+    }
+
+    pub fn replay(&self, path: &str, seq: u64) {
+        if let Some(file) = self.existing(Path::new(path)) {
+            file.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .observe(seq);
+        }
+    }
+
+    pub fn has_delivered(&self, path: &Path) -> bool {
+        self.snapshot(path).is_some_and(|file| {
+            file.delivered
+                .is_some_and(|p| p.can_count(file.newest_record))
+        })
+    }
+
+    pub(crate) fn deliver(&self, page: Arc<RefusalPage>) {
+        if let Some(file) = self.existing(Path::new(&page.record.path)) {
+            file.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .deliver(page);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ReadDigests {
+    pub(crate) durable: Option<String>,
+    pub(crate) pages: Option<FilePages>,
+}
+
 struct BrokerJournalState {
     /// Terminal states are retained, never evicted. `Terminalizing` is an
     /// atomic ownership claim; dropping its authority before dispatch re-arms
@@ -634,6 +805,27 @@ struct BrokerJournalState {
     journaled_phases: Vec<EffectPhase>,
     terminal_errors: HashMap<EffectId, ToolError>,
     freshness: HashMap<PathBuf, String>,
+    pages: Arc<RefusalPages>,
+    dispatch_seq: u64,
+}
+
+impl BrokerJournalState {
+    fn record_freshness(&mut self, record: FileFreshness) {
+        let path = PathBuf::from(record.path);
+        self.pages.record(&path);
+        self.freshness.insert(path, record.digest);
+    }
+
+    fn record_phase(&mut self, phase: EffectPhase) {
+        if let EffectPhase::Outcome {
+            freshness: Some(record),
+            ..
+        } = &phase
+        {
+            self.record_freshness(record.clone());
+        }
+        self.journaled_phases.push(phase);
+    }
 }
 
 /// Private intra-broker sharing lets a registered finalizer close a dispatched
@@ -653,6 +845,8 @@ impl BrokerJournal {
                 journaled_phases: Vec::new(),
                 terminal_errors: HashMap::new(),
                 freshness: HashMap::new(),
+                pages: Arc::default(),
+                dispatch_seq: 0,
             })),
         }
     }
@@ -696,31 +890,23 @@ impl BrokerJournal {
             .await
             .append(EventPayload::Effect(phase.clone()))
             .await?;
-        let mut state = self
-            .state
+        self.state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let EffectPhase::Outcome {
-            freshness: Some(freshness),
-            ..
-        } = &phase
-        {
-            state
-                .freshness
-                .insert(PathBuf::from(&freshness.path), freshness.digest.clone());
-        }
-        state.journaled_phases.push(phase);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .record_phase(phase);
         Ok(())
     }
 
     async fn append_phases(&self, phases: Vec<EffectPhase>) -> ToolResult<()> {
         let payloads = phases.iter().cloned().map(EventPayload::Effect).collect();
-        self.sink.lock().await.append_batch(payloads).await?;
-        self.state
+        let mut sink = self.sink.lock().await;
+        sink.append_batch(payloads).await?;
+        let mut state = self
+            .state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .journaled_phases
-            .extend(phases);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.dispatch_seq = sink.dispatch_sequence();
+        state.journaled_phases.extend(phases);
         Ok(())
     }
 
@@ -737,20 +923,10 @@ impl BrokerJournal {
                 EventPayload::CheckpointRecorded(checkpoint),
             )
             .await?;
-        let mut state = self
-            .state
+        self.state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let EffectPhase::Outcome {
-            freshness: Some(freshness),
-            ..
-        } = &phase
-        {
-            state
-                .freshness
-                .insert(PathBuf::from(&freshness.path), freshness.digest.clone());
-        }
-        state.journaled_phases.push(phase);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .record_phase(phase);
         Ok(())
     }
 
@@ -760,19 +936,8 @@ impl BrokerJournal {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for record in freshness {
-            state
-                .freshness
-                .insert(PathBuf::from(record.path), record.digest);
+            state.record_freshness(record);
         }
-    }
-
-    fn freshness_digest(&self, path: &Path) -> Option<String> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .freshness
-            .get(path)
-            .cloned()
     }
 
     fn insert_intent(&self, intent: EffectIntent, state: LifecycleState) {
@@ -1471,8 +1636,50 @@ impl EffectBroker {
         Ok(())
     }
 
-    pub(crate) fn freshness_digest(&self, relative_path: &Path) -> Option<String> {
-        self.journal.freshness_digest(relative_path)
+    pub fn set_refusal_pages(&mut self, pages: Arc<RefusalPages>) {
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pages = pages;
+    }
+
+    pub(crate) fn refusal_file(&self, path: &Path) -> Arc<Mutex<FilePages>> {
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pages
+            .file(path)
+    }
+
+    pub(crate) fn dispatch_sequence(&self) -> u64 {
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .dispatch_seq
+    }
+
+    pub fn note_delivered_read(&mut self, page: Arc<RefusalPage>) {
+        self.journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pages
+            .deliver(page);
+    }
+
+    pub(crate) fn read_digests(&self, relative_path: &Path) -> ReadDigests {
+        let state = self
+            .journal
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        ReadDigests {
+            durable: state.freshness.get(relative_path).cloned(),
+            pages: state.pages.snapshot(relative_path),
+        }
     }
 
     pub fn set_freshness_profile_scope(&mut self, profile_scope: impl Into<String>) {
@@ -2050,7 +2257,27 @@ impl EffectBroker {
     where
         O: EffectOperation,
     {
+        self.begin_with_prompt_policy(operation, policy, true).await
+    }
+
+    pub(crate) async fn begin_with_prompt_policy<O: EffectOperation>(
+        &mut self,
+        operation: &O,
+        policy: &PermissionPolicy,
+        may_prompt: bool,
+    ) -> ToolResult<EffectIntent> {
         let (intent, approval_preview, file_review_recipe) = self.prepare_intent(operation)?;
+        // A follow-up must neither open a menu nor consume a pending answer.
+        if !may_prompt
+            && (policy.decision(&intent) != PolicyDecision::Allow
+                || self.one_shot_rules.iter().any(|rule| {
+                    rule.class == intent.class && rule.args_digest == intent.args_digest
+                }))
+        {
+            return Err(ToolError::PermissionDenied {
+                reason: "read requires permission".into(),
+            });
+        }
         match self.authorization_decision(&intent, policy) {
             PolicyDecision::Allow => {
                 let verdict = AuthorizationVerdict::Allow;
