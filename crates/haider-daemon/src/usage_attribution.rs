@@ -20,7 +20,7 @@ use haider_protocol::usage::{
 };
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The account reducer historically ignored this field. Do not lose an
 /// entire legacy usage item if a future writer adds a source variant.
@@ -42,8 +42,15 @@ pub(super) struct SessionContext {
 #[derive(Default)]
 struct RunContext {
     skill: Option<Origin>,
-    file_results: HashMap<String, FilePage>,
+    read_effects: HashSet<String>,
+    last_read: Option<(u64, String)>,
+    file_results: HashMap<String, PendingPage>,
     attempts: HashMap<u64, Dispatch>,
+}
+
+struct PendingPage {
+    page: FilePage,
+    local_path: Option<String>,
 }
 
 struct Dispatch {
@@ -83,17 +90,25 @@ impl SessionContext {
             return;
         };
         match payload.type_tag() {
+            Some("effect") => self.observe_read_effect(run, envelope),
             Some("tool_result") => {
                 let Some(call) = payload.get("call_id").and_then(Value::as_str) else {
                     return;
                 };
-                let results = &mut self.runs.entry(run.to_string()).or_default().file_results;
+                let state = self.runs.entry(run.to_string()).or_default();
                 if envelope.render.prompt == PromptRender::Verbatim
                     && let Some(page) = payload.get("result").and_then(file_page)
                 {
-                    results.insert(call.to_owned(), page);
+                    let local_path = state
+                        .last_read
+                        .take()
+                        .filter(|(seq, _)| seq.checked_add(1) == Some(envelope.seq))
+                        .map(|(_, path)| path);
+                    state
+                        .file_results
+                        .insert(call.to_owned(), PendingPage { page, local_path });
                 } else {
-                    results.remove(call);
+                    state.file_results.remove(call);
                 }
             }
             Some("item") if payload.get("event").and_then(Value::as_str) == Some("completed") => {
@@ -125,6 +140,39 @@ impl SessionContext {
                     && let Some(skill) = skill_read(item)
                 {
                     state.skill = Some(page.owner(item, skill));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn observe_read_effect(&mut self, run: &RunId, envelope: &RawEnvelope) {
+        let payload = &envelope.payload;
+        // Before tool activities were recorded, a local read left an
+        // fs_read intent and a successful freshness observation just
+        // before the result. A name alone cannot prove the route.
+        let Some(effect) = payload.get("effect").and_then(Value::as_str) else {
+            return;
+        };
+        match payload.get("phase").and_then(Value::as_str) {
+            Some("intent")
+                if payload.pointer("/class/class").and_then(Value::as_str) == Some("fs_read") =>
+            {
+                self.runs
+                    .entry(run.to_string())
+                    .or_default()
+                    .read_effects
+                    .insert(effect.to_owned());
+            }
+            Some("outcome") => {
+                let Some(state) = self.runs.get_mut(run.as_str()) else {
+                    return;
+                };
+                if state.read_effects.remove(effect)
+                    && payload.pointer("/outcome/outcome").and_then(Value::as_str) == Some("ok")
+                    && let Some(path) = payload.pointer("/freshness/path").and_then(Value::as_str)
+                {
+                    state.last_read = Some((envelope.seq, path.to_owned()));
                 }
             }
             _ => {}
@@ -163,9 +211,14 @@ enum FilePage {
     PossiblyMasked { minimum_column: usize },
 }
 
-impl FilePage {
+impl PendingPage {
     fn owner(self, item: &Value, name: String) -> Origin {
-        if let Self::PossiblyMasked { minimum_column } = self {
+        if item.get("activity").is_none()
+            && self.local_path.as_deref() != item.pointer("/args/path").and_then(Value::as_str)
+        {
+            return Origin::Unattributed;
+        }
+        if let FilePage::PossiblyMasked { minimum_column } = self.page {
             let column = item.pointer("/args/column").map_or(Some(1), Value::as_u64);
             if column.is_none_or(|column| column == 0 || column >= minimum_column as u64) {
                 // A plausible switch with no proof displaces the prior skill
@@ -252,7 +305,9 @@ fn skill_read(item: &Value) -> Option<String> {
     if item.get("item")? != "tool_call"
         || item.get("status")? != "completed"
         || item.get("name")? != "fs_read"
-        || item.get("activity")? != "read"
+        || item
+            .get("activity")
+            .is_some_and(|activity| activity != "read")
     {
         return None;
     }

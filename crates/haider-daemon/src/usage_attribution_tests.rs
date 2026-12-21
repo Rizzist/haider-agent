@@ -1205,3 +1205,52 @@ fn attribution_legacy_pages_preserve_only_proven_skill_ownership() {
         );
     }
 }
+
+#[test]
+fn attribution_pre_activity_journals_require_a_matching_local_read() {
+    for (class, path, outcome, expected) in [
+        ("fs_read", "skills/old/SKILL.md", "ok", true),
+        ("fs_read", "skills/other/SKILL.md", "ok", false),
+        ("fs_write", "skills/old/SKILL.md", "ok", false),
+        ("fs_read", "skills/old/SKILL.md", "failed", false),
+    ] {
+        let mut j = Journal::default();
+        j.read("r", "skills/previous/SKILL.md", "completed");
+        j.push(
+            "r",
+            json!({"type":"effect","effect":"e","phase":"intent",
+            "class":{"class":class},"summary":"test","args_digest":"fixture"}),
+        );
+        j.push(
+            "r",
+            json!({"type":"effect","effect":"e","phase":"outcome",
+            "outcome":{"outcome":outcome},"freshness":{"path":path,"digest":"fixture"}}),
+        );
+        j.result("r", "a", json!({"preview":"1: Read me","truncated":false}));
+        j.push(
+            "r",
+            json!({"type":"item","event":"completed","item_id":"t",
+            "item":{"item":"tool_call","status":"completed","call_id":"a",
+                "name":"fs_read","args":{"path":"skills/old/SKILL.md"}}}),
+        );
+        j.attempt("r", 1);
+        j.push("r", usage(1, 0));
+        // A second result cannot reuse the first one's local read evidence.
+        j.result("r", "b", json!({"preview":"1: Read me","truncated":false}));
+        j.push(
+            "r",
+            json!({"type":"item","event":"completed","item_id":"u",
+            "item":{"item":"tool_call","status":"completed","call_id":"b",
+                "name":"fs_read","args":{"path":"skills/old/SKILL.md"}}}),
+        );
+        j.attempt("r", 2);
+        j.push("r", usage(2, 0));
+        let report = j.report();
+        let proven = u64::from(expected) * 107;
+        assert_eq!(
+            total(&report, &Origin::SkillRead { name: "old".into() }),
+            proven
+        );
+        assert_eq!(total(&report, &Origin::Unattributed), 214 - proven);
+    }
+}

@@ -34,8 +34,9 @@ category wins.
    looks like a placeholder. Text beside a placeholder also counts.
    Directory listings and empty pages leave the current skill unchanged.
    So do pages containing only line numbers, footers, placeholders or
-   fragments of placeholders. If an old
-   journal cannot distinguish a replacement from real text, subsequent
+   fragments of placeholders. For older journals without a tool activity,
+   a successful local read must confirm the same path. If the read is
+   uncertain or the page could contain only replacements, subsequent
    requests go to **Unattributed** until a proven skill read or run end.
    This measures the request context. It cannot tell whether the model
    followed the instructions or how many tokens the file itself cost.
