@@ -554,9 +554,7 @@ fn redact_with_state_spans(
     let mut cursor = 0;
     let mut replacements = 0usize;
     for span in spans {
-        if span.start < cursor {
-            continue;
-        }
+        debug_assert!(cursor <= span.start);
         output.push_str(&input[cursor..span.start]);
         output.push_str(span.kind.marker());
         if let Some(raw_spans) = raw_spans.as_deref_mut() {
@@ -606,9 +604,7 @@ pub(crate) fn redact_text_bounded(input: &str, max_bytes: usize) -> BoundedRedac
     let mut full_len = 0usize;
     let mut prefix_complete = true;
     for span in spans {
-        if span.start < cursor {
-            continue;
-        }
+        debug_assert!(cursor <= span.start);
         let plain = &input[cursor..span.start];
         if prefix_complete {
             prefix_complete = push_bounded(&mut output, plain, max_bytes);
@@ -634,7 +630,38 @@ pub(crate) fn redact_text_bounded(input: &str, max_bytes: usize) -> BoundedRedac
     }
 }
 
+/// Keep masks disjoint and ordered by byte offset. More specific classifiers
+/// run first. A later match can straddle several of their masks, so insert
+/// every gap, including the suffix after the last intersection.
+fn mask_uncovered(spans: &mut Vec<Span>, mut value: Span, policy: RedactionPolicy) {
+    let mut index = spans.partition_point(|span| span.end <= value.start);
+    while let Some(&next) = spans.get(index)
+        && next.start < value.end
+    {
+        // Lockdown's frozen classifier discards an intersecting match.
+        if policy == RedactionPolicy::Lockdown {
+            return;
+        }
+        if value.start < next.start {
+            spans.insert(
+                index,
+                Span {
+                    end: next.start,
+                    ..value
+                },
+            );
+            index += 1;
+        }
+        value.start = next.end;
+        index += 1;
+    }
+    if value.start < value.end {
+        spans.insert(index, value);
+    }
+}
+
 fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValue) -> Vec<Span> {
+    let continuing_quote = quoted.active();
     let mut spans = Vec::new();
     if let Some(regex) = private_key_regex() {
         for found in regex.find_iter(input) {
@@ -645,19 +672,16 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
             });
         }
     }
+    // A concrete vendor format outranks the containing field, but an
+    // unparsed JWT lookalike carries less information than that field.
+    let mut generic = Vec::new();
     if let Some(regex) = if policy == RedactionPolicy::Lockdown {
         known_secret_regex()
     } else {
         extended_secret_regex()
     } {
         for found in regex.find_iter(input) {
-            if spans
-                .iter()
-                .any(|span| found.start() < span.end && span.start < found.end())
-            {
-                continue;
-            }
-            spans.push(Span {
+            let span = Span {
                 start: found.start(),
                 end: found.end(),
                 kind: if policy == RedactionPolicy::Lockdown {
@@ -665,90 +689,44 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
                 } else {
                     default_known_kind(found.as_str())
                 },
-            });
+            };
+            if matches!(span.kind, SecretKind::HighEntropy | SecretKind::SecretValue) {
+                generic.push(span);
+            } else {
+                mask_uncovered(&mut spans, span, policy);
+            }
         }
+    }
+    let mut userinfo = Vec::new();
+    if !matches!(
+        policy,
+        RedactionPolicy::Lockdown | RedactionPolicy::KnownCredentials
+    ) {
+        if let Some(regex) = url_userinfo_regex() {
+            for captures in regex.captures_iter(input) {
+                if let (Some(url), Some(password)) = (captures.get(0), captures.get(1)) {
+                    userinfo.push(url.start()..password.start());
+                    mask_uncovered(
+                        &mut spans,
+                        Span {
+                            start: password.start(),
+                            end: password.end(),
+                            kind: SecretKind::Password,
+                        },
+                        policy,
+                    );
+                }
+            }
+        }
+        for span in secret_assignment_spans(input, quoted) {
+            mask_uncovered(&mut spans, span, policy);
+        }
+    }
+    for span in generic {
+        mask_uncovered(&mut spans, span, policy);
     }
     if policy == RedactionPolicy::KnownCredentials {
-        spans.sort_by_key(|span| (span.start, span.end));
         return spans;
-    }
-    // Explicit secret context wins even if the value resembles a digest or
-    // a path. Lockdown retains its historical classifier byte-for-byte.
-    if policy != RedactionPolicy::Lockdown
-        && let Some(regex) = url_userinfo_regex()
-    {
-        for captures in regex.captures_iter(input) {
-            if let Some(found) = captures.get(1) {
-                if spans.iter().any(|span| {
-                    span.kind != SecretKind::HighEntropy
-                        && span.kind != SecretKind::SecretValue
-                        && span.start == found.start()
-                        && span.end == found.end()
-                }) {
-                    continue;
-                }
-                if !spans.iter().any(|span| {
-                    span.kind == SecretKind::PrivateKey
-                        && found.start() < span.end
-                        && span.start < found.end()
-                }) {
-                    spans.retain(|span| found.start() >= span.end || span.start >= found.end());
-                    spans.push(Span {
-                        start: found.start(),
-                        end: found.end(),
-                        kind: SecretKind::Password,
-                    });
-                }
-            }
-        }
-    }
-    if policy != RedactionPolicy::Lockdown {
-        for span in secret_assignment_spans(input, quoted) {
-            // Keep a concrete known format's marker. An invalid JWT-shaped
-            // value is only generic entropy or secret context, so a more
-            // specific assignment field still wins.
-            if spans.iter().any(|other| {
-                other.kind != SecretKind::PrivateKey
-                    && other.kind != SecretKind::HighEntropy
-                    && other.kind != SecretKind::SecretValue
-                    && other.start == span.start
-                    && other.end == span.end
-            }) {
-                continue;
-            }
-            // Mask the union when a credential assignment and a PEM block
-            // overlap. In particular, a value beginning at the PEM header
-            // must never replace the block with a shorter assignment span;
-            // a quote extending beyond the PEM end must stay hidden too.
-            let pem_union = spans
-                .iter()
-                .filter(|other| {
-                    other.kind == SecretKind::PrivateKey
-                        && span.start < other.end
-                        && other.start < span.end
-                })
-                .fold(None, |union: Option<Span>, other| {
-                    let current = union.unwrap_or(span);
-                    Some(Span {
-                        start: current.start.min(other.start),
-                        end: current.end.max(other.end),
-                        kind: SecretKind::PrivateKey,
-                    })
-                });
-            if let Some(pem_union) = pem_union {
-                spans.retain(|other| pem_union.start >= other.end || other.start >= pem_union.end);
-                push_secret_lines(
-                    &mut spans,
-                    input,
-                    pem_union.start,
-                    pem_union.end,
-                    SecretKind::PrivateKey,
-                );
-                continue;
-            }
-            spans.retain(|other| span.start >= other.end || other.start >= span.end);
-            spans.push(span);
-        }
     }
     let candidates = if policy == RedactionPolicy::Lockdown {
         entropy_candidate_regex()
@@ -799,10 +777,7 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
                 + input[found.end()..atom_end]
                     .find(protected)
                     .unwrap_or(atom_end - found.end());
-            if spans
-                .iter()
-                .any(|span| start < span.end && span.start < end)
-                || !looks_high_entropy(found.as_str())
+            if !looks_high_entropy(found.as_str())
                 || (policy != RedactionPolicy::Lockdown
                     && (existing_marker
                         || is_non_secret_carrier(atom, policy)
@@ -814,39 +789,67 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
             {
                 continue;
             }
-            spans.push(Span {
-                start,
-                end,
-                kind: SecretKind::HighEntropy,
-            });
+
+            // Widen isolated opaque identifiers as before. If that would
+            // swallow a neighbouring field, keep the match's own bounds.
+            // Only actual masked bytes can cover any part of that match.
+            let index = spans.partition_point(|span| span.end <= start);
+            let mut range = if spans.get(index).is_some_and(|span| span.start < end) {
+                found.range()
+            } else {
+                start..end
+            };
+            // The entropy alphabet includes "://". When the match starts
+            // at a parsed URL and runs into its password, the scheme and
+            // username remain public. Never extend this to a path after @.
+            let url_index = userinfo.partition_point(|prefix| prefix.start < found.start());
+            if let Some(prefix) = userinfo.get(url_index)
+                && prefix.start == found.start()
+                && prefix.end < found.end()
+                && !regex.is_match(&input[prefix.clone()])
+            {
+                range.start = prefix.end;
+            }
+            mask_uncovered(
+                &mut spans,
+                Span {
+                    start: range.start,
+                    end: range.end,
+                    kind: SecretKind::HighEntropy,
+                },
+                policy,
+            );
         }
     }
     if let Some(regex) = private_key_material_regex() {
         for found in regex.find_iter(input) {
-            if spans
-                .iter()
-                .any(|span| found.start() < span.end && span.start < found.end())
-                || !looks_high_entropy(found.as_str().trim())
+            if !looks_high_entropy(found.as_str().trim())
                 || (policy != RedactionPolicy::Lockdown
                     && is_non_secret_carrier(found.as_str().trim(), policy))
             {
                 continue;
             }
-            spans.push(Span {
-                start: found.start(),
-                end: found.end(),
-                kind: if policy == RedactionPolicy::Lockdown {
-                    SecretKind::PrivateKeyMaterial
-                } else {
-                    SecretKind::HighEntropy
+            mask_uncovered(
+                &mut spans,
+                Span {
+                    start: found.start(),
+                    end: found.end(),
+                    kind: if policy == RedactionPolicy::Lockdown {
+                        SecretKind::PrivateKeyMaterial
+                    } else {
+                        SecretKind::HighEntropy
+                    },
                 },
-            });
+                policy,
+            );
         }
     }
-    spans.sort_by_key(|span| (span.start, span.end));
     let mut output = Vec::with_capacity(spans.len());
     for span in spans {
-        if span.kind.is_per_line() {
+        // An unterminated PEM header inside a quoted continuation can
+        // include the LF. Keep the quote's physical line boundary even
+        // when the more specific PEM mask covers the entire line.
+        if span.kind.is_per_line() || (continuing_quote && span.kind == SecretKind::PrivateKey) {
             push_secret_lines(&mut output, input, span.start, span.end, span.kind);
         } else {
             output.push(span);
