@@ -749,10 +749,14 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
             };
             // The URL and the lint name are distinct parts of a compiler
             // help line. Keep the link subject to the ordinary entropy scan.
-            let atom_end = if policy == RedactionPolicy::Standard
-                && input[found.end()..atom_end].starts_with('#')
-                && clippy_lint_link(&input[atom_start..atom_end])
-            {
+            let lint_link = policy == RedactionPolicy::Standard
+                && clippy_lint_link(&input[atom_start..atom_end]);
+            // An escaped line break can push the lint over the regex length
+            // threshold. The complete link grammar validates the lint itself.
+            if lint_link && input[atom_start..found.start()].ends_with('#') {
+                continue;
+            }
+            let atom_end = if lint_link && input[found.end()..atom_end].starts_with('#') {
                 found.end()
             } else {
                 atom_end
@@ -780,7 +784,7 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
             if !looks_high_entropy(found.as_str())
                 || (policy != RedactionPolicy::Lockdown
                     && (existing_marker
-                        || is_non_secret_carrier(atom, policy)
+                        || is_non_secret_carrier(&input[..atom_start], atom, policy)
                         || is_public_run_id(&input[..atom_start], atom)
                         || frames
                             .iter()
@@ -825,7 +829,11 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
         for found in regex.find_iter(input) {
             if !looks_high_entropy(found.as_str().trim())
                 || (policy != RedactionPolicy::Lockdown
-                    && is_non_secret_carrier(found.as_str().trim(), policy))
+                    && is_non_secret_carrier(
+                        &input[..found.start()],
+                        found.as_str().trim(),
+                        policy,
+                    ))
             {
                 continue;
             }
@@ -1238,10 +1246,31 @@ fn identifier_candidate_regex() -> Option<&'static Regex> {
         .as_ref()
 }
 
-fn is_non_secret_carrier(value: &str, policy: RedactionPolicy) -> bool {
+// Source punctuation also occurs in labeled credentials and compact
+// addresses. Neither is evidence for a readable source name. This guard
+// only applies to values that already passed the entropy threshold.
+fn private_source_context(prefix: &str, value: &str) -> bool {
+    static LABEL: OnceLock<Option<Regex>> = OnceLock::new();
+    static ADDRESS: OnceLock<Option<Regex>> = OnceLock::new();
+    let label = LABEL.get_or_init(|| {
+        let pattern = crate::credential_context::LABELED_TOKEN.as_str();
+        Regex::new(&format!(r"(?:{pattern})\z")).ok()
+    });
+    let address = ADDRESS.get_or_init(|| {
+        Regex::new(r"(?i).+(?:@|-at-)[\p{L}\p{M}\p{N}-]+(?:\.|-dot-)\p{L}[\p{L}\p{M}\p{N}-]+").ok()
+    });
+    label
+        .as_ref()
+        .is_some_and(|re| re.is_match(prefix.trim_end_matches(['\'', '"', '`'])))
+        || address.as_ref().is_some_and(|re| re.is_match(value))
+}
+
+fn is_non_secret_carrier(prefix: &str, value: &str, policy: RedactionPolicy) -> bool {
     let value = value.trim_end_matches(['.', ':']);
     if is_identifier(value)
-        || (policy != RedactionPolicy::UnstableIdentifier && is_code_identifier(value))
+        || (policy != RedactionPolicy::UnstableIdentifier
+            && is_code_identifier(value)
+            && !private_source_context(prefix, value))
         || is_file_path(value)
     {
         return true;

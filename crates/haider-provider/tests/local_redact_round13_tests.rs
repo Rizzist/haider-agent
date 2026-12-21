@@ -371,3 +371,25 @@ fn compiler_links_keep_lint_names_through_output_redaction() {
         }
     }
 }
+
+#[test]
+fn escaped_whitespace_does_not_consume_the_start_of_an_assignment() {
+    let opaque = "Q7r9V2n8X4m6P3t5Z9k2W8h4R6c8L2b5";
+    let secret = "Zq51Ab87Kp42Vm";
+    for field in ["token", "refresh_token", "new_password"] {
+        for slash in [r"\", "%5C", r"\u005C"] {
+            let input = format!("Diagnostic {opaque}{slash}{field}={secret} denied");
+            for classify in CLASSIFIERS {
+                let output = local(classify, &input);
+                assert!(
+                    output.starts_with("Diagnostic ") && output.ends_with(" denied"),
+                    "{output}"
+                );
+                assert!(
+                    !output.contains(opaque) && !output.contains(secret),
+                    "{output}"
+                );
+            }
+        }
+    }
+}

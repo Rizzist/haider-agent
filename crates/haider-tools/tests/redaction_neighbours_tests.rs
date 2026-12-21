@@ -167,3 +167,37 @@ fn standalone_material_keeps_its_suffix_hidden_after_a_fixed_length_key() {
         &format!("[REDACTED:aws_access_key]{HIGH}\n"),
     );
 }
+
+#[test]
+fn credential_context_precedes_a_readable_source_name() {
+    for name in [
+        "$convertProviderResponseToDictionary",
+        "Synthetic.ProviderDiagnostic+ResponseHandler",
+        "convertProviderResponseToDictionarycafé",
+    ] {
+        check_rendering(name, name);
+        for prefix in [
+            "Token\t",
+            "tOkEn\u{a0}",
+            "authorization is ",
+            "client_secret is ",
+        ] {
+            check_rendering(
+                &format!("{prefix}{name}; retry."),
+                &format!("{prefix}{HIGH}; retry."),
+            );
+        }
+    }
+}
+
+#[test]
+fn compact_addresses_are_not_source_expressions() {
+    for at in ["-at-", "-AT-"] {
+        for dot in [".", "-dot-"] {
+            check_rendering(
+                &format!("Email rue23+test{at}synthetic{dot}example; retry."),
+                &format!("Email {HIGH}; retry."),
+            );
+        }
+    }
+}

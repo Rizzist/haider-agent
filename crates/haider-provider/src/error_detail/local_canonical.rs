@@ -47,6 +47,14 @@ impl<'a> CanonicalText<'a> {
             let strings = quoted_ranges(&view.text);
             let edits = ENCODED
                 .find_iter(&view.text)
+                // A backslash can separate fields. Decoding the first
+                // letter of a following label as a control (e.g. \token)
+                // would hide that assignment from every subsequent scan.
+                .filter(|found| {
+                    !matches!(found.as_str(), r"\t" | r"\r" | r"\n")
+                        || !super::local_redact::SCANNER_FIELD_PREFIX
+                            .is_match(&view.text[found.start() + 1..])
+                })
                 .flat_map(|found| {
                     let strings = &strings;
                     decode_edits(found.as_str())

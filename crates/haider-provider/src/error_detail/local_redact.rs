@@ -20,6 +20,7 @@
 //!   Provider error envelopes retain diagnostic `message`, `description` and
 //!   `reason` values, with secret spans masked; request keys still take precedence over that exception.
 
+use haider_tools::credential_context::{AUTH_SCHEME, CREDENTIAL_FIELD, LABELED_TOKEN};
 use haider_tools::frames::{SOURCE_EXTENSIONS, source_frames};
 use regex::Regex;
 use std::collections::HashSet;
@@ -163,24 +164,6 @@ const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 #[allow(clippy::expect_used)]
 static PROTECTED_URI_MARKER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("\u{e000}[0-9]+\u{e001}").expect("protected URI marker"));
-
-// Both local assignment recognition and scanner-context preservation use this
-// grammar. Include the shared scanner's field aliases and namespaces, with the
-// local policy's plurals and spaced forms; the value still needs secret shape.
-const CREDENTIAL_FIELD: &str = r"_?(?:[A-Za-z][A-Za-z0-9]*[_-])*(?:(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)|passwd|pass[ _-]?phrases?|auth[ _-]?tokens?)";
-
-const AUTH_SCHEME_PREFIX: &str = r"(?:Token|Bearer|Basic)\s+";
-
-#[allow(clippy::expect_used)]
-static LABELED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r#"(?i)\b({CREDENTIAL_FIELD}\b(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:{AUTH_SCHEME_PREFIX})?|{AUTH_SCHEME_PREFIX})"#))
-        .expect("explicitly labeled credential")
-});
-
-#[allow(clippy::expect_used)]
-static AUTH_SCHEME: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"(?i)\b{AUTH_SCHEME_PREFIX}")).expect("diagnostic auth scheme")
-});
 
 /// Scheme values are scanned before URI/identifier shielding. In this context
 /// only credential shape can preserve a value, never a source/public exception.
@@ -501,7 +484,7 @@ static SCANNER_CONTEXT: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 #[allow(clippy::expect_used)]
-static SCANNER_FIELD_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static SCANNER_FIELD_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"\A(?:{})", LABELED_TOKEN.as_str()))
         .expect("declared credential-field prefix")
 });

@@ -12,6 +12,7 @@ mod checkpoint;
 #[path = "checkpoint_tests.rs"]
 mod checkpoint_tests;
 mod computer;
+pub mod credential_context;
 pub mod edit_spans;
 mod error;
 mod file_preview;
