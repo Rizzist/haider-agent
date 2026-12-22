@@ -405,5 +405,6 @@ async fn generated_skill_pages_count_only_unmasked_original_characters() {
         );
         outcomes[usize::from(visible)] += 1;
     }
-    assert!(outcomes.into_iter().all(|n| n > 100), "{outcomes:?}");
+    let [masked_or_blank, visible] = outcomes;
+    assert!(masked_or_blank > 100 && visible > 100, "{outcomes:?}");
 }
