@@ -84,6 +84,7 @@ def run_command(
     timeout: float,
     observe_pid: int | None = None,
     observe_pid_resolver: Callable[[], int | None] | None = None,
+    rss_sampler: Callable[[int], None] | None = None,
 ) -> CommandResult:
     command = tuple(os.fspath(value) for value in argv)
     before_usage = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
@@ -99,6 +100,8 @@ def run_command(
         errors="replace",
         start_new_session=os.name == "posix",
     )
+    # The census measures reaped CPU. A fallback ps would be charged to the CLI.
+    native_only = os.environ.get("HAIDER_RSS_CENSUS_NATIVE_ONLY") == "1"
     peak_lock = threading.Lock()
     sampled_peak_rss_kib = 0
     sampled_observed_peak_rss_kib = 0
@@ -116,10 +119,15 @@ def run_command(
         nonlocal sampled_client_cpu_ms
         nonlocal client_cpu_sample_count
         while not sampling_done.is_set():
+            if rss_sampler is not None:
+                # The census retains raw polls and owns its own peak reduction.
+                rss_sampler(process.pid)
+                sampling_done.wait(0.002)
+                continue
             # Reuse the existing native usage call: it returns own CPU and
             # resident RSS together, so retaining CPU adds no sampling syscall.
             native = _process_usage(process.pid)
-            value = native[1] if native is not None else process_rss_kib(process.pid)
+            value = native[1] if native is not None else (0 if native_only else process_rss_kib(process.pid))
             if native is not None:
                 sampled_client_cpu_ms = max(sampled_client_cpu_ms or 0.0, native[0])
                 client_cpu_sample_count += 1
@@ -128,15 +136,18 @@ def run_command(
                 dynamic_pid = observe_pid_resolver()
             if dynamic_pid is not None:
                 sampled_observed_pid = dynamic_pid
-            observed = process_rss_kib(dynamic_pid) if dynamic_pid is not None else 0
+            if native_only:
+                other = _process_usage(dynamic_pid) if dynamic_pid is not None else None
+                observed = other[1] if other else 0
+            else:
+                observed = process_rss_kib(dynamic_pid) if dynamic_pid is not None else 0
             with peak_lock:
                 sampled_peak_rss_kib = max(sampled_peak_rss_kib, value)
                 sampled_observed_peak_rss_kib = max(
                     sampled_observed_peak_rss_kib, observed
                 )
-                sampled_combined_peak_rss_kib = max(
-                    sampled_combined_peak_rss_kib, value + observed
-                )
+                if not native_only or (value and observed):
+                    sampled_combined_peak_rss_kib = max(sampled_combined_peak_rss_kib, value + observed)
             sampling_done.wait(0.002)
 
     sampler = threading.Thread(target=sample_peak, name="turnperf-rss", daemon=True)
@@ -853,6 +864,7 @@ class ThrowawayProfile:
         overrides: Mapping[str, str | None] | None = None,
         observe_pid: int | None = None,
         observe_spawned_daemon: bool = False,
+        rss_sampler: Callable[[int], None] | None = None,
     ) -> CommandResult:
         environment = self.env.copy()
         for key, value in (overrides or {}).items():
@@ -866,6 +878,7 @@ class ThrowawayProfile:
             cwd=self.workspace,
             timeout=timeout,
             observe_pid=observe_pid,
+            rss_sampler=rss_sampler,
             observe_pid_resolver=(
                 lambda: profile_daemon_pid(self.profile)
                 if observe_spawned_daemon

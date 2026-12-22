@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 
+from m1_regions import REGION_SNAPSHOT_HEADER, region_snapshot_metadata
 
 PROC_PIDTBSDINFO = 3
 PROC_PIDTASKINFO = 4
@@ -25,11 +26,6 @@ MAX_PID_PATH = 4096
 SAMPLE_INTERVAL_NS = 1_000_000
 DISCOVERY_INTERVAL_NS = 5_000_000
 REGION_SNAPSHOT_REFRESH_NS = 10_000_000
-REGION_SNAPSHOT_HEADER = (
-    "address\tsize_bytes\tresident_bytes\tprivate_resident_bytes\t"
-    "shared_resident_bytes\tdirtied_bytes\tprotection\tmax_protection\t"
-    "user_tag\tshare_mode\toffset\tpath"
-)
 
 
 class ProcTaskInfo(ctypes.Structure):
@@ -213,55 +209,6 @@ def published_daemons(
         except OSError:
             continue
     return labels
-
-
-def region_snapshot_metadata(
-    path: Path, expected_pid: int
-) -> tuple[dict[str, int] | None, str | None]:
-    """Parse metadata after validating every row of this PID's raw TSV."""
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeError) as error:
-        return None, f"cannot read output: {error}"
-    if len(lines) < 3:
-        return None, "output lacks metadata, header, or a region row"
-    metadata_fields = lines[0].split()
-    if not metadata_fields or metadata_fields[0] != "#":
-        return None, "metadata line does not start with #"
-    metadata: dict[str, int] = {}
-    try:
-        for field in metadata_fields[1:]:
-            key, value = field.split("=", 1)
-            if key in metadata:
-                return None, f"metadata repeats {key}"
-            metadata[key] = int(value)
-    except ValueError:
-        return None, "metadata contains a malformed or non-numeric field"
-    required = {
-        "pid",
-        "capture_wall_ns",
-        "rss_bytes",
-        "footprint_bytes",
-        "user_cpu_ns",
-        "system_cpu_ns",
-    }
-    if not required.issubset(metadata):
-        return None, "metadata lacks one or more required counters"
-    if metadata["pid"] != expected_pid:
-        return None, f"metadata does not name requested pid={expected_pid}"
-    if lines[1] != REGION_SNAPSHOT_HEADER:
-        return None, "TSV header does not match the region snapshot schema"
-    for index, line in enumerate(lines[2:], start=1):
-        fields = line.split("\t")
-        if len(fields) != 12:
-            return None, f"region row {index} does not have 12 TSV fields"
-        try:
-            int(fields[0], 16)
-            for value in fields[1:11]:
-                int(value)
-        except ValueError:
-            return None, f"region row {index} has a non-numeric counter"
-    return metadata, None
 
 
 def validate_region_snapshot(path: Path, expected_pid: int) -> str | None:

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [features]
 mimalloc = ["dep:mimalloc"]
+rss-census = ["haider-daemon/rss-census"]
 
 [dependencies]
 haider-core = { path = "../haider-core" }
