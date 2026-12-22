@@ -353,9 +353,9 @@ impl ErrorPresentation {
         self
     }
 
-    /// Attaches the owner-local raw provider text. Control characters become
-    /// spaces and invisible/bidi formatting characters are dropped so the
-    /// text cannot restyle or reorder a terminal line; the result is bounded.
+    /// Attaches the owner-local raw provider text. Newlines and tabs preserve
+    /// stack frames; other control characters become spaces and invisible/bidi
+    /// formatting characters are dropped. The result is bounded.
     #[must_use]
     pub fn with_provider_raw_detail(mut self, raw: Option<&str>) -> Self {
         self.provider_raw_detail = raw
@@ -487,30 +487,60 @@ impl Default for ErrorPresentation {
 }
 
 fn local_raw_text(value: &str) -> String {
-    let cleaned: String = value
+    let cleaned = neutralize_local_text(value);
+    cleaned
+        .trim()
+        .chars()
+        .scan(0usize, |size, character| {
+            *size = size.saturating_add(character.len_utf8());
+            (*size <= PROVIDER_RAW_DETAIL_LIMIT).then_some(character)
+        })
+        .collect()
+}
+
+/// The character cleanup applied to owner-local raw provider text, without
+/// the length bound: newline and tab are retained for stack frames, other
+/// control characters become spaces, and invisible/bidi formatting characters
+/// are dropped. Redactors run on this form first so
+/// that a zero-width character cannot split a value past them and then be
+/// removed here, rejoining it.
+#[must_use]
+pub fn neutralize_local_text(value: &str) -> String {
+    value
         .chars()
         .filter(|character| !invisible_format_character(*character))
         .map(|character| {
-            if character.is_control() {
+            if character.is_control() && character != '\n' && character != '\t' {
                 ' '
             } else {
                 character
             }
         })
-        .collect();
-    bounded_public_text(cleaned.trim(), PROVIDER_RAW_DETAIL_LIMIT)
+        .collect()
 }
 
 const fn invisible_format_character(character: char) -> bool {
+    // Unicode Default_Ignorable_Code_Point (4,174 scalars), including
+    // reserved tag/variation-selector ranges. Source: DerivedCoreProperties.
     matches!(
         character,
         '\u{00ad}'
+            | '\u{034f}'
             | '\u{061c}'
-            | '\u{180e}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
             | '\u{200b}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
             | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fff8}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
     )
 }
 
@@ -861,7 +891,15 @@ mod tests {
         )
         .with_provider_raw_detail(Some("Denied for org quillmere\u{202e}\u{0007}\nretry"));
         let raw = presentation.provider_raw_detail.clone().expect("raw kept");
-        assert_eq!(raw, "Denied for org quillmere  retry");
+        assert_eq!(raw, "Denied for org quillmere \nretry");
+        let frames = ErrorPresentation::new("x", "t", "d", ErrorScope::Turn, [ErrorAction::None])
+            .with_provider_raw_detail(Some(
+                "java.lang.Exception\n\tat Foo.bar(Foo.java:10)\r\0end",
+            ));
+        assert_eq!(
+            frames.provider_raw_detail.as_deref(),
+            Some("java.lang.Exception\n\tat Foo.bar(Foo.java:10)  end")
+        );
         let mut payload = serde_json::json!({
             "type": "run_failed",
             "presentation": presentation,
@@ -978,5 +1016,46 @@ mod tests {
         let error = HaiderError::new(ErrorCode::Internal, "displayed failure", false);
 
         assert_eq!(error.to_string(), "displayed failure");
+    }
+
+    #[test]
+    fn local_text_strips_the_entire_default_ignorable_property() {
+        let ranges = [
+            (0x00ad, 0x00ad),
+            (0x034f, 0x034f),
+            (0x061c, 0x061c),
+            (0x115f, 0x1160),
+            (0x17b4, 0x17b5),
+            (0x180b, 0x180f),
+            (0x200b, 0x200f),
+            (0x202a, 0x202e),
+            (0x2060, 0x206f),
+            (0x3164, 0x3164),
+            (0xfe00, 0xfe0f),
+            (0xfeff, 0xfeff),
+            (0xffa0, 0xffa0),
+            (0xfff0, 0xfff8),
+            (0x1bca0, 0x1bca3),
+            (0x1d173, 0x1d17a),
+            (0xe0000, 0xe0fff),
+        ];
+        let mut count = 0;
+        for (first, last) in ranges {
+            for scalar in first..=last {
+                if let Some(character) = char::from_u32(scalar) {
+                    assert_eq!(
+                        neutralize_local_text(&format!("a{character}b")),
+                        "ab",
+                        "U+{scalar:04X}"
+                    );
+                    count += 1;
+                }
+            }
+        }
+        assert_eq!(count, 4174);
+        assert_eq!(
+            neutralize_local_text("cafe\u{301}\n\t日本語"),
+            "cafe\u{301}\n\t日本語"
+        );
     }
 }

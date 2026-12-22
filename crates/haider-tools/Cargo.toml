@@ -42,6 +42,9 @@ serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+unicode-ident.workspace = true
+unicode-normalization.workspace = true
+unicode-script = "0.5"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["event"] }

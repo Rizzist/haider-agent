@@ -422,7 +422,8 @@ fn openai_http_errors_preserve_safe_provider_explanations() {
     assert!(raw.contains("Credential"));
     assert!(!raw.contains("sk-provider-secret-value"), "{raw}");
 
-    // Opaque credentials remain absent from the public presentation.
+    // F3: dictionary-word compounds remain prose locally. Unknown provider
+    // wording is still withheld from the public presentation.
     let redacted = replay_openai_http_error(
         400,
         None,
@@ -431,7 +432,25 @@ fn openai_http_errors_preserve_safe_provider_explanations() {
     assert!(redacted.presentation.detail.ends_with("details withheld"));
     let raw = redacted.provider_raw_detail.expect("owner-local raw");
     assert!(raw.contains("Credential"));
-    assert!(!raw.contains("opaque-provider-token-value"), "{raw}");
+    assert_eq!(
+        raw,
+        "Credential Authorization: Bearer opaque-provider-token-value was rejected"
+    );
+    assert!(
+        !redacted
+            .presentation
+            .detail
+            .contains("opaque-provider-token-value")
+    );
+
+    let redacted = replay_openai_http_error(
+        400,
+        None,
+        br#"{"error":{"message":"Credential Authorization: Bearer Qr8Nonce9Zp7Mixed4 was rejected"}}"#,
+    );
+    assert!(redacted.presentation.detail.ends_with("details withheld"));
+    let raw = redacted.provider_raw_detail.expect("owner-local raw");
+    assert!(!raw.contains("Qr8Nonce9Zp7Mixed4"), "{raw}");
 
     // MUTATION CHECK: remove prose-based authentication classification. The
     // backend has historically returned this explanation under HTTP 400.

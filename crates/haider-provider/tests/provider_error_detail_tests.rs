@@ -54,9 +54,356 @@ fn shareable_text(error: &ProviderError) -> String {
     )
 }
 
+#[test]
+fn r3_public_error_boundary_rejects_url_and_request_echo_leaks() {
+    for (name, prose, marker) in [
+        (
+            "segmented",
+            "Fetch https://api.example.com/Qt5eR8tY/1uI4oP7a/S0dF3gH6/jK9lZ2xC failed",
+            "Qt5eR8tY",
+        ),
+        (
+            "base64url-underscore",
+            "Open https://share.example.com/s/Qb7kR2nX_vL4pT6w/report.pdf failed",
+            "Qb7kR2nX_vL4pT6w",
+        ),
+        (
+            "base64url-hyphen",
+            "Open https://share.example.com/s/Qb7kR2nX-vL4pT6w/report.pdf failed",
+            "Qb7kR2nX-vL4pT6w",
+        ),
+        (
+            "capability-15",
+            "Open https://share.example.com/s/Qz7kR2nX9vL4pT6/report.pdf failed",
+            "Qz7kR2nX9vL4pT6",
+        ),
+        (
+            "segments-4",
+            "Fetch https://api.example.com/Qa9f/Q2mZ/7pL4/wR8t/Nc3v/B6yH failed",
+            "Qa9f/Q2mZ",
+        ),
+        (
+            "segments-6",
+            "Fetch https://api.example.com/Qa9fT2/Q2mZ7p/L4wR8t/Nc3vB6 failed",
+            "Qa9fT2/Q2mZ7p",
+        ),
+        (
+            "segments-12",
+            "Fetch https://api.example.com/Qt5eR8tY1uI4/oP7aS0dF3gH6 failed",
+            "Qt5eR8tY1uI4",
+        ),
+        (
+            "word-mixed",
+            "Fetch https://api.example.com/v1/files/Qt5eR8tY1uI4/download failed",
+            "Qt5eR8tY1uI4",
+        ),
+        (
+            "lowercase",
+            "Fetch https://api.example.com/k/q7x2m9p4z8w3r6t1 failed",
+            "q7x2m9p4z8w3r6t1",
+        ),
+        (
+            "random-letters-with-numeric-tail",
+            "Open https://share.example.com/s/Xzqmn123456789/report.pdf failed",
+            "Xzqmn123456789",
+        ),
+        (
+            "hex",
+            "Fetch https://api.example.com/v2/0f3a9c7e1b5d8f2a/4c6e8a0b2d4f6a8c failed",
+            "0f3a9c7e1b5d8f2a",
+        ),
+        (
+            "alphabetic-segments",
+            "Fetch https://api.example.com/xavopire/beluzamo/tesijora/quvenapu failed",
+            "xavopire/beluzamo",
+        ),
+        (
+            "userinfo",
+            "Clone https://Qc5hT8jW2mN6bV4x@git.example.com/org/repo failed",
+            "Qc5hT8jW2mN6bV4x",
+        ),
+        (
+            "revision",
+            "pip install pkg@git+https://github.com/org/repo.git@Qd3gF6hJ9kL2zX5c failed",
+            "Qd3gF6hJ9kL2zX5c",
+        ),
+        (
+            "node",
+            "Request failed: { model: 'fixture-model', messages: [ { role: 'user', content: 'qs1 private prompt' } ] }",
+            "qs1 private prompt",
+        ),
+        ("unquoted", "Request failed: {detail: 'qs13'}", "qs13"),
+        (
+            "case",
+            "Request failed: {\"Prompt\":\"qs3 private\"}",
+            "qs3 private",
+        ),
+        (
+            "camel",
+            "Request failed: {\"systemInstruction\":\"qs4 private\"}",
+            "qs4 private",
+        ),
+        (
+            "snake",
+            "Request failed: {system_instruction: 'qs4 private'}",
+            "qs4 private",
+        ),
+        (
+            "kebab",
+            "Request failed: {'system-prompt': 'qs4 private'}",
+            "qs4 private",
+        ),
+        (
+            "contents",
+            "Request failed: {contents: ['qs4 private']}",
+            "qs4 private",
+        ),
+        (
+            "parts",
+            "Request failed: {parts: ['qs4 private']}",
+            "qs4 private",
+        ),
+        (
+            "inputs",
+            "Request failed: {\"inputs\":\"qs4 private\"}",
+            "qs4 private",
+        ),
+        (
+            "go-map",
+            "Request failed: map[content:qs4 private role:user]",
+            "qs4 private",
+        ),
+        (
+            "go-struct",
+            "Request failed: {Model:m Messages:[{Role:user Content:qs4 private}]}",
+            "qs4 private",
+        ),
+        (
+            "ruby",
+            "Request failed: {\"content\"=>\"qs4 private\"}",
+            "qs4 private",
+        ),
+        (
+            "python-repr",
+            "Request failed: Message(role='user', content='qs4 private')",
+            "qs4 private",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            let local = error
+                .provider_raw_detail
+                .as_deref()
+                .expect("owner-local detail");
+            assert!(!local.contains(marker), "{name}: {local}");
+            assert!(!shareable_text(&error).contains(marker), "{name}");
+        }
+    }
+}
+
+#[test]
+fn r3_public_error_boundary_keeps_diagnostics_and_scrubs_spoken_mailboxes() {
+    for (prose, expected) in [
+        (
+            "Contact robin qe8 at synthetic.example today",
+            "Contact [email redacted] today",
+        ),
+        (
+            "Seat owner robin qe8 at synthetic dot ca has no access",
+            "Seat owner [email redacted] has no access",
+        ),
+        (
+            "Denied for Email robin qe8 at synthetic.example today",
+            "Denied for Email [email redacted] today",
+        ),
+        (
+            "Contact robin a qe2 at synthetic dot example today",
+            "Contact [email redacted] today",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert_eq!(
+                error.provider_raw_detail.as_deref(),
+                Some(expected),
+                "{prose}"
+            );
+        }
+    }
+    for prose in [
+        "Error raised at main.py line 3",
+        "Request timed out at api.example.com after 30s",
+        "Request qadv6 timed out at api.example.com after 30s",
+        "Connection refused at generativelanguage.googleapis.com",
+        "TypeError: x is not a function\n    at Object.run (/app/x.js:1:2)\n    at Module._compile (node:internal/modules/cjs/loader:1105:14)",
+        "TypeError qadv5: x is not a function\n    at Object.run (/app/x.js:1:2)",
+        "java.lang.NullPointerException\n\tat com.example.Foo.bar(Foo.java:10)",
+        "Parse failed at config.yaml: missing key",
+        "Model deployed at us-east-1.amazonaws.com is unavailable",
+        "listening at 127.0.0.1:8080",
+        "served at localhost.localdomain",
+        "Error at app.module.ts:12:3",
+        "File \"x.py\", line 3, in <module>",
+        "at async Promise.all (index 0)",
+        "at new Foo (file:///app/a.mjs:3:9)",
+        "Invalid value at position dot notation",
+        "Error at line dot py",
+        "Retry at 10.30 or later",
+        "Failed at step 3.2 of 5",
+        "See https://docs.example.com/errors/rate-limits for details.",
+        "Known issue https://github.com/org/repo/issues/123 (see thread)",
+        "Visit https://platform.openai.com/account/api-keys to create a key.",
+        "pip install pkg@git+https://github.com/org/repo.git@v1.0 failed",
+        "Service account https://iam.example.com/projects/demo/serviceAccounts/bot lacks permission",
+        "POST https://api.anthropic.com/v1/messages returned 529",
+        "{ code: 'ECONNRESET', errno: -54 }",
+        "Download https://files.pythonhosted.org/packages/py3/r/requests/requests-2.32.3-py3-none-any.whl failed",
+        "Endpoint https://us-central1-aiplatform.googleapis.com/v1/projects/demo/locations/us-central1 not found",
+        "Model https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct is gated",
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert_eq!(error.provider_raw_detail.as_deref(), Some(prose), "{prose}");
+        }
+    }
+    for (prose, marker) in [
+        ("Contact robin.qe5 at synthetic.co.uk today", "robin.qe5"),
+        ("Contact robin qe8 at synthetic.example today", "qe8"),
+        ("Contact ROBIN AT SYNTHETIC DOT COM today", "ROBIN"),
+        ("Contact robin qe8 at synthetic dot ca today", "qe8"),
+        ("Contact robin qe6 at synthetic dot fr today", "qe6"),
+        (
+            "Seat owner robin a qe2 at synthetic dot example has no access",
+            "robin",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert!(
+                !error
+                    .provider_raw_detail
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains(marker),
+                "{prose}"
+            );
+        }
+    }
+    for tld in [
+        "ca", "fr", "io", "ai", "dev", "app", "co", "me", "info", "biz",
+    ] {
+        let prose = format!("Contact robin qe8 at synthetic dot {tld} today");
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", &prose).as_bytes());
+            assert!(
+                !error
+                    .provider_raw_detail
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("qe8"),
+                "{tld}: {prose}"
+            );
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Templates: must-show list (positive) and near misses (negative)
 // ---------------------------------------------------------------------------
+
+#[test]
+fn r4_default_deny_boundary_covers_mail_urls_and_request_representations() {
+    for prose in [
+        "Rate Limited at api.openai.com; retry after 20s",
+        "Quota Exceeded at generativelanguage.googleapis.com",
+        "Certificate expired at api.example.com",
+        "Got HTTP 503 at api.example.com",
+        "Error 429 at api.openai.com",
+        "gpt-4o at api.openai.com returned 500",
+        "Model roberta2 at api.example.com is unavailable",
+        "Model Text-Encoder at api.example.com is unavailable",
+        "java.lang.IllegalStateException: qo9k3\n\tat com.example.net.Client.send(Client.java:88)",
+        "Deployed 1.2.3 at registry.example.com",
+        "See status at status.openai.com",
+        "Contact qe5 at utils.py",
+        "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent returned 500",
+        "Endpoint https://us-central1-aiplatform.googleapis.com/v1/projects/demo/locations/us-central1 not found",
+        "Model https://huggingface.co/Qwen/Qwen2.5-72B-Instruct is gated",
+        "Model https://huggingface.co/google/gemma-2-9b-it is gated",
+        "See https://pypi.org/project/openai/1.2.3/ for the release",
+        "See https://www.npmjs.com/package/@anthropic-ai/sdk for the client",
+        "Fetch https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-0.39.0.tgz failed",
+        "See https://platform.openai.com/docs/models/gpt-4o for limits",
+        "Check https://status.anthropic.com for incidents",
+        r#"{"error":{"message":"messages.0.content.1.image.source.base64.data: Image does not match the provided media type image/png"}}"#,
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert_eq!(error.provider_raw_detail.as_deref(), Some(prose), "{prose}");
+        }
+    }
+    for (prose, secret) in [
+        (
+            "Open https://share.example.com/s/QkReTaMoPlIsWeNaDoBu/report.pdf failed",
+            "QkReTaMoPlIsWeNaDoBu",
+        ),
+        (
+            "Fetch https://api.example.com/12/34/56/78 failed",
+            "12/34/56/78",
+        ),
+        (
+            "Clone https://qwmzkxtrplvbnfdci@git.example.com/org/repo failed",
+            "qwmzkxtrplvbnfdci",
+        ),
+        (
+            "Clone https://deploy@git.example.com/org/repo failed",
+            "deploy@",
+        ),
+        (
+            "Contact robin.qo9a at synthetic.example (primary)",
+            "robin.qo9a",
+        ),
+        ("Contact alex qe8 at synthetic.example", "alex qe8"),
+        (
+            "Contact alex.Exception at mail.sub.synthetic.example(primary)",
+            "alex.Exception",
+        ),
+        (
+            "Contact Taylor Qoriver at synthetic.example. Retry later (see docs)",
+            "Taylor Qoriver",
+        ),
+        ("qorobin AT synthetic DOT com", "qorobin"),
+        ("Bad request: Message(content='qs4 private')", "qs4 private"),
+        (
+            r#"Bad request: "{\\\"content\\\":\\\"qs4 private\\\"}""#,
+            "qs4 private",
+        ),
+        (
+            "Request failed: {\"SystemInstruction\":\"qs4 private\"}",
+            "qs4 private",
+        ),
+        (
+            "Fetch https://github.com/org/repo/issues/QkReTaMoPlIsWeNaDoBu?token=qs4private",
+            "qs4private",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            let local = error
+                .provider_raw_detail
+                .as_deref()
+                .expect("owner-local detail");
+            assert!(!local.contains(secret), "{prose}: {local}");
+            if prose.starts_with("Clone https://") {
+                assert!(
+                    local.contains("https://[REDACTED:high_entropy]@"),
+                    "{local}"
+                );
+            }
+            assert!(!shareable_text(&error).contains(secret), "{prose}");
+        }
+    }
+}
 
 /// Every must-show message from ruling 2 and the earlier lane rulings/tests.
 const MUST_SHOW: &[&str] = &[
@@ -211,6 +558,85 @@ fn identity_slots_publish_only_corroborated_values() {
         uncaptured.presentation.detail.ends_with(WITHHELD),
         "uncaptured > 64 bytes"
     );
+}
+
+/// F2 (astra-final): a captured request id may use the structured 128-byte
+/// bound inside a template; uncaptured ids stay capped at 64 bytes.
+#[test]
+fn captured_request_ids_up_to_the_structured_bound_match_templates() {
+    let overloaded = "That model is currently overloaded with other requests. You can retry your request, or contact us through our help center at help.openai.com if the error persists. (Please include the request ID req_captured01 in your message.)";
+    for prefix in ["req_", "req-"] {
+        for len in [64, 65, 74, 128] {
+            let id = format!("{prefix}{}", "a".repeat(len - prefix.len()));
+            let message = overloaded.replace("req_captured01", &id);
+            let replay =
+                || replay_openai_http_error(503, None, body("server_error", &message).as_bytes());
+            let captured = replay().with_http_metadata(503, Some(&id));
+            assert_eq!(
+                captured.presentation.provider_request_id.as_deref(),
+                Some(id.as_str())
+            );
+            assert_eq!(captured.presentation.detail, message, "{prefix} {len}");
+            assert!(captured.provider_raw_detail.is_none());
+            let mismatched = replay().with_http_metadata(503, Some("req_other"));
+            assert!(
+                mismatched.presentation.detail.ends_with(WITHHELD),
+                "{prefix} {len}"
+            );
+            let uncaptured = replay();
+            if len <= 64 {
+                assert_eq!(uncaptured.presentation.detail, message);
+            } else {
+                assert!(
+                    uncaptured.presentation.detail.ends_with(WITHHELD),
+                    "{prefix} {len}"
+                );
+            }
+        }
+    }
+    // Beyond the structured bound nothing is published.
+    let id = format!("req_{}", "a".repeat(125));
+    let message = overloaded.replace("req_captured01", &id);
+    let over = replay_openai_http_error(503, None, body("server_error", &message).as_bytes())
+        .with_http_metadata(503, Some(&id));
+    assert!(over.presentation.provider_request_id.is_none());
+    assert!(over.presentation.detail.ends_with(WITHHELD));
+}
+
+/// B1 (astra-final): email addresses and echoed request data are removed
+/// from the owner-local raw detail on every HTTP family and ACP, while the
+/// rest of the provider's prose stays visible to the owner.
+#[test]
+fn local_raw_detail_redacts_emails_and_request_body_echo() {
+    let address = "robin.quillv5uf@synthetic.example";
+    let email = format!("Permission denied for {address}");
+    let echo = r#"Invalid request: {"model":"fixture-model","messages":[{"role":"user","content":"quillbodyecho"}]} could not be processed"#;
+    for classify in classifiers() {
+        for json in [body("permission_error", &email), gemini_body(&email)] {
+            let error = classify(403, None, json.as_bytes());
+            let raw = error.provider_raw_detail.clone().expect("raw local");
+            assert!(!raw.contains("quillv5uf"), "{raw}");
+            assert!(!raw.contains('@'), "{raw}");
+            assert!(raw.starts_with("Permission denied for "), "{raw}");
+            assert!(raw.contains("[email redacted]"), "{raw}");
+            assert!(!shareable_text(&error).contains("quillv5uf"));
+        }
+        let error = classify(400, None, body("invalid_request_error", echo).as_bytes());
+        let raw = error.provider_raw_detail.clone().expect("raw local");
+        assert!(!raw.contains("quillbodyecho"), "{raw}");
+        assert!(!raw.contains("\"messages\""), "{raw}");
+        assert!(raw.starts_with("Invalid request: "), "{raw}");
+        assert!(raw.ends_with("could not be processed"), "{raw}");
+    }
+    let acp = AcpError::Rpc(JsonRpcError {
+        code: -32000,
+        message: email.clone(),
+        data: None,
+    })
+    .into_provider_error(&format!("agent stderr: account {address}"));
+    let raw = acp.provider_raw_detail.expect("raw local");
+    assert!(!raw.contains("quillv5uf"), "{raw}");
+    assert!(raw.contains("Agent stderr tail"), "{raw}");
 }
 
 #[test]
@@ -697,6 +1123,7 @@ fn acp_rpc_messages_render_from_templates_or_stay_local() {
     assert!(unknown.presentation.detail.ends_with(WITHHELD));
     let raw = unknown.provider_raw_detail.clone().expect("raw local");
     assert!(raw.contains("Agent stderr tail"), "{raw}");
+    assert!(!raw.contains(private), "{raw}");
 
     // A known RPC message with a stderr tail: the detail renders from the
     // template while the tail stays local.
@@ -1313,5 +1740,122 @@ fn verify3_unknown_inputs_remain_visible_owner_locally() {
         let raw = error.provider_raw_detail.expect("raw local");
         assert!(!raw.is_empty(), "{name}");
         assert!(error.presentation.detail.ends_with(WITHHELD), "{name}");
+    }
+}
+
+#[test]
+fn round5_gate_corpus_covers_every_provider_boundary() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/local_redact_round5.json"))
+            .expect("synthetic acceptance corpus");
+    for case in cases.as_array().expect("corpus array") {
+        let prose = case["input"].as_str().expect("input");
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            let local = error
+                .provider_raw_detail
+                .as_deref()
+                .unwrap_or(&error.presentation.detail);
+            if case["expect"] == "keep" {
+                assert_eq!(local, prose, "{}", case["name"]);
+            } else {
+                let secret = case["secret"].as_str().expect("secret");
+                assert!(!local.contains(secret), "{}: {local}", case["name"]);
+                assert!(!shareable_text(&error).contains(secret), "{}", case["name"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn round5_rule_mutations_are_observable_at_the_provider_boundary() {
+    for route in [
+        "/v1/responses",
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/api/v1/responses",
+        "/v1/audio/transcriptions",
+        "/v2/rerank",
+        "/v1beta/models",
+    ] {
+        let prefix = format!("https://api.deepseek.com{route}");
+        let prose = format!("{prefix}?key=826493751204#826493751204");
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", &prose).as_bytes());
+            let local = error.provider_raw_detail.as_deref().expect("local detail");
+            assert!(local.starts_with(&prefix), "{local}");
+            assert!(!local.contains("826493751204"), "{local}");
+        }
+    }
+    for (prose, secret) in [
+        (
+            "https://app.example.com/cb#code=Qg7hK0lP3oI6uY9t",
+            "Qg7hK0lP3oI6uY9t",
+        ),
+        ("https://share.example.com/s/70b", "70b"),
+        ("https://share.example.com/models/Qwen2.5", "Qwen2.5"),
+        ("https://share.example.com/issues/1234", "1234"),
+        ("https://share.example.com/releases/1.2345", "1.2345"),
+        ("https://platform.openai.com/account/4o", "4o"),
+        ("Bad request: {:content => 'qr5rubysym'}", "qr5rubysym"),
+        (
+            "Invalid token QkReTaMoPlIsWeNaDoBu was rejected",
+            "QkReTaMoPlIsWeNaDoBu",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            let local = error.provider_raw_detail.as_deref().expect("local detail");
+            assert!(!local.contains(secret), "{prose}: {local}");
+        }
+    }
+    for prose in [
+        "https://api.deepseek.com/v1/responses",
+        "http://localhost:11434/api/chat",
+        "https://api.x.ai/v1/chat/completions",
+        "https://openrouter.ai/api/v1/chat/completions",
+        "https://unknown-routing-label.example/v1/messages",
+        "https://api.openai.com/v1/embeddings",
+        "https://api.openai.com/v1/images/generations",
+        "https://api.openai.com/v1/audio/transcriptions",
+        "http://localhost:11434/api/generate",
+        "System.InvalidOperationException: qo12k5\n   at MyApp.Program.Main() in /app/Program.cs:line 12",
+        "Robin Qoquill at MyApp.Program.Main() in /app/Program.cs:line 12",
+        "Model robin.qo12 at synthetic.example is unavailable",
+        "Look at this dot com bubble",
+        "Contact worker3 at api.example.com",
+        "Replica worker3 at api.example.com",
+        "Contact db-primary at db.example.com",
+        "Contact WEIRD_FAILURE at api.example.com",
+        "Contact weird_failure at api.example.com",
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert_eq!(error.provider_raw_detail.as_deref(), Some(prose), "{prose}");
+        }
+    }
+    let message = "The provider rejected generation_config because the supplied option is unsupported; correct the field and retry the request.";
+    let prose = format!(
+        r#"{{"error":{{"message":"bad","details":[{{"fieldViolations":[{{"description":"{message}"}}]}}]}}}}"#
+    );
+    for classify in classifiers() {
+        let error = classify(400, None, body("invalid_request_error", &prose).as_bytes());
+        assert_eq!(error.provider_raw_detail.as_deref(), Some(prose.as_str()));
+    }
+}
+
+#[test]
+fn round5_error_descriptions_keep_diagnostics_and_mask_secret_spans() {
+    let secret = "Qr5LettersOnlyCredentialValue";
+    let description = format!(
+        "Invalid token {secret} was rejected by the provider because the credential was revoked; obtain another credential and retry the request."
+    );
+    let prose = serde_json::json!({"error":{"message":"bad","details":[{"fieldViolations":[{"description":description}]}]}}).to_string();
+    for classify in classifiers() {
+        let error = classify(400, None, body("invalid_request_error", &prose).as_bytes());
+        let local = error.provider_raw_detail.as_deref().expect("local detail");
+        assert!(local.contains("was rejected by the provider"), "{local}");
+        assert!(!local.contains("long quoted value omitted"), "{local}");
+        assert!(!local.contains(secret), "{local}");
     }
 }
