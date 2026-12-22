@@ -20,15 +20,21 @@ haider-platform = { path = "../haider-platform" }
 haider-protocol = { path = "../haider-protocol" }
 haider-tools = { path = "../haider-tools" }
 haider-webextract = { path = "../haider-webextract" }
+html-escape = "0.2"
 httpdate.workspace = true
 regex.workspace = true
+regex-syntax.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
+similar = "2.7"
 tokio.workspace = true
 tracing.workspace = true
+unicode-ident.workspace = true
+unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
 unicode-width.workspace = true
 url.workspace = true
 

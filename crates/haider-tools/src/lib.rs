@@ -12,6 +12,7 @@ mod checkpoint;
 #[path = "checkpoint_tests.rs"]
 mod checkpoint_tests;
 mod computer;
+pub mod credential_context;
 pub mod edit_spans;
 mod error;
 mod file_preview;
@@ -157,7 +158,9 @@ pub use process::{
     task_paging_hint,
 };
 pub use redact::{
-    content_redaction_affected, redact_lockdown_text, redact_output_text,
+    content_redaction_affected, frames, has_basic_credential_shape, is_english_word,
+    is_public_versioned_path, is_redaction_marker, redact_known_credentials, redact_lockdown_text,
+    redact_output_text, redact_provider_diagnostic, redact_unstable_identifier,
     workspace_receipt_path_sensitive,
 };
 pub use request_input::{RequestInput, RequestInputAnswer, RequestInputKind, RequestInputOption};

@@ -9,7 +9,8 @@
 //! - Unknown prose is never published on a shareable surface. Shareable
 //!   surfaces get the provider-class default explanation plus
 //!   [`PROVIDER_DETAIL_WITHHELD`]; the raw text, after the credential
-//!   redactor ([`local_raw_detail`]), is kept only in the owner-local
+//!   redactor and the personal-data pass (emails, echoed request data;
+//!   [`local_raw_detail`]), is kept only in the owner-local
 //!   `provider_raw_detail` field.
 //! - [`safe_error_type`] — provider error `type`/`code`, exact allowlist.
 //! - [`safe_request_id`] — provider request-id header, exact shape.
@@ -18,9 +19,25 @@
 //! locate raw prose (and to classify it); they publish it only through
 //! `ProviderError::with_provider_detail`.
 
+mod local_canonical;
+mod local_diagnostics;
+mod local_redact;
+#[cfg(test)]
+mod local_redact_tests;
+
+use base64::Engine as _;
 use haider_protocol::error::PROVIDER_DETAIL_WITHHELD;
+use regex::Regex;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 const REDACTED: &str = "[REDACTED]";
+
+#[allow(clippy::expect_used)]
+static JWT_CANDIDATES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[A-Za-z0-9_-]+={0,2}(?:\.[A-Za-z0-9_-]*={0,2}){2,}")
+        .expect("dotted credential candidates")
+});
 
 /// How one piece of provider prose may be published.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,11 +85,42 @@ pub(crate) fn classify_provider_prose_with(
 
 /// Owner-local rendering of unknown provider text: the shared output
 /// redactor plus the credential scanner run even though the text never
-/// leaves this machine. The protocol layer then removes control/bidi
-/// characters and bounds it.
+/// leaves this machine, then the personal-data pass
+/// ([`local_redact`]: email addresses and echoed request data). The
+/// protocol layer then bounds it.
 pub(crate) fn local_raw_detail(raw: &str) -> String {
-    let redacted = haider_tools::redact_output_text(raw);
-    redact_credentials(&redacted).unwrap_or_else(|| REDACTED.to_owned())
+    // Strip invisible separators before either secret scanner sees the text.
+    let neutral = haider_protocol::error::neutralize_local_text(raw);
+    let canonical = local_canonical::CanonicalText::new(&neutral);
+    canonical.project(
+        &canonical.text,
+        &scan_local_detail(&canonical.text, &canonical),
+    )
+}
+
+fn scan_local_detail(neutral: &str, canonical: &local_canonical::CanonicalText<'_>) -> String {
+    // Shield spans are collected with canonical offsets. Scheme values must
+    // be judged first without changing those offsets, so replace them only
+    // after URI spans have been selected; the URI shield skips scheme values.
+    let (shielded, benign_uris) = local_redact::shield_benign_uris(neutral, Some(canonical));
+    let shielded = local_redact::redact_scheme_tokens(&shielded);
+    let mail = local_redact::redact_email_addresses(&shielded);
+    let jwt = redact_jwt_credentials(&mail);
+    let credentials = haider_tools::redact_known_credentials(&jwt);
+    let labeled_tokens = local_redact::redact_labeled_tokens(&credentials);
+    let (context, mut values) = local_redact::shield_scanner_context(&labeled_tokens);
+    // Detect complete known credentials before the shared scanner can replace
+    // only a prefix and leave its now-unrecognizable suffix behind.
+    let credentials = redact_credentials(&context).unwrap_or_else(|| REDACTED.to_owned());
+    let numeric_metadata = local_redact::shield_timestamp_metadata(&credentials, &mut values);
+    // Judge complete atoms before scanning source-path components. Otherwise
+    // masking an ASCII prefix could leave an opaque combining-mark tail behind.
+    let redacted = haider_tools::redact_provider_diagnostic(&numeric_metadata);
+    let redacted = local_redact::redact_diagnostic_atoms(&redacted);
+    let redacted = local_redact::redact_prose_digits(&redacted);
+    let redacted = local_redact::restore_scanner_context(redacted, &values);
+    let redacted = local_redact::restore_benign_uris(redacted, &benign_uris);
+    local_redact::redact_local_personal_data(&redacted)
 }
 
 /// Provider error `type`/`code` values that may be published verbatim. Any
@@ -210,7 +258,8 @@ pub(crate) fn safe_error_type(value: &str) -> Option<&str> {
 }
 
 /// Publishes a provider request id only when it is a bounded `req_`/`req-`
-/// ASCII token (`[A-Za-z0-9_-]`) free of account markers.
+/// ASCII token (`[A-Za-z0-9_-]`) free of account markers and recognized
+/// credential formats.
 pub(crate) fn safe_request_id(value: &str) -> Option<&str> {
     (REQUEST_ID_BYTES.contains(&value.len())
         && REQUEST_ID_PREFIXES
@@ -219,8 +268,10 @@ pub(crate) fn safe_request_id(value: &str) -> Option<&str> {
         && !contains_marker(value, REQUEST_ID_ACCOUNT_MARKERS)
         && value
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
-    .then_some(value)
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        && !contains_credential_format(value)
+        && haider_tools::redact_known_credentials(value) == value)
+        .then_some(value)
 }
 
 fn contains_marker(value: &str, markers: &[&str]) -> bool {
@@ -292,6 +343,89 @@ enum CredentialCandidate {
     Introduced(CredentialStart),
     Word(usize),
     Quote(usize),
+    JwtWord(usize),
+}
+
+/// URI preservation and plain-text masking use the same complete tuple rule.
+pub(crate) fn contains_jwt_credential(value: &str) -> bool {
+    JWT_CANDIDATES.find_iter(value).any(|found| {
+        consume_credential_value(value, CredentialCandidate::JwtWord(found.start()), None)
+            .0
+            .is_some()
+    })
+}
+
+/// Keep structural tuple dots until URI classification has consumed them.
+pub(crate) fn trailing_jwt_credential_end(value: &str, punctuation_start: usize) -> Option<usize> {
+    if punctuation_start == value.len() {
+        return None;
+    }
+    JWT_CANDIDATES.find_iter(value).find_map(|found| {
+        if found.start() >= punctuation_start || found.end() <= punctuation_start {
+            return None;
+        }
+        let (start, end) =
+            consume_credential_value(value, CredentialCandidate::JwtWord(found.start()), None);
+        (start.is_some() && end > punctuation_start).then_some(end)
+    })
+}
+
+fn redact_jwt_credentials(detail: &str) -> String {
+    let mut output = String::with_capacity(detail.len());
+    let mut copied = 0;
+    for found in JWT_CANDIDATES.find_iter(detail) {
+        let (start, end) =
+            consume_credential_value(detail, CredentialCandidate::JwtWord(found.start()), None);
+        let Some(start) = start else { continue };
+        let atom = &detail[start.redact..end];
+        let known = haider_tools::redact_known_credentials(atom);
+        let prefix = &detail[start.redact..start.value];
+        // Preserve established marker renderings and the legacy word consumer.
+        // A partial three-segment match must not leave a longer tuple behind.
+        let complete = known
+            .strip_prefix(prefix)
+            .is_some_and(haider_tools::is_redaction_marker);
+        if complete || known == atom && contains_credential_format(atom) {
+            continue;
+        }
+        output.push_str(&detail[copied..start.redact]);
+        output.push_str(REDACTED);
+        copied = end;
+    }
+    output.push_str(&detail[copied..]);
+    output
+}
+
+/// Decode a bounded header, allowing JSON whitespace and unknown metadata.
+/// RawValue skips deep metadata without imposing Value's recursion limit.
+fn jwt_header_start(header: &str) -> Option<usize> {
+    const MAX_HEADER: usize = 16 * 1024;
+    let decoder = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    header.bytes().enumerate().find_map(|(start, byte)| {
+        // These are the possible first base64url characters of '{' or JSON
+        // whitespace. Check the original case, including headers in aliases.
+        if !matches!(byte, b'e' | b'I' | b'C' | b'D') {
+            return None;
+        }
+        let encoded = header[start..].trim_end_matches('=');
+        let prefix = decoder.decode(&encoded[..encoded.len().min(64)]).ok()?;
+        let first = prefix
+            .iter()
+            .find(|byte| !matches!(byte, b' ' | b'\r' | b'\n' | b'\t'));
+        if first.is_some_and(|byte| *byte != b'{') {
+            return None;
+        }
+        // Oversized plausible headers remain masked without unbounded decoding.
+        if encoded.len() > MAX_HEADER {
+            return Some(start);
+        }
+        let decoded = decoder.decode(encoded).ok()?;
+        let fields: HashMap<String, &serde_json::value::RawValue> =
+            serde_json::from_slice(&decoded).ok()?;
+        serde_json::from_str::<String>(fields.get("alg")?.get())
+            .is_ok()
+            .then_some(start)
+    })
 }
 
 fn credential_starts(detail: &str) -> Vec<CredentialStart> {
@@ -387,6 +521,14 @@ fn credential_spans(detail: &str) -> Vec<std::ops::Range<usize>> {
     spans
 }
 
+/// Apply the established prefix rules to one diagnostic atom before it can
+/// receive a public request-ID exemption.
+pub(crate) fn contains_credential_format(word: &str) -> bool {
+    consume_credential_value(word, CredentialCandidate::Word(0), None)
+        .0
+        .is_some()
+}
+
 // The only credential-value consumer. Discovery supplies raw input and candidate
 // offsets, never pre-trimmed words or selected quote contents. Prefix thresholds,
 // value starts, quote classification and value ends all belong to this function.
@@ -405,8 +547,11 @@ fn consume_credential_value(
         let jwt_separator = value.rmatch_indices('.').nth(1).map(|(offset, _)| offset);
         value.char_indices().find_map(|(start, _)| {
             let token = &value[start..];
-            ((token.starts_with("sk-") && token.len() >= 12)
-                || (token.starts_with("sess-") && token.len() >= 16)
+            ((token.starts_with("sk-")
+                && token.len() >= 12
+                && !local_redact::masked_credential_hint(token))
+                || ((token.starts_with("sess-") || token.starts_with("sess_"))
+                    && token.len() >= 16)
                 || (token.starts_with("akia")
                     && token[4..]
                         .bytes()
@@ -436,6 +581,50 @@ fn consume_credential_value(
     };
     let quoted_candidate = matches!(candidate, CredentialCandidate::Quote(_));
     let mut start = match candidate {
+        CredentialCandidate::JwtWord(offset) => {
+            let mut padding = 0;
+            let mut end = offset;
+            for byte in detail[offset..].bytes() {
+                match byte {
+                    b'.' => padding = 0,
+                    b'=' if padding < 2 => padding += 1,
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' if padding == 0 => {}
+                    _ => break,
+                }
+                end += 1;
+            }
+            let atom = &detail[offset..end];
+            let mut dots = atom.bytes().filter(|byte| *byte == b'.').count();
+            let mut label_start = offset;
+            for header in detail[offset..end].split('.') {
+                if dots < 2 {
+                    break;
+                }
+                if let Some(start) = jwt_header_start(header) {
+                    let mut candidate_end = end;
+                    let mut candidate_dots = dots;
+                    while candidate_dots > 2 && detail.as_bytes()[candidate_end - 1] == b'.' {
+                        candidate_end -= 1;
+                        candidate_dots -= 1;
+                    }
+                    if candidate_end - label_start - start >= 24 {
+                        return (
+                            Some(CredentialStart {
+                                introducer: label_start + start,
+                                value: label_start + start,
+                                redact: offset,
+                                authorization: false,
+                                assignment: false,
+                            }),
+                            candidate_end,
+                        );
+                    }
+                }
+                label_start += header.len() + 1;
+                dots -= 1;
+            }
+            return (None, end);
+        }
         CredentialCandidate::Introduced(start) => start,
         CredentialCandidate::Word(offset) => {
             let value = &detail[offset..];

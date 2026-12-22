@@ -1,0 +1,1174 @@
+{
+  "groups": {
+    "address": {
+      "canonical_full_value_visible": 1092,
+      "base_canonical_full_value_visible": 3120,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 1092
+    },
+    "auth-prose": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 48,
+      "introduced_over_mask": 28,
+      "address_mismatch": 0
+    },
+    "control": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "echo": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 96,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "json-label": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "known-credential": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "label": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 192,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "long-number": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 36,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "natural-auth-prose": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 3,
+      "introduced_over_mask": 3,
+      "address_mismatch": 0
+    },
+    "no-separator": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "operational-numbers": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 36,
+      "introduced_over_mask": 36,
+      "address_mismatch": 0
+    },
+    "prose": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "request-id": {
+      "canonical_full_value_visible": 3,
+      "base_canonical_full_value_visible": 3,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "request-id-boundary": {
+      "canonical_full_value_visible": 48,
+      "base_canonical_full_value_visible": 16,
+      "introduced_canonical_full_value_visible": 32,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "scheme": {
+      "canonical_full_value_visible": 192,
+      "base_canonical_full_value_visible": 168,
+      "introduced_canonical_full_value_visible": 96,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "sixteen-observations": {
+      "canonical_full_value_visible": 16,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 8,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "spacing-class": {
+      "canonical_full_value_visible": 792,
+      "base_canonical_full_value_visible": 1368,
+      "introduced_canonical_full_value_visible": 132,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "uri-secret": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "wave-interaction": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 48,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 0,
+      "introduced_over_mask": 0,
+      "address_mismatch": 0
+    },
+    "wave-route": {
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 0,
+      "introduced_canonical_full_value_visible": 0,
+      "over_mask": 28,
+      "introduced_over_mask": 7,
+      "address_mismatch": 0
+    }
+  },
+  "spacing": [
+    {
+      "scheme": "Bearer",
+      "separator": "space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "two-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "three-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "space-tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "tab-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "LF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "CR",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "CRLF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "LF-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "VT",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "FF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "two-NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "two-EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Bearer",
+      "separator": "two-line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "bearer",
+      "separator": "two-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "three-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "space-tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "tab-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "LF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "CR",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "bearer",
+      "separator": "CRLF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "LF-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "VT",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "bearer",
+      "separator": "FF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "bearer",
+      "separator": "NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "bearer",
+      "separator": "two-NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "bearer",
+      "separator": "two-EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "bearer",
+      "separator": "line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "bearer",
+      "separator": "two-line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "two-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "three-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "space-tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "tab-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "LF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "CR",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "CRLF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "LF-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 10,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "VT",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "FF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "two-NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "two-EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "BEARER",
+      "separator": "two-line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 4
+    },
+    {
+      "scheme": "Token",
+      "separator": "space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "two-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "three-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "space-tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "tab-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "LF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "CR",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "CRLF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "LF-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "VT",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "FF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "two-NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "two-EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Token",
+      "separator": "two-line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "two-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "three-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "space-tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "tab-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "LF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "CR",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "CRLF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "LF-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "VT",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "FF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "two-NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "two-EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "token",
+      "separator": "two-line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "two-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "three-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "space-tab",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "tab-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "LF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "CR",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "CRLF",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "LF-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "VT",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "FF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "two-NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "two-EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "TOKEN",
+      "separator": "two-line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 12,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "two-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "three-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "tab",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "space-tab",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "tab-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "LF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "CR",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "CRLF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "LF-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 14,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "VT",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "FF",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "two-NBSP",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "two-EM-space",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    },
+    {
+      "scheme": "Basic",
+      "separator": "two-line-separator",
+      "rows": 18,
+      "canonical_full_value_visible": 0,
+      "base_canonical_full_value_visible": 8,
+      "introduced_canonical_full_value_visible": 0
+    }
+  ]
+}

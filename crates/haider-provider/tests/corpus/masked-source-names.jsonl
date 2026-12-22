@@ -1,0 +1,232 @@
+{"id": "r3-01308", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-01309", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-01310", "reason": "fullwidth", "expected": "Provider error: [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-01326", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-01327", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-01328", "reason": "fullwidth", "expected": "Provider error: [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-01344", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-01345", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-01346", "reason": "fullwidth", "expected": "Provider error: [REDACTED:high_entropy] (source.rs:42:19)"}
+{"id": "r3-02076", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02077", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02078", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02094", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02095", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02096", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02112", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02113", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02114", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02130", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02131", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02132", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02148", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02149", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02150", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02166", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02167", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02168", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02184", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02185", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02186", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02202", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02203", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r3-02204", "reason": "fullwidth", "expected": "Frame: [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01793", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01794", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01795", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01796", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01797", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01808", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01809", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01810", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01811", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01812", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01823", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01824", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01825", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01826", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01827", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01838", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01839", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01840", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01841", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01842", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01853", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01854", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01855", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01856", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01857", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01871", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01886", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01898", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01899", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01900", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01901", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01902", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01908", "reason": "nfkc-unstable", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01909", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01910", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01911", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01912", "reason": "nfkc-unstable", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01913", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01914", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01915", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01916", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01917", "reason": "homoglyph-prefix", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01918", "reason": "nfkc-unstable", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01919", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01920", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01921", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01922", "reason": "nfkc-unstable", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01958", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01959", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01960", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01961", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01962", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01973", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01974", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01975", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01976", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01977", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01988", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01989", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01990", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01991", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-01992", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-02003", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-02004", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-02005", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-02006", "reason": "fullwidth", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "r4-02007", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "source-0294", "reason": "mixed-script", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0295", "reason": "mixed-script", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0296", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0301", "reason": "encoded-form-of-one-of-these", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0302", "reason": "encoded-form-of-one-of-these", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0303", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0308", "reason": "encoded-form-of-one-of-these", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0309", "reason": "encoded-form-of-one-of-these", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0310", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0315", "reason": "mixed-script", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0316", "reason": "mixed-script", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0317", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0322", "reason": "encoded-form-of-one-of-these", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0323", "reason": "encoded-form-of-one-of-these", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0324", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0329", "reason": "encoded-form-of-one-of-these", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0330", "reason": "encoded-form-of-one-of-these", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0331", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0336", "reason": "mixed-script", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0337", "reason": "mixed-script", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0338", "reason": "mixed-script", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0343", "reason": "encoded-form-of-one-of-these", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0344", "reason": "encoded-form-of-one-of-these", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0345", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0350", "reason": "encoded-form-of-one-of-these", "expected": "Provider error in [REDACTED:high_entropy]"}
+{"id": "source-0351", "reason": "encoded-form-of-one-of-these", "expected": "Symbol: [REDACTED:high_entropy]"}
+{"id": "source-0352", "reason": "encoded-form-of-one-of-these", "expected": "at [REDACTED:high_entropy] (provider.js:42:19)"}
+{"id": "source-0507", "reason": "mixed-script", "expected": "File \"provider.py\", line 42, in [REDACTED:high_entropy]"}
+{"id": "source-0508", "reason": "encoded-form-of-one-of-these", "expected": "%20%20File%20%22provider.py%22%2C%20line%2042%2C%20in%20[REDACTED:high_entropy]"}
+{"id": "source-0509", "reason": "encoded-form-of-one-of-these", "expected": "\\u0020\\u0020\\u0046\\u0069\\u006c\\u0065\\u0020\\u0022\\u0070\\u0072\\u006f\\u0076\\u0069\\u0064\\u0065\\u0072\\u002e\\u0070\\u0079\\u0022\\u002c\\u0020\\u006c\\u0069\\u006e\\u0065\\u0020\\u0034\\u0032\\u002c\\u0020\\u0069\\u006e\\u0020[REDACTED:high_entropy]"}
+{"id": "source-0510", "reason": "mixed-script", "expected": "File \"provider.py\", line 42, in [REDACTED:high_entropy]"}
+{"id": "source-0511", "reason": "encoded-form-of-one-of-these", "expected": "%20%20File%20%22provider.py%22%2C%20line%2042%2C%20in%20[REDACTED:high_entropy]"}
+{"id": "source-0512", "reason": "encoded-form-of-one-of-these", "expected": "\\u0020\\u0020\\u0046\\u0069\\u006c\\u0065\\u0020\\u0022\\u0070\\u0072\\u006f\\u0076\\u0069\\u0064\\u0065\\u0072\\u002e\\u0070\\u0079\\u0022\\u002c\\u0020\\u006c\\u0069\\u006e\\u0065\\u0020\\u0034\\u0032\\u002c\\u0020\\u0069\\u006e\\u0020[REDACTED:high_entropy]"}
+{"id": "source-0513", "reason": "mixed-script", "expected": "File \"provider.py\", line 42, in [REDACTED:high_entropy]"}
+{"id": "source-0514", "reason": "encoded-form-of-one-of-these", "expected": "%20%20File%20%22provider.py%22%2C%20line%2042%2C%20in%20[REDACTED:high_entropy]"}
+{"id": "source-0515", "reason": "encoded-form-of-one-of-these", "expected": "\\u0020\\u0020\\u0046\\u0069\\u006c\\u0065\\u0020\\u0022\\u0070\\u0072\\u006f\\u0076\\u0069\\u0064\\u0065\\u0072\\u002e\\u0070\\u0079\\u0022\\u002c\\u0020\\u006c\\u0069\\u006e\\u0065\\u0020\\u0034\\u0032\\u002c\\u0020\\u0069\\u006e\\u0020[REDACTED:high_entropy]"}
+{"id": "supp-00004", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00010", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00016", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00022", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00028", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00034", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00036", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00037", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00038", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00039", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00040", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00041", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00042", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00043", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00044", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00045", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00046", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00047", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00048", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00049", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00050", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00051", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00052", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00053", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00058", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00064", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00070", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00076", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00078", "reason": "homoglyph-prefix", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00079", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00080", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00081", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00082", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00083", "reason": "homoglyph-prefix", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00084", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00085", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00086", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00087", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00088", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00089", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00090", "reason": "homoglyph-prefix", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00091", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00092", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00093", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00094", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00095", "reason": "homoglyph-prefix", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00096", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00097", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00098", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00099", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00100", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00101", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00106", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00112", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00114", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00115", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00116", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00117", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00118", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00119", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00120", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00121", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00122", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00123", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00124", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00125", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00126", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00127", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00128", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00129", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00130", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00131", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00132", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00133", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00134", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00135", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00136", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00137", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00138", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00139", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00140", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00141", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00142", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00143", "reason": "nfkc-unstable", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00144", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00145", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00146", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00147", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00148", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00149", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00150", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00151", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00152", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00153", "reason": "encoded-form-of-one-of-these", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00154", "reason": "fullwidth", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}
+{"id": "supp-00155", "reason": "mixed-script", "expected": "Function [REDACTED:high_entropy] (provider.py:42)"}

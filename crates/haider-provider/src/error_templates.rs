@@ -18,7 +18,7 @@
 //! | `{duration}`   | provider retry delay such as `2s`, `39.844676573s`, `6m0s` (<= 9 fractional digits) | verbatim |
 //! | `{quota_lines}`| 1–8 Gemini `* Quota exceeded for metric: …` lines: closed-list metric, integer limit, corroborated model | verbatim |
 //! | `{rate_unit}`  | closed set of OpenAI rate-limit units                     | verbatim             |
-//! | `{request_id}` | equals the captured request-id header; else `safe_request_id`, <= 64 B | verbatim |
+//! | `{request_id}` | `safe_request_id`; equals the captured header when present, else <= 64 B | verbatim |
 //! | `{api_version}`| `v1`, `v1beta`, `v1alpha`, `v1beta1`                      | verbatim             |
 //! | `{method}`     | closed set of Gemini RPC method names                     | verbatim             |
 //! | `{tool_call_id}` | a tool-call id present in this request                 | verbatim             |
@@ -725,7 +725,9 @@ impl Slot {
                     .to_owned()
             }
             Self::RateUnit => alternation(RATE_UNITS),
-            Self::RequestId => r"req[_-][A-Za-z0-9_-]{1,60}".to_owned(),
+            // Up to the structured 128-byte bound; `request_id_corroborated`
+            // keeps the 64-byte limit for ids Haider did not capture.
+            Self::RequestId => r"req[_-][A-Za-z0-9_-]{1,124}".to_owned(),
             Self::ApiVersion => alternation(API_VERSIONS),
             Self::Method => alternation(GEMINI_METHODS),
             Self::AccountId => r"[A-Za-z0-9_-]{1,96}".to_owned(),
@@ -818,7 +820,7 @@ fn alternation(options: &[&str]) -> String {
 
 /// Gemini quota metrics that may appear in a `{quota_lines}` slot. Source:
 /// Gemini API rate-limit docs and google-gemini/gemini-cli#13112.
-const GEMINI_QUOTA_METRICS: &[&str] = &[
+pub(crate) const GEMINI_QUOTA_METRICS: &[&str] = &[
     "generativelanguage.googleapis.com/generate_content_free_tier_requests",
     "generativelanguage.googleapis.com/generate_content_free_tier_input_token_count",
     "generativelanguage.googleapis.com/generate_content_paid_tier_requests",

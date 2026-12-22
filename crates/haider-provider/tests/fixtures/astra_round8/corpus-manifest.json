@@ -1,0 +1,27 @@
+{
+  "rows": 7507,
+  "distinct_inputs": 7485,
+  "sha256": "d4af8c12a44f43394100ba0728e691358dfa5eee8cfb2bd6a4300dddf1411e2c",
+  "groups": {
+    "address": 3120,
+    "auth-prose": 132,
+    "control": 200,
+    "echo": 96,
+    "json-label": 60,
+    "known-credential": 48,
+    "label": 360,
+    "long-number": 36,
+    "natural-auth-prose": 7,
+    "no-separator": 42,
+    "operational-numbers": 48,
+    "prose": 480,
+    "request-id": 14,
+    "request-id-boundary": 48,
+    "scheme": 360,
+    "sixteen-observations": 16,
+    "spacing-class": 2268,
+    "uri-secret": 60,
+    "wave-interaction": 84,
+    "wave-route": 28
+  }
+}

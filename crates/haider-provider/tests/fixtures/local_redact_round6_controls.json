@@ -1,0 +1,746 @@
+[
+  {
+    "name": "diag-00",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Payload Too Large at api.example.com"
+  },
+  {
+    "name": "diag-01",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Insufficient Storage at api.example.com"
+  },
+  {
+    "name": "diag-02",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Loop Detected at gateway.example.com"
+  },
+  {
+    "name": "diag-03",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Amazon Bedrock at bedrock-runtime.us-east-1.amazonaws.com"
+  },
+  {
+    "name": "diag-04",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Azure OpenAI at myres.openai.azure.com"
+  },
+  {
+    "name": "diag-05",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Gemini Flash at generativelanguage.googleapis.com"
+  },
+  {
+    "name": "diag-06",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Mistral Medium at api.mistral.ai"
+  },
+  {
+    "name": "diag-07",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Groq Cloud at api.groq.com"
+  },
+  {
+    "name": "diag-08",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Together Inference at api.together.xyz"
+  },
+  {
+    "name": "diag-09",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Fireworks Serverless at api.fireworks.ai"
+  },
+  {
+    "name": "diag-10",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Cohere Command at api.cohere.com"
+  },
+  {
+    "name": "diag-11",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "DeepSeek Reasoner at api.deepseek.com"
+  },
+  {
+    "name": "diag-12",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Vertex Endpoint at us-central1-aiplatform.googleapis.com"
+  },
+  {
+    "name": "diag-13",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Precondition Required at api.example.com"
+  },
+  {
+    "name": "diag-14",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Gone Away at api.example.com"
+  },
+  {
+    "name": "diag-15",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Quota Exhausted at api.example.com"
+  },
+  {
+    "name": "diag-16",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Network Unreachable at api.example.com"
+  },
+  {
+    "name": "diag-17",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Stream Closed at api.example.com"
+  },
+  {
+    "name": "diag-18",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Socket Hangup at api.example.com"
+  },
+  {
+    "name": "diag-19",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Edge Proxy at api.example.com"
+  },
+  {
+    "name": "diag-20",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Tool Execution Failed at api.example.com"
+  },
+  {
+    "name": "diag-21",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Upstream Reset at api.example.com"
+  },
+  {
+    "name": "diag-22",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "httpx.ReadTimeout at api.openai.com"
+  },
+  {
+    "name": "diag-23",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "httpx.ConnectTimeout at api.anthropic.com"
+  },
+  {
+    "name": "diag-24",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "httpcore.PoolTimeout at api.openai.com"
+  },
+  {
+    "name": "diag-25",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "grpc.StatusCode.UNAVAILABLE at generativelanguage.googleapis.com"
+  },
+  {
+    "name": "diag-26",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "websockets.ConnectionClosed at api.openai.com"
+  },
+  {
+    "name": "diag-27",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "kotlinx.coroutines.TimeoutCancellation at api.example.com"
+  },
+  {
+    "name": "diag-28",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Retry budget exhausted at api.example.com"
+  },
+  {
+    "name": "diag-29",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Content Filter at api.openai.com"
+  },
+  {
+    "name": "diag-30",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Safety Settings at generativelanguage.googleapis.com"
+  },
+  {
+    "name": "diag-31",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Billing Hold at api.openai.com"
+  },
+  {
+    "name": "diag-32",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Token Bucket at gateway.example.com"
+  },
+  {
+    "name": "diag-33",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Account Suspended at api.example.com"
+  },
+  {
+    "name": "diag-34",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Org Policy at api.example.com"
+  },
+  {
+    "name": "diag-35",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Rate Limiter at api.example.com"
+  },
+  {
+    "name": "diag-36",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "request_timeout at api.example.com"
+  },
+  {
+    "name": "diag-37",
+    "group": "DIAG",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Error: boom\n    at async Promise.all (index 0)"
+  },
+  {
+    "name": "real-00",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "This model's maximum context length is 128000 tokens. However, your messages resulted in 130512 tokens. Please reduce the length of the messages."
+  },
+  {
+    "name": "real-01",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "The model `gpt-5-mini` does not exist or you do not have access to it."
+  },
+  {
+    "name": "real-02",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "You exceeded your current quota, please check your plan and billing details. For more information on this error, read the docs: https://platform.openai.com/docs/guides/error-codes/api-errors."
+  },
+  {
+    "name": "real-03",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Invalid value for 'reasoning_effort': 'ultra'. Supported values are: 'low', 'medium', and 'high'."
+  },
+  {
+    "name": "real-04",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."
+  },
+  {
+    "name": "real-05",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Invalid 'messages[2].tool_calls[0].id': string too long. Expected a string with maximum length 40, but got a string with length 64 instead."
+  },
+  {
+    "name": "real-06",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Country, region, or territory not supported"
+  },
+  {
+    "name": "real-07",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "The server had an error while processing your request. Sorry about that!"
+  },
+  {
+    "name": "real-08",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o in organization on tokens per min (TPM): Limit 30000, Used 29854, Requested 1200. Please try again in 2.108s.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+  },
+  {
+    "name": "real-09",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Request too large for gpt-4o on tokens per min (TPM): Limit 30000, Requested 41234. The input or output tokens must be reduced in order to run successfully. Visit https://platform.openai.com/account/rate-limits to learn more."
+  },
+  {
+    "name": "real-10",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "prompt is too long: 210345 tokens > 200000 maximum"
+  },
+  {
+    "name": "real-11",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "messages.1.content.0.tool_use.id: String should match pattern '^[a-zA-Z0-9_-]+$'"
+  },
+  {
+    "name": "real-12",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."
+  },
+  {
+    "name": "real-13",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "max_tokens: 64000 > 32000, which is the maximum allowed number of output tokens for claude-opus-4-1-20250805"
+  },
+  {
+    "name": "real-14",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "This organization has been disabled."
+  },
+  {
+    "name": "real-15",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Number of request tokens has exceeded your per-minute rate limit (https://docs.anthropic.com/en/api/rate-limits); see the response headers for current usage. Please reduce the prompt length or the maximum tokens requested, or try again later. You may also contact sales at https://www.anthropic.com/contact-sales to discuss your options for a rate limit increase."
+  },
+  {
+    "name": "real-16",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "messages: text content blocks must be non-empty"
+  },
+  {
+    "name": "real-17",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "`temperature` and `top_p` cannot both be specified for this model. Please use only one."
+  },
+  {
+    "name": "real-18",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "invalid x-api-key"
+  },
+  {
+    "name": "real-19",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "OAuth token has expired. Please obtain a new token or refresh your existing token."
+  },
+  {
+    "name": "real-20",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Invalid bearer token"
+  },
+  {
+    "name": "real-21",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "This credential is only authorized for use with Claude Code and cannot be used for other API requests."
+  },
+  {
+    "name": "real-22",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'messages.0.content: Input should be a valid list'}, 'request_id': 'req_011CUoQ8n7GZmxk1QzWkJ7Ve'}"
+  },
+  {
+    "name": "real-23",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Overloaded"
+  },
+  {
+    "name": "real-24",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "API key not valid. Please pass a valid API key."
+  },
+  {
+    "name": "real-25",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "API key expired. Please renew the API key."
+  },
+  {
+    "name": "real-26",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project."
+  },
+  {
+    "name": "real-27",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Resource has been exhausted (e.g. check quota)."
+  },
+  {
+    "name": "real-28",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "The model is overloaded. Please try again later."
+  },
+  {
+    "name": "real-29",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "User location is not supported for the API use."
+  },
+  {
+    "name": "real-30",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "* GenerateContentRequest.contents[1].parts[0].function_response.name: Name cannot be empty."
+  },
+  {
+    "name": "real-31",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/usage?tab=rate-limit."
+  },
+  {
+    "name": "real-32",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Please retry in 41.866419744s."
+  },
+  {
+    "name": "real-33",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-2.5-pro"
+  },
+  {
+    "name": "real-34",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Unauthorized"
+  },
+  {
+    "name": "real-35",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Requests rate limit exceeded"
+  },
+  {
+    "name": "real-36",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Insufficient Balance"
+  },
+  {
+    "name": "real-37",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Authentication Fails, Your api key: ****abcd is invalid"
+  },
+  {
+    "name": "real-38",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Incorrect API key provided: xai-****qo14. You can obtain an API key from https://console.x.ai."
+  },
+  {
+    "name": "real-39",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "No endpoints found that support tool use. To learn more about provider routing, visit: https://openrouter.ai/docs/provider-routing"
+  },
+  {
+    "name": "real-40",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "User not found."
+  },
+  {
+    "name": "real-41",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "This model is not available in your region."
+  },
+  {
+    "name": "real-42",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "The API deployment for this resource does not exist. If you created the deployment within the last 5 minutes, please wait a moment and try again."
+  },
+  {
+    "name": "real-43",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource."
+  },
+  {
+    "name": "real-44",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Input validation error: `inputs` tokens + `max_new_tokens` must be <= 32769. Given: 31000 `inputs` tokens and 2000 `max_new_tokens`"
+  },
+  {
+    "name": "real-45",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "The security token included in the request is invalid."
+  },
+  {
+    "name": "real-46",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "The provided model identifier is invalid."
+  },
+  {
+    "name": "real-47",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Too many tokens, please wait before trying again."
+  },
+  {
+    "name": "real-48",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Model is getting throttled. Try your request again."
+  },
+  {
+    "name": "real-49",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "HTTPSConnectionPool(host='api.openai.com', port=443): Max retries exceeded with url: /v1/chat/completions (Caused by NewConnectionError('<urllib3.connection.HTTPSConnection object at 0x10f3c2d90>: Failed to establish a new connection: [Errno 61] Connection refused'))"
+  },
+  {
+    "name": "real-50",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "TypeError: fetch failed\n    at node:internal/deps/undici/undici:13502:13\n    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at async OpenAI.makeRequest (/app/node_modules/openai/core.js:316:9)"
+  },
+  {
+    "name": "real-51",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "error sending request for url (https://api.anthropic.com/v1/messages): operation timed out"
+  },
+  {
+    "name": "real-52",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "Post \"https://api.openai.com/v1/responses\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)"
+  },
+  {
+    "name": "real-53",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "request to https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse failed, reason: socket hang up"
+  },
+  {
+    "name": "real-ollama-local",
+    "group": "REAL",
+    "expect": "keep",
+    "secrets": [],
+    "must": [],
+    "input": "error sending request for url (http://localhost:11434/api/chat): Connection refused"
+  }
+]

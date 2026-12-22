@@ -4,11 +4,16 @@
 //! bytes only through owner-authorized CAS artifacts; this module produces the
 //! first-send preview and never rewrites durable history.
 
+pub mod frames;
+
 use base64::Engine as _;
 use regex::Regex;
+use std::borrow::Cow;
 use std::ops::Range;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
+use unicode_normalization::UnicodeNormalization;
+use unicode_script::{Script, UnicodeScript};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RedactedText {
@@ -79,7 +84,7 @@ pub(crate) fn explicit_read_redacted_spans(path: &Path, input: &str) -> Explicit
             } else {
                 vec![RawRedaction {
                     raw: 0..input.len(),
-                    marker: "[REDACTED:sensitive_file]",
+                    marker: SENSITIVE_FILE_MARKER,
                 }]
             },
             whole_file: true,
@@ -134,6 +139,9 @@ pub fn redact_lockdown_text(input: &str) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RedactionPolicy {
     Standard,
+    ProviderDiagnostic,
+    KnownCredentials,
+    UnstableIdentifier,
     ExplicitPath,
     Lockdown,
 }
@@ -164,6 +172,34 @@ pub fn redact_output_text(input: &str) -> String {
     redact_private_key_lines(input).text
 }
 
+/// Keep complete source frames eligible for dictionary-based class names.
+/// Other tool output and explicit reads retain their own identifier rules.
+pub fn redact_provider_diagnostic(input: &str) -> String {
+    redact_lines(input, RedactionPolicy::ProviderDiagnostic).text
+}
+
+/// Judge a normalization-changed atom without a source exception. The
+/// shorter whole-line rule applies only when the atom really owns the line.
+pub fn redact_unstable_identifier(input: &str, standalone: bool) -> String {
+    if !standalone && !identifier_candidate_regex().is_some_and(|regex| regex.is_match(input)) {
+        return input.to_owned();
+    }
+    redact_lines(input, RedactionPolicy::UnstableIdentifier).text
+}
+
+/// Recognized credential formats, without assignment or entropy rules. Run this
+/// before preserving diagnostic context so that labels and public request IDs
+/// cannot hide a private-key block or a vendor credential from later scans.
+/// This is a preliminary pass; callers still need their normal output redactor.
+pub fn redact_known_credentials(input: &str) -> String {
+    redact_with_state(
+        input,
+        RedactionPolicy::KnownCredentials,
+        &mut QuotedValue::default(),
+    )
+    .text
+}
+
 /// A durable workspace receipt must not publish a raw path or a digest of a
 /// file that an explicit read would hide. The caller can report an incomplete
 /// receipt instead of exporting a guessable identity for that entry.
@@ -176,6 +212,7 @@ pub fn workspace_receipt_path_sensitive(path: &Path) -> bool {
 
 /// Marker that replaces a path the agent must not learn verbatim.
 pub(crate) const SENSITIVE_PATH_MARKER: &str = "[REDACTED:sensitive_path]";
+const SENSITIVE_FILE_MARKER: &str = "[REDACTED:sensitive_file]";
 
 /// Whether a path returned to an agent must be replaced by the marker. The
 /// receipt detector also catches credential assignments embedded in
@@ -517,9 +554,7 @@ fn redact_with_state_spans(
     let mut cursor = 0;
     let mut replacements = 0usize;
     for span in spans {
-        if span.start < cursor {
-            continue;
-        }
+        debug_assert!(cursor <= span.start);
         output.push_str(&input[cursor..span.start]);
         output.push_str(span.kind.marker());
         if let Some(raw_spans) = raw_spans.as_deref_mut() {
@@ -569,9 +604,7 @@ pub(crate) fn redact_text_bounded(input: &str, max_bytes: usize) -> BoundedRedac
     let mut full_len = 0usize;
     let mut prefix_complete = true;
     for span in spans {
-        if span.start < cursor {
-            continue;
-        }
+        debug_assert!(cursor <= span.start);
         let plain = &input[cursor..span.start];
         if prefix_complete {
             prefix_complete = push_bounded(&mut output, plain, max_bytes);
@@ -597,7 +630,38 @@ pub(crate) fn redact_text_bounded(input: &str, max_bytes: usize) -> BoundedRedac
     }
 }
 
+/// Keep masks disjoint and ordered by byte offset. More specific classifiers
+/// run first. A later match can straddle several of their masks, so insert
+/// every gap, including the suffix after the last intersection.
+fn mask_uncovered(spans: &mut Vec<Span>, mut value: Span, policy: RedactionPolicy) {
+    let mut index = spans.partition_point(|span| span.end <= value.start);
+    while let Some(&next) = spans.get(index)
+        && next.start < value.end
+    {
+        // Lockdown's frozen classifier discards an intersecting match.
+        if policy == RedactionPolicy::Lockdown {
+            return;
+        }
+        if value.start < next.start {
+            spans.insert(
+                index,
+                Span {
+                    end: next.start,
+                    ..value
+                },
+            );
+            index += 1;
+        }
+        value.start = next.end;
+        index += 1;
+    }
+    if value.start < value.end {
+        spans.insert(index, value);
+    }
+}
+
 fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValue) -> Vec<Span> {
+    let continuing_quote = quoted.active();
     let mut spans = Vec::new();
     if let Some(regex) = private_key_regex() {
         for found in regex.find_iter(input) {
@@ -608,19 +672,16 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
             });
         }
     }
+    // A concrete vendor format outranks the containing field, but an
+    // unparsed JWT lookalike carries less information than that field.
+    let mut generic = Vec::new();
     if let Some(regex) = if policy == RedactionPolicy::Lockdown {
         known_secret_regex()
     } else {
         extended_secret_regex()
     } {
         for found in regex.find_iter(input) {
-            if spans
-                .iter()
-                .any(|span| found.start() < span.end && span.start < found.end())
-            {
-                continue;
-            }
-            spans.push(Span {
+            let span = Span {
                 start: found.start(),
                 end: found.end(),
                 kind: if policy == RedactionPolicy::Lockdown {
@@ -628,86 +689,44 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
                 } else {
                     default_known_kind(found.as_str())
                 },
-            });
-        }
-    }
-    // Explicit secret context wins even if the value resembles a digest or
-    // a path. Lockdown retains its historical classifier byte-for-byte.
-    if policy != RedactionPolicy::Lockdown
-        && let Some(regex) = url_userinfo_regex()
-    {
-        for captures in regex.captures_iter(input) {
-            if let Some(found) = captures.get(1) {
-                if spans.iter().any(|span| {
-                    span.kind != SecretKind::HighEntropy
-                        && span.kind != SecretKind::SecretValue
-                        && span.start == found.start()
-                        && span.end == found.end()
-                }) {
-                    continue;
-                }
-                if !spans.iter().any(|span| {
-                    span.kind == SecretKind::PrivateKey
-                        && found.start() < span.end
-                        && span.start < found.end()
-                }) {
-                    spans.retain(|span| found.start() >= span.end || span.start >= found.end());
-                    spans.push(Span {
-                        start: found.start(),
-                        end: found.end(),
-                        kind: SecretKind::Password,
-                    });
-                }
+            };
+            if matches!(span.kind, SecretKind::HighEntropy | SecretKind::SecretValue) {
+                generic.push(span);
+            } else {
+                mask_uncovered(&mut spans, span, policy);
             }
         }
     }
-    if policy != RedactionPolicy::Lockdown {
+    let mut userinfo = Vec::new();
+    if !matches!(
+        policy,
+        RedactionPolicy::Lockdown | RedactionPolicy::KnownCredentials
+    ) {
+        if let Some(regex) = url_userinfo_regex() {
+            for captures in regex.captures_iter(input) {
+                if let (Some(url), Some(password)) = (captures.get(0), captures.get(1)) {
+                    userinfo.push(url.start()..password.start());
+                    mask_uncovered(
+                        &mut spans,
+                        Span {
+                            start: password.start(),
+                            end: password.end(),
+                            kind: SecretKind::Password,
+                        },
+                        policy,
+                    );
+                }
+            }
+        }
         for span in secret_assignment_spans(input, quoted) {
-            // Keep a concrete known format's marker. An invalid JWT-shaped
-            // value is only generic entropy or secret context, so a more
-            // specific assignment field still wins.
-            if spans.iter().any(|other| {
-                other.kind != SecretKind::PrivateKey
-                    && other.kind != SecretKind::HighEntropy
-                    && other.kind != SecretKind::SecretValue
-                    && other.start == span.start
-                    && other.end == span.end
-            }) {
-                continue;
-            }
-            // Mask the union when a credential assignment and a PEM block
-            // overlap. In particular, a value beginning at the PEM header
-            // must never replace the block with a shorter assignment span;
-            // a quote extending beyond the PEM end must stay hidden too.
-            let pem_union = spans
-                .iter()
-                .filter(|other| {
-                    other.kind == SecretKind::PrivateKey
-                        && span.start < other.end
-                        && other.start < span.end
-                })
-                .fold(None, |union: Option<Span>, other| {
-                    let current = union.unwrap_or(span);
-                    Some(Span {
-                        start: current.start.min(other.start),
-                        end: current.end.max(other.end),
-                        kind: SecretKind::PrivateKey,
-                    })
-                });
-            if let Some(pem_union) = pem_union {
-                spans.retain(|other| pem_union.start >= other.end || other.start >= pem_union.end);
-                push_secret_lines(
-                    &mut spans,
-                    input,
-                    pem_union.start,
-                    pem_union.end,
-                    SecretKind::PrivateKey,
-                );
-                continue;
-            }
-            spans.retain(|other| span.start >= other.end || other.start >= span.end);
-            spans.push(span);
+            mask_uncovered(&mut spans, span, policy);
         }
+    }
+    for span in generic {
+        mask_uncovered(&mut spans, span, policy);
+    }
+    if policy == RedactionPolicy::KnownCredentials {
+        return spans;
     }
     let candidates = if policy == RedactionPolicy::Lockdown {
         entropy_candidate_regex()
@@ -715,50 +734,130 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
         identifier_candidate_regex()
     };
     if let Some(regex) = candidates {
+        let frames: Vec<_> = if policy == RedactionPolicy::ProviderDiagnostic {
+            frames::source_frames(input).collect()
+        } else {
+            Vec::new()
+        };
         for found in regex.find_iter(input) {
-            if spans
-                .iter()
-                .any(|span| found.start() < span.end && span.start < found.end())
-                || !looks_high_entropy(found.as_str())
+            // Lockdown has always masked the regex match itself. Expanding
+            // it through punctuation also hides surrounding labels and lines.
+            let (atom_start, atom_end) = if policy == RedactionPolicy::Lockdown {
+                (found.start(), found.end())
+            } else {
+                whole_identifier_atom(input, found.start(), found.end())
+            };
+            // The URL and the lint name are distinct parts of a compiler
+            // help line. Keep the link subject to the ordinary entropy scan.
+            let lint_link = policy == RedactionPolicy::Standard
+                && clippy_lint_link(&input[atom_start..atom_end]);
+            // An escaped line break can push the lint over the regex length
+            // threshold. The complete link grammar validates the lint itself.
+            if lint_link && input[atom_start..found.start()].ends_with('#') {
+                continue;
+            }
+            let atom_end = if lint_link && input[found.end()..atom_end].starts_with('#') {
+                found.end()
+            } else {
+                atom_end
+            };
+            let atom = &input[atom_start..atom_end];
+            // Preserve a complete emitted marker through another entropy scan.
+            // Unknown kinds and opaque continuations fail this exact check.
+            let existing_marker = input
+                .get(atom_start.saturating_sub(1)..atom_end.saturating_add(1))
+                .is_some_and(is_redaction_marker);
+            // Protected spans do not establish exception boundaries. Keep
+            // their markers intact when masking the adjacent opaque text.
+            let protected = |ch| matches!(ch, '\u{e000}'..='\u{e003}');
+            let start = input[atom_start..found.start()]
+                .char_indices()
+                .rev()
+                .find(|(_, ch)| protected(*ch))
+                .map_or(atom_start, |(offset, ch)| {
+                    atom_start + offset + ch.len_utf8()
+                });
+            let end = found.end()
+                + input[found.end()..atom_end]
+                    .find(protected)
+                    .unwrap_or(atom_end - found.end());
+            if !looks_high_entropy(found.as_str())
                 || (policy != RedactionPolicy::Lockdown
-                    && (is_non_secret_carrier(found.as_str(), policy)
-                        || is_public_run_id(&input[..found.start()], found.as_str())))
+                    && (existing_marker
+                        || is_non_secret_carrier(&input[..atom_start], atom, policy)
+                        || is_public_run_id(&input[..atom_start], atom)
+                        || frames
+                            .iter()
+                            .any(|frame| frame.symbol == (atom_start..atom_end))
+                            && source_identifier(atom, true)))
             {
                 continue;
             }
-            spans.push(Span {
-                start: found.start(),
-                end: found.end(),
-                kind: SecretKind::HighEntropy,
-            });
+
+            // Widen isolated opaque identifiers as before. If that would
+            // swallow a neighbouring field, keep the match's own bounds.
+            // Only actual masked bytes can cover any part of that match.
+            let index = spans.partition_point(|span| span.end <= start);
+            let mut range = if spans.get(index).is_some_and(|span| span.start < end) {
+                found.range()
+            } else {
+                start..end
+            };
+            // The entropy alphabet includes "://". When the match starts
+            // at a parsed URL and runs into its password, the scheme and
+            // username remain public. Never extend this to a path after @.
+            let url_index = userinfo.partition_point(|prefix| prefix.start < found.start());
+            if let Some(prefix) = userinfo.get(url_index)
+                && prefix.start == found.start()
+                && prefix.end < found.end()
+                && !regex.is_match(&input[prefix.clone()])
+            {
+                range.start = prefix.end;
+            }
+            mask_uncovered(
+                &mut spans,
+                Span {
+                    start: range.start,
+                    end: range.end,
+                    kind: SecretKind::HighEntropy,
+                },
+                policy,
+            );
         }
     }
     if let Some(regex) = private_key_material_regex() {
         for found in regex.find_iter(input) {
-            if spans
-                .iter()
-                .any(|span| found.start() < span.end && span.start < found.end())
-                || !looks_high_entropy(found.as_str().trim())
+            if !looks_high_entropy(found.as_str().trim())
                 || (policy != RedactionPolicy::Lockdown
-                    && is_non_secret_carrier(found.as_str().trim(), policy))
+                    && is_non_secret_carrier(
+                        &input[..found.start()],
+                        found.as_str().trim(),
+                        policy,
+                    ))
             {
                 continue;
             }
-            spans.push(Span {
-                start: found.start(),
-                end: found.end(),
-                kind: if policy == RedactionPolicy::Lockdown {
-                    SecretKind::PrivateKeyMaterial
-                } else {
-                    SecretKind::HighEntropy
+            mask_uncovered(
+                &mut spans,
+                Span {
+                    start: found.start(),
+                    end: found.end(),
+                    kind: if policy == RedactionPolicy::Lockdown {
+                        SecretKind::PrivateKeyMaterial
+                    } else {
+                        SecretKind::HighEntropy
+                    },
                 },
-            });
+                policy,
+            );
         }
     }
-    spans.sort_by_key(|span| (span.start, span.end));
     let mut output = Vec::with_capacity(spans.len());
     for span in spans {
-        if span.kind.is_per_line() {
+        // An unterminated PEM header inside a quoted continuation can
+        // include the LF. Keep the quote's physical line boundary even
+        // when the more specific PEM mask covers the entire line.
+        if span.kind.is_per_line() || (continuing_quote && span.kind == SecretKind::PrivateKey) {
             push_secret_lines(&mut output, input, span.start, span.end, span.kind);
         } else {
             output.push(span);
@@ -913,6 +1012,34 @@ fn extended_secret_regex() -> Option<&'static Regex> {
     ).ok()).as_ref()
 }
 
+/// Encoded Basic user/password shape. The caller applies its prose/word policy.
+/// Oversized opaque values in this auth-scheme position are masked without
+/// decoding, keeping work and allocations bounded.
+pub fn has_basic_credential_shape(value: &str) -> bool {
+    const DECODE_MAX_BYTES: usize = 16 * 1024;
+    if value.len() < 8
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+    {
+        return false;
+    }
+    if value.len() > DECODE_MAX_BYTES {
+        return true;
+    }
+    [
+        base64::engine::general_purpose::STANDARD,
+        base64::engine::general_purpose::STANDARD_NO_PAD,
+    ]
+    .iter()
+    .any(|engine| {
+        engine
+            .decode(value)
+            .ok()
+            .is_some_and(|decoded| decoded.contains(&b':'))
+    })
+}
+
 fn secret_assignment_regex() -> Option<&'static Regex> {
     static REGEX: OnceLock<Option<Regex>> = OnceLock::new();
     REGEX.get_or_init(|| Regex::new(
@@ -969,6 +1096,14 @@ fn secret_assignment_spans(input: &str, quoted: &mut QuotedValue) -> Vec<Span> {
         }
     }
     spans
+}
+
+/// Whether the complete value is a marker emitted by this redactor.
+/// Unknown kinds and appended text cannot exempt a credential from scanning.
+pub fn is_redaction_marker(value: &str) -> bool {
+    value == SENSITIVE_FILE_MARKER
+        || value == SENSITIVE_PATH_MARKER
+        || is_existing_redaction_marker(value)
 }
 
 fn is_existing_redaction_marker(value: &str) -> bool {
@@ -1063,6 +1198,47 @@ fn url_userinfo_regex() -> Option<&'static Regex> {
         .as_ref()
 }
 
+/// Exceptions own the whole atom, including combining marks and punctuation
+/// inside it. A regex's ASCII prefix cannot vouch for an opaque continuation.
+fn whole_identifier_atom(input: &str, start: usize, end: usize) -> (usize, usize) {
+    let separator = |ch: char| {
+        ch.is_whitespace()
+            || matches!(
+                ch,
+                '\'' | '"' | '`' | ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>'
+            )
+    };
+    let start = input[..start]
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| separator(*ch) || *ch == '=')
+        .map_or(0, |(offset, ch)| offset + ch.len_utf8());
+    let end = end + input[end..].find(separator).unwrap_or(input.len() - end);
+    (start, end)
+}
+
+/// Only a complete Clippy index link can end its mask at a lint anchor.
+/// Rust's JSON output also represents a following line break as an escape.
+/// A query, another fragment or opaque continuation invalidates the match.
+fn clippy_lint_link(atom: &str) -> bool {
+    static LINK: OnceLock<Option<Regex>> = OnceLock::new();
+    LINK.get_or_init(|| {
+        Regex::new(concat!(
+            r"\Ahttps://rust-lang\.github\.io/rust-clippy/",
+            r"(?:master|rust-[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})/index\.html#",
+            r"([a-z]+(?:_[a-z]+)*)(?:\\(?:r\\)?n=?)?\z"
+        ))
+        .ok()
+    })
+    .as_ref()
+    .and_then(|link| link.captures(atom))
+    .is_some_and(|captures| {
+        let lint = &captures[1];
+        // Never shorten the span of a second entropy candidate.
+        lint.len() < 26 && is_code_identifier(lint)
+    })
+}
+
 fn identifier_candidate_regex() -> Option<&'static Regex> {
     static REGEX: OnceLock<Option<Regex>> = OnceLock::new();
     REGEX
@@ -1070,9 +1246,33 @@ fn identifier_candidate_regex() -> Option<&'static Regex> {
         .as_ref()
 }
 
-fn is_non_secret_carrier(value: &str, policy: RedactionPolicy) -> bool {
+// Source punctuation also occurs in labeled credentials and compact
+// addresses. Neither is evidence for a readable source name. This guard
+// only applies to values that already passed the entropy threshold.
+fn private_source_context(prefix: &str, value: &str) -> bool {
+    static LABEL: OnceLock<Option<Regex>> = OnceLock::new();
+    static ADDRESS: OnceLock<Option<Regex>> = OnceLock::new();
+    let label = LABEL.get_or_init(|| {
+        let pattern = crate::credential_context::LABELED_TOKEN.as_str();
+        Regex::new(&format!(r"(?:{pattern})\z")).ok()
+    });
+    let address = ADDRESS.get_or_init(|| {
+        Regex::new(r"(?i).+(?:@|-at-)[\p{L}\p{M}\p{N}-]+(?:\.|-dot-)\p{L}[\p{L}\p{M}\p{N}-]+").ok()
+    });
+    label
+        .as_ref()
+        .is_some_and(|re| re.is_match(prefix.trim_end_matches(['\'', '"', '`'])))
+        || address.as_ref().is_some_and(|re| re.is_match(value))
+}
+
+fn is_non_secret_carrier(prefix: &str, value: &str, policy: RedactionPolicy) -> bool {
     let value = value.trim_end_matches(['.', ':']);
-    if is_identifier(value) || is_code_identifier(value) || is_file_path(value) {
+    if is_identifier(value)
+        || (policy != RedactionPolicy::UnstableIdentifier
+            && is_code_identifier(value)
+            && !private_source_context(prefix, value))
+        || is_file_path(value)
+    {
         return true;
     }
     // The exact explicit pointer additionally permits conventional tagged
@@ -1136,32 +1336,128 @@ fn is_identifier(value: &str) -> bool {
             .all(|byte| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&byte.to_ascii_uppercase()))
 }
 
+// Public-domain Webster's Second word list shipped by BSD/macOS, lowercased
+// and sorted. Shared by provider prose and source-word judgment.
+static ENGLISH_WORDS: LazyLock<Vec<&'static str>> =
+    LazyLock::new(|| include_str!("english_words.txt").lines().collect());
+
+/// Whether a word belongs to the bundled English vocabulary, including ordinary inflections.
+pub fn is_english_word(word: &str) -> bool {
+    let lower = word.replace('\u{2019}', "'").to_ascii_lowercase();
+    ENGLISH_WORDS.binary_search(&lower.as_str()).is_ok()
+        || ["n't", "'t", "'s", "'re", "'ve", "'d", "'ll", "'m"]
+            .iter()
+            .any(|suffix| lower.strip_suffix(suffix).is_some_and(is_english_word))
+        || ["ies", "ied"].iter().any(|suffix| {
+            lower.strip_suffix(suffix).is_some_and(|stem| {
+                ENGLISH_WORDS
+                    .binary_search(&format!("{stem}y").as_str())
+                    .is_ok()
+            })
+        })
+        || ["s", "es", "ed", "ing"].iter().any(|suffix| {
+            lower.strip_suffix(suffix).is_some_and(|stem| {
+                ENGLISH_WORDS.binary_search(&stem).is_ok()
+                    || ENGLISH_WORDS
+                        .binary_search(&format!("{stem}e").as_str())
+                        .is_ok()
+                    || matches!(*suffix, "ed" | "ing")
+                        && stem.as_bytes().split_last().is_some_and(|(last, rest)| {
+                            rest.last() == Some(last)
+                                && last.is_ascii_alphabetic()
+                                && !b"aeiou".contains(last)
+                                && stem
+                                    .get(..stem.len() - 1)
+                                    .is_some_and(|base| ENGLISH_WORDS.binary_search(&base).is_ok())
+                        })
+            })
+        })
+}
+
+/// Dictionary words supply independent evidence for readable source
+/// components, including compounds without CamelCase separators.
+fn is_dictionary_source_component(value: &str) -> bool {
+    if !value.bytes().all(|byte| byte.is_ascii_lowercase()) {
+        return false;
+    }
+    let mut reachable = vec![false; value.len() + 1];
+    reachable[0] = true;
+    for start in 0..value.len() {
+        if !reachable[start] {
+            continue;
+        }
+        for end in start + 3..=value.len() {
+            if is_english_word(&value[start..end]) {
+                reachable[end] = true;
+            }
+        }
+    }
+    reachable[value.len()]
+}
+
 /// Ordinary source-code identifiers — snake_case, CamelCase, SCREAMING_CASE,
 /// kebab-case, and dotted/`::`-joined paths of those — are not secrets even at
 /// high entropy (972 precision fix: `unittest -v` names such as
 /// `test_unreadable_file_exit_code (test_wordfreq.OrderingTests)`).
-/// Word shape is the discriminator: identifiers spell words, while random
-/// tokens interleave case and digit runs. Requiring at least two words keeps
-/// every single opaque blob (hex, base58, base64, lowercase noise) redacted,
+/// Word shape and the bundled dictionary distinguish readable components.
+/// Separated words or independent dictionary evidence keep opaque blobs
+/// (hex, base58, base64 and lowercase noise) redacted,
 /// and credential context, known secret patterns, PEM state, and the lockdown
 /// classifier all still win before this exemption is consulted.
 fn is_code_identifier(value: &str) -> bool {
-    if value.len() > 128
-        || !value
-            .as_bytes()
-            .first()
-            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b':'))
-    {
+    source_identifier(value, false)
+}
+
+fn source_identifier(value: &str, in_frame: bool) -> bool {
+    // Borrow/dereference operators belong to a complete source expression.
+    // Only leading operators are grammar; an opaque continuation still makes
+    // the whole atom ineligible. Bound the original atom before stripping.
+    if value.len() > 128 {
+        return false;
+    }
+    let value = value.trim_start_matches(['&', '*']);
+    let value = value.strip_prefix(['@', '#']).unwrap_or(value);
+    let value = value.trim_start_matches('$');
+    let value = value.strip_suffix(['!', '?']).unwrap_or(value);
+    if !value.nfkc().eq(value.chars()) || value.contains("://") {
         return false;
     }
     let mut words = 0usize;
-    for segment in value.split(['_', '.', '-', ':']) {
-        let bytes = segment.as_bytes();
-        // Skip trivial components: `__`/`::` separators, single letters, and
-        // short version/index atoms ("v2", "972"). They count as no words.
+    for segment in value.split(['.', ':', '$', '#', '/', '+', '-', '@']) {
+        // Repeated language joiners and generated lambda/line indices are
+        // syntax outside identifiers. They never contribute word evidence.
+        if segment.is_empty()
+            || (segment.len() <= 5 && segment.bytes().all(|byte| byte.is_ascii_digit()))
+        {
+            continue;
+        }
+        let Some(segment_words) = source_segment_words(segment, in_frame) else {
+            return false;
+        };
+        words = words.saturating_add(segment_words);
+    }
+    words >= 2
+}
+
+/// A capital is part of the dictionary spelling only for a complete word.
+/// Do not lowercase arbitrary CamelCase, acronyms or opaque neighbours.
+fn frame_dictionary_word(word: &str) -> bool {
+    word.as_bytes().split_first().is_some_and(|(first, tail)| {
+        first.is_ascii_uppercase()
+            && !tail.is_empty()
+            && tail.iter().all(u8::is_ascii_lowercase)
+            && is_english_word(word)
+    })
+}
+
+fn source_segment_words(segment: &str, in_frame: bool) -> Option<usize> {
+    let shape = code_identifier_shape(segment)?;
+    if !source_letter_runs_are_readable(segment, in_frame) {
+        return None;
+    }
+    let mut segment_words = 0usize;
+    for word in shape.split('_').filter(|word| !word.is_empty()) {
+        let bytes = word.as_bytes();
         if bytes.len() <= 1
             || (bytes.len() <= 5
                 && bytes[0].is_ascii_alphanumeric()
@@ -1169,16 +1465,127 @@ fn is_code_identifier(value: &str) -> bool {
         {
             continue;
         }
-        match segment_camel_words(segment) {
-            Some(count) => words = words.saturating_add(count),
-            None => return false,
+        let mut count = segment_camel_words(word)?;
+        if word.len() >= 16 && count < 2 && looks_high_entropy(word) {
+            if !(is_dictionary_source_component(word) || in_frame && frame_dictionary_word(word)) {
+                return None;
+            }
+            count = 2;
+        }
+        segment_words = segment_words.saturating_add(count);
+    }
+    // A word-shaped neighbour cannot vouch for a long opaque segment.
+    if segment.len() >= 16 && segment_words < 2 && looks_high_entropy(segment) {
+        return None;
+    }
+    Some(segment_words)
+}
+
+/// UAX #31 defines identifier membership. Source exceptions require one
+/// script, plus Common/Inherited characters. The ASCII shape supplies only
+/// word evidence; it never determines Unicode validity or script membership.
+fn code_identifier_shape(segment: &str) -> Option<Cow<'_, str>> {
+    let mut chars = segment.chars();
+    let first = chars.next()?;
+    if !(first == '_' || unicode_ident::is_xid_start(first))
+        || !chars.all(unicode_ident::is_xid_continue)
+    {
+        return None;
+    }
+    let mut script = None;
+    for ch in segment.chars() {
+        let current = ch.script();
+        if matches!(current, Script::Common | Script::Inherited) {
+            continue;
+        }
+        if script.is_some_and(|previous| previous != current) {
+            return None;
+        }
+        script = Some(current);
+    }
+    if segment.is_ascii() {
+        return Some(Cow::Borrowed(segment));
+    }
+    Some(Cow::Owned(
+        segment
+            .chars()
+            .filter(|ch| !is_source_mark(*ch))
+            .map(|ch| {
+                if ch.is_ascii() {
+                    ch
+                } else if ch.is_uppercase() {
+                    'Z'
+                } else if ch.is_alphabetic() || unicode_ident::is_xid_start(ch) {
+                    'a'
+                } else if is_source_decimal_digit(ch) {
+                    '0'
+                } else {
+                    // Other valid continuations separate identifier words;
+                    // a neighbour cannot hide an opaque word behind one.
+                    '_'
+                }
+            })
+            .collect(),
+    ))
+}
+
+/// Check each maximal letter run before combining source-word evidence.
+/// A case or script change ends a run, as does a non-letter continuation.
+fn source_letter_runs_are_readable(segment: &str, in_frame: bool) -> bool {
+    let mut run_start = 0;
+    let mut previous = None;
+    let readable = |start: usize, end: usize| {
+        let run = &segment[start..end];
+        if !looks_high_entropy(run) || is_dictionary_source_component(run) {
+            return true;
+        }
+        // Only a single preceding initial may join this exact lowercase run.
+        in_frame
+            && start > 0
+            && segment.as_bytes()[start - 1].is_ascii_uppercase()
+            && (start == 1 || !segment.as_bytes()[start - 2].is_ascii_uppercase())
+            && frame_dictionary_word(&segment[start - 1..end])
+    };
+    for (offset, ch) in segment.char_indices() {
+        let letter = ch.is_alphabetic() && !is_source_mark(ch);
+        let kind = (ch.script(), ch.is_uppercase(), ch.is_lowercase());
+        if !letter || previous.is_some_and(|previous| previous != kind) {
+            if !readable(run_start, offset) {
+                return false;
+            }
+            run_start = offset;
+        }
+        if letter {
+            previous = Some(kind);
+        } else {
+            run_start = offset + ch.len_utf8();
+            previous = None;
         }
     }
-    words >= 2
+    readable(run_start, segment.len())
+}
+
+fn is_source_decimal_digit(ch: char) -> bool {
+    static DIGIT: OnceLock<Option<Regex>> = OnceLock::new();
+    DIGIT
+        .get_or_init(|| Regex::new(r"\A\p{Nd}\z").ok())
+        .as_ref()
+        .is_some_and(|regex| regex.is_match(ch.encode_utf8(&mut [0; 4])))
+}
+
+fn is_source_mark(ch: char) -> bool {
+    if ch.is_ascii() {
+        return false;
+    }
+    static MARK: OnceLock<Option<Regex>> = OnceLock::new();
+    MARK.get_or_init(|| Regex::new(r"\A\p{M}\z").ok())
+        .as_ref()
+        .is_some_and(|regex| regex.is_match(ch.encode_utf8(&mut [0; 4])))
 }
 
 /// One separator-free identifier segment. Camel humps need a real lowercase
-/// tail after a single capital, acronym runs need two capitals, and digits
+/// tail after a single capital (or a familiar two-letter source word),
+/// acronym runs need two capitals, and digits
 /// may appear only as one short trailing run ("Tests", "wordfreq",
 /// "HTTPServer", "URLs", "sha256"). Returns the number of words spelled, or
 /// `None` when the segment does not scan as words.
@@ -1216,6 +1623,51 @@ fn segment_camel_words(segment: &str) -> Option<usize> {
             (2..=MAX_ACRONYM_WORD_BYTES, tail) if tail >= 2 => 2,
             (2..=MAX_ACRONYM_WORD_BYTES, _) => 1,
             (0 | 1, tail) if tail >= 2 => 1,
+            // Familiar words and source abbreviations can have a one-letter
+            // lowercase tail.
+            // Arbitrary alternating-case pairs remain opaque token evidence.
+            (1, 1)
+                if matches!(
+                    &bytes[index..index + 2],
+                    b"Am"
+                        | b"An"
+                        | b"As"
+                        | b"At"
+                        | b"Be"
+                        | b"By"
+                        | b"Db"
+                        | b"Do"
+                        | b"Fn"
+                        | b"Go"
+                        | b"He"
+                        | b"Id"
+                        | b"If"
+                        | b"In"
+                        | b"Io"
+                        | b"Ip"
+                        | b"Is"
+                        | b"It"
+                        | b"Me"
+                        | b"My"
+                        | b"No"
+                        | b"Of"
+                        | b"Ok"
+                        | b"On"
+                        | b"Or"
+                        | b"Os"
+                        | b"Rx"
+                        | b"So"
+                        | b"To"
+                        | b"Tv"
+                        | b"Tx"
+                        | b"Ui"
+                        | b"Up"
+                        | b"Us"
+                        | b"We"
+                ) =>
+            {
+                1
+            }
             // A single trailing capital ("optionA"), never a leading one.
             (1, 0) if index > 0 && index + 1 == bytes.len() => 1,
             _ => return None,
@@ -1272,13 +1724,96 @@ fn is_public_run_id(prefix: &str, value: &str) -> bool {
         && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
+/// Scoped packages are complete path components, never arbitrary userinfo or
+/// an opaque continuation of an otherwise public source identifier.
+fn path_scopes_are_valid(value: &str) -> bool {
+    let package_name = |name: &str| {
+        name.bytes().any(|byte| byte.is_ascii_lowercase())
+            && name.bytes().all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
+            })
+    };
+    let mut components = value.split(['/', '\\']).peekable();
+    while let Some(component) = components.next() {
+        if component.contains('@') {
+            if let Some(scope) = component.strip_prefix('@') {
+                if !package_name(scope)
+                    || !components.peek().is_some_and(|name| {
+                        package_name(name.split('@').next().unwrap_or_default())
+                    })
+                {
+                    return false;
+                }
+            } else {
+                let Some((name, version)) = component.split_once('@') else {
+                    return false;
+                };
+                if components.peek().is_some()
+                    || !package_name(name)
+                    || !public_path_version(version)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Complete release metadata on the final path component, not an arbitrary
+/// account or opaque suffix. Numeric releases share the prose digit bound.
+fn public_path_version(value: &str) -> bool {
+    if value.is_empty() || value.len() > 32 {
+        return false;
+    }
+    let tag = |part| {
+        matches!(
+            part,
+            "latest" | "next" | "canary" | "stable" | "dev" | "alpha" | "beta" | "rc" | "preview"
+        )
+    };
+    if value.split('.').all(tag) {
+        return true;
+    }
+    let value = value.strip_prefix('v').unwrap_or(value);
+    let (numeric, release) = value
+        .split_once('-')
+        .map_or((value, None), |(n, r)| (n, Some(r)));
+    let digits = value.bytes().filter(u8::is_ascii_digit).count();
+    (1..=8).contains(&digits)
+        && numeric
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        && release.is_none_or(|release| {
+            release.split('.').all(|part| {
+                tag(part)
+                    || !part.is_empty()
+                        && part.len() <= 4
+                        && part.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
+}
+
+/// A complete path ending in public package/model release metadata. For an
+/// exception, pass the whole canonical atom, including opaque continuations.
+pub fn is_public_versioned_path(value: &str) -> bool {
+    let value = value.trim_end_matches(['.', ':']);
+    value.contains(['/', '\\'])
+        && value
+            .rsplit(['/', '\\'])
+            .next()
+            .is_some_and(|component| component.contains('@') && !component.starts_with('@'))
+        && is_file_path(value)
+}
+
 fn is_file_path(value: &str) -> bool {
     let value = value.trim_end_matches(['.', ':']);
     if value.contains('=')
         || value.contains("://")
         || !value
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "/\\._-~:".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "/\\._-~:@".contains(c))
+        || !path_scopes_are_valid(value)
     {
         return false;
     }
@@ -1308,6 +1843,12 @@ fn is_file_path(value: &str) -> bool {
     let first = components.next().unwrap_or_default();
     let has_directory = components.next().is_some();
     let has_extension = Path::new(value).extension().is_some();
+    // The complete version was validated above; it supplies the same path
+    // evidence as a conventional filename extension, including dotted roots.
+    let has_version = value
+        .rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|component| component.contains('@') && !component.starts_with('@'));
     // A slash alone is also legal in random base64. Require a filename
     // extension or a conventional directory root (workspace, Users, etc.).
     // Digest/UUID directory roots are already recognized non-secret carriers.
@@ -1316,7 +1857,7 @@ fn is_file_path(value: &str) -> bool {
         && first.as_bytes()[1..]
             .iter()
             .all(|byte| byte.is_ascii_lowercase() || matches!(*byte, b'_' | b'-'));
-    (has_extension && (has_directory || value.starts_with('/')))
+    ((has_extension || has_version) && (has_directory || value.starts_with('/')))
         || (has_directory && (named_directory || is_identifier(first)))
 }
 

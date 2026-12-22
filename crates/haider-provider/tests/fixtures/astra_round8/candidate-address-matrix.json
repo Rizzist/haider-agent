@@ -1,0 +1,260 @@
+[
+  {
+    "at": "@",
+    "dot": ".",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "@",
+    "dot": " dot ",
+    "rows": 156,
+    "full_value_visible": 156,
+    "mismatch": 156,
+    "failing_styles": [
+      "CGJ",
+      "VS16",
+      "ZWJ",
+      "bidi",
+      "fullwidth",
+      "hex",
+      "html",
+      "literal",
+      "nfd",
+      "percent",
+      "percent2",
+      "tag",
+      "unicode"
+    ]
+  },
+  {
+    "at": "@",
+    "dot": "(dot)",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "@",
+    "dot": "[dot]",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "(at)",
+    "dot": ".",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "(at)",
+    "dot": " dot ",
+    "rows": 156,
+    "full_value_visible": 156,
+    "mismatch": 156,
+    "failing_styles": [
+      "CGJ",
+      "VS16",
+      "ZWJ",
+      "bidi",
+      "fullwidth",
+      "hex",
+      "html",
+      "literal",
+      "nfd",
+      "percent",
+      "percent2",
+      "tag",
+      "unicode"
+    ]
+  },
+  {
+    "at": "(at)",
+    "dot": "(dot)",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "(at)",
+    "dot": "[dot]",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "[at]",
+    "dot": ".",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "[at]",
+    "dot": " dot ",
+    "rows": 156,
+    "full_value_visible": 156,
+    "mismatch": 156,
+    "failing_styles": [
+      "CGJ",
+      "VS16",
+      "ZWJ",
+      "bidi",
+      "fullwidth",
+      "hex",
+      "html",
+      "literal",
+      "nfd",
+      "percent",
+      "percent2",
+      "tag",
+      "unicode"
+    ]
+  },
+  {
+    "at": "[at]",
+    "dot": "(dot)",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "[at]",
+    "dot": "[dot]",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": " at ",
+    "dot": ".",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": " at ",
+    "dot": " dot ",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": " at ",
+    "dot": "(dot)",
+    "rows": 156,
+    "full_value_visible": 156,
+    "mismatch": 156,
+    "failing_styles": [
+      "CGJ",
+      "VS16",
+      "ZWJ",
+      "bidi",
+      "fullwidth",
+      "hex",
+      "html",
+      "literal",
+      "nfd",
+      "percent",
+      "percent2",
+      "tag",
+      "unicode"
+    ]
+  },
+  {
+    "at": " at ",
+    "dot": "[dot]",
+    "rows": 156,
+    "full_value_visible": 156,
+    "mismatch": 156,
+    "failing_styles": [
+      "CGJ",
+      "VS16",
+      "ZWJ",
+      "bidi",
+      "fullwidth",
+      "hex",
+      "html",
+      "literal",
+      "nfd",
+      "percent",
+      "percent2",
+      "tag",
+      "unicode"
+    ]
+  },
+  {
+    "at": "-at-",
+    "dot": ".",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "-at-",
+    "dot": " dot ",
+    "rows": 156,
+    "full_value_visible": 0,
+    "mismatch": 0,
+    "failing_styles": []
+  },
+  {
+    "at": "-at-",
+    "dot": "(dot)",
+    "rows": 156,
+    "full_value_visible": 156,
+    "mismatch": 156,
+    "failing_styles": [
+      "CGJ",
+      "VS16",
+      "ZWJ",
+      "bidi",
+      "fullwidth",
+      "hex",
+      "html",
+      "literal",
+      "nfd",
+      "percent",
+      "percent2",
+      "tag",
+      "unicode"
+    ]
+  },
+  {
+    "at": "-at-",
+    "dot": "[dot]",
+    "rows": 156,
+    "full_value_visible": 156,
+    "mismatch": 156,
+    "failing_styles": [
+      "CGJ",
+      "VS16",
+      "ZWJ",
+      "bidi",
+      "fullwidth",
+      "hex",
+      "html",
+      "literal",
+      "nfd",
+      "percent",
+      "percent2",
+      "tag",
+      "unicode"
+    ]
+  }
+]

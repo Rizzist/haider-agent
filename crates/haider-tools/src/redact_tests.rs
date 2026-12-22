@@ -664,6 +664,14 @@ fn identifier_false_positive_corpus_survives_standard_redaction() {
         "com.example.wordfreq.CliSmokeTests",
         "process_exec_output_redaction_v2",
         "normalize_URLs_and_paths_helper",
+        "MyApp.InvalidOperationException",
+        "ToApp.InvalidOperationException",
+        "ByApp.InvalidOperationException",
+        "App.ConvertToDictionaryException",
+        "DbContextOptionsBuilder",
+        "IoStream.InvalidOperationException",
+        "App.ConvertIdValueException",
+        "UiDispatcher.InvalidOperationException",
     ] {
         for (mode, output) in [
             ("standard", super::redact_output_text(value)),
@@ -684,6 +692,7 @@ fn identifier_false_positive_corpus_survives_standard_redaction() {
     for value in [
         "aB3d_E5fG7_hI9jK1mN3pQ5rS7tU9vW1",
         "qwertyuiopasdfghjklzxcvbnmqw",
+        "ToAbCdEfGhIjKlMnOpQrStUvWxYz",
         "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Pq8St9Uv0",
         "test-aB3dE5fG7hI9jK1mN3pQ5rS7tU9",
         "c2stYWJjZGVmZ2hpamtsbW5vcFFSU1RVVg",
@@ -956,5 +965,279 @@ fn empty_interior_lines_of_a_multiline_secret_are_not_visible() {
         assert_eq!(rendered.matches('\n').count(), early.matches('\n').count());
         let spans = super::explicit_read_redacted_spans(path, &early);
         assert_eq!(super::render_raw_redactions(&early, &spans.spans), rendered);
+    }
+}
+
+#[test]
+fn known_format_pass_keeps_assignment_prose_and_generic_diagnostic_ids() {
+    for input in [
+        "password=expired",
+        "Bearer realm",
+        "Token expired. Please renew.",
+        "req_011CSHoEeqs5C35K2UUqR7Fy",
+        "Qr6DiagABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789X",
+        "-----BEGIN PUBLIC KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PUBLIC KEY-----",
+    ] {
+        assert_eq!(super::redact_known_credentials(input), input);
+    }
+    let input = "Denied private_key=-----BEGIN\x20PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.";
+    let output = super::redact_known_credentials(input);
+    assert!(!output.contains("gggggggggggggggggggggggggggggggg"));
+    assert!(output.starts_with("Denied private_key="));
+    assert!(output.ends_with("; retry."));
+    for value in ["ajoxajox", "ajoxajoxag", "pjoxajox", "ajoaajoa"] {
+        assert!(super::has_basic_credential_shape(value));
+    }
+    for value in ["realm", "software", "ajox", "not a token"] {
+        assert!(!super::has_basic_credential_shape(value));
+    }
+    let input = "Request req_sk-Qr6CtxNonceAAAAAAAAAAAAAAAA rejected; retry.";
+    let output = super::redact_known_credentials(input);
+    assert!(!output.contains("sk-Qr6CtxNonceAAAAAAAAAAAAAAAA"));
+    assert!(output.starts_with("Request req_"));
+    assert!(output.ends_with(" rejected; retry."));
+}
+
+#[test]
+fn public_and_source_exceptions_require_the_whole_atom() {
+    let versioned_paths = [
+        "publishers/anthropic/models/claude-opus-4@20250514",
+        "packages/@quill-public/client-runtime-network@1.2.3",
+        "packages/@quill-public/client-runtime-network@next.canary",
+        "releases/public-runtime-network-package@v1.2.3-beta.2",
+        "registry.io/docs/app@latest",
+        "github.com/org/mod@v1.2.3",
+    ];
+    for path in versioned_paths {
+        assert!(super::is_file_path(path), "{path}");
+        assert!(super::is_public_versioned_path(path), "{path}");
+        for suffix in ["\u{301}QvBlue7x", "!QvBlue7x", ".QvBlue7x", "/extra"] {
+            let value = format!("{path}{suffix}");
+            assert!(!super::is_public_versioned_path(&value), "{value}");
+        }
+    }
+    for value in [
+        "client-runtime-network@next.canary",
+        "packages/@quill-public/client-runtime-network@synthetic.example",
+        "packages/@quill-public/client-runtime-network@next.canary@extra",
+        "packages/@quill-public/client-runtime-network@123456789",
+        "https://docs.synthetic.example/package@next.canary",
+    ] {
+        assert!(!super::is_public_versioned_path(value), "{value}");
+    }
+    let unicode_identifiers = [
+        "CaféRuntime.NetworkAuthenticationException",
+        "CaféRuntimeNetworkAuthenticationException",
+        "ÜbersetzungRuntime.NetworkAuthenticationException",
+    ];
+    let mixed_identifiers = [
+        "ΔοκιμήRuntime.NetworkAuthenticationException",
+        "模块Runtime.NetworkAuthenticationException",
+        "CaféRuntime.NetworkAuthenticationException१२३४",
+    ];
+    for prefix in [
+        "MyAppConvertToDictionaryValue",
+        "&EffectClass::UsageResetApply",
+        "&&EffectClass::UsageResetApply",
+        "*EffectClass::UsageResetApply",
+        "&**EffectClass::UsageResetApply",
+        "&CaféRuntime.NetworkAuthenticationException",
+        "01234567-89ab-cdef-0123-456789abcdef",
+        "/app/node_modules/@quill-public/client/core.js:123:45",
+        "/workspace/packages/@quill-public/client/src/index.ts:12:3",
+        "C:\\code\\@quill-public\\client\\src\\index.ts:12:3",
+        "publishers/anthropic/models/claude-opus-4@20250514",
+        "packages/@quill-public/client-runtime-network@next.canary",
+        "releases/public-runtime-network-package@v1.2.3-beta.2",
+    ]
+    .into_iter()
+    .chain(unicode_identifiers)
+    .chain(mixed_identifiers)
+    {
+        let mixed = mixed_identifiers.contains(&prefix);
+        if !prefix.is_ascii() {
+            assert_eq!(super::is_code_identifier(prefix), !mixed, "{prefix}");
+        }
+        let expected = if mixed {
+            "[REDACTED:high_entropy]"
+        } else {
+            prefix
+        };
+        assert_eq!(super::redact_output_text(prefix), expected, "{prefix}");
+        for tail in [
+            "\u{301}QvBlue7x",
+            "\u{338}QvBlue7x",
+            "!QvBlue7x",
+            "=QvBlue7x",
+            "\u{e000}0\u{e001}",
+            "\u{200d}QvBlue7x",
+            "\u{1f7e6}QvBlue7x",
+            "१२३४५",
+            "RχTåRχTåRχTå",
+        ] {
+            let value = format!("{prefix}{tail}");
+            let output = super::redact_output_text(&value);
+            assert!(!output.contains(prefix), "{value}: {output}");
+        }
+    }
+    let overlong = format!("MyAppConvertToDictionaryValue{}", "模块".repeat(24));
+    assert!(!super::is_code_identifier(&overlong));
+    assert!(!super::redact_output_text(&overlong).contains("MyAppConvertToDictionaryValue"));
+    let overlong = format!("{}EffectClass::UsageResetApply", "&".repeat(104));
+    assert!(!super::is_code_identifier(&overlong));
+    assert!(!super::redact_output_text(&overlong).contains("EffectClass::UsageResetApply"));
+    for value in [
+        "/workspace/packages/username@quill-public/client/index.ts",
+        "/workspace/packages/@Qr8OpaqueScope9/client/index.ts",
+        "/workspace/packages/@quill-public",
+        "publishers/anthropic/models/claude-opus-4@",
+        "publishers/anthropic/models/claude-opus-4@Qr8Opaque9",
+        "publishers/anthropic/models/claude-opus-4@123456789",
+        "publishers/anthropic/models/claude-opus-4@latest.QvBlue7x",
+        "publishers/anthropic/models/claude-opus-4@20250514/more",
+        "packages/@quill-public/client@1.2.3@latest",
+        "user@synthetic.example/source@latest",
+    ] {
+        assert!(!super::is_file_path(value), "{value}");
+    }
+}
+
+#[test]
+fn complete_source_symbols_accept_language_punctuation_and_marks() {
+    for symbol in [
+        "core::ops::function::FnOnce::call_once",
+        "core::ops::function::FnMut::call_mut",
+        "com.synthetic.ProviderDiagnostic$$Lambda$123.handleResponse",
+        "Object.#convertProviderResponseToDictionary",
+        "$$convertProviderResponseToDictionary",
+        "#convertProviderResponseToDictionary",
+        "Object.$convertProviderResponseToDictionary$",
+        "com.synthetic.ProviderDiagnostic$ResponseHandler.handle",
+        "com.synthetic.ProviderDiagnostic.lambda$sendRequest$0",
+        "com.synthetic.ProviderDiagnostic.sendRequest$default",
+        "Synthetic.ProviderDiagnostic+ResponseHandler.Handle",
+        "Synthetic.ProviderDiagnostic#handleResponse",
+        "synthetic/provider/ConvertResponseToDictionary",
+        "$convertProviderResponseToDictionary",
+        "@convertProviderResponseToDictionary",
+        "convert_provider_response_to_dictionary!",
+        "valid_provider_response_dictionary?",
+        "convertProviderResponseToDictionaryq\u{301}",
+    ] {
+        assert!(super::is_code_identifier(symbol), "{symbol}");
+        let input = format!("at {symbol} (provider.rs:42:19)");
+        assert_eq!(super::redact_output_text(&input), input);
+        let opaque = format!("{symbol}!QvBlue7x");
+        assert!(!super::is_code_identifier(&opaque), "{opaque}");
+        assert!(
+            !super::redact_output_text(&opaque).contains(symbol),
+            "{opaque}"
+        );
+    }
+    // A valid identifier with two scripts cannot supply source evidence.
+    for symbol in [
+        "convertProviderResponseToDictionaryहिन्दी",
+        "convertProviderResponseToDictionaryשָׁלוֹם",
+        "convertProviderResponseToDictionaryعَرَبِيّ",
+    ] {
+        assert!(!super::is_code_identifier(symbol), "{symbol}");
+        let input = format!("at {symbol} (provider.rs:42:19)");
+        assert_eq!(
+            super::redact_output_text(&input),
+            "at [REDACTED:high_entropy] (provider.rs:42:19)"
+        );
+        let opaque = format!("{symbol}!QvBlue7x");
+        assert!(!super::is_code_identifier(&opaque), "{opaque}");
+        assert!(
+            !super::redact_output_text(&opaque).contains(symbol),
+            "{opaque}"
+        );
+    }
+}
+
+#[test]
+fn emitted_markers_survive_entropy_scanning_without_protecting_opaque_text() {
+    let opaque = "Q7r9V2n8X4m6P3t5Z9k2W8h4R6c8L2b5";
+    for kind in [
+        "private_key",
+        "private_key_material",
+        "aws_access_key",
+        "api_key",
+        "github_token",
+        "slack_token",
+        "gitlab_token",
+        "npm_token",
+        "stripe_api_key",
+        "google_api_key",
+        "jwt",
+        "bearer_token",
+        "basic_auth",
+        "password",
+        "secret_value",
+        "high_entropy",
+        "sensitive_path",
+        "sensitive_file",
+    ] {
+        let marker = format!("[REDACTED:{kind}]");
+        let input = format!("Diagnostic {marker}; retry.");
+        assert_eq!(super::redact_output_text(&input), input);
+        for value in [format!("{marker}{opaque}"), format!("{opaque}{marker}")] {
+            let actual = super::redact_output_text(&value);
+            assert!(actual.contains(&marker), "{value}: {actual}");
+            assert!(!actual.contains(opaque), "{value}: {actual}");
+        }
+        let unknown = format!("[REDACTED:{kind}{opaque}]");
+        assert!(!super::redact_output_text(&unknown).contains(opaque));
+    }
+}
+
+#[test]
+fn source_exceptions_require_clean_single_script_identifiers() {
+    for ch in ['Α', 'Ο', 'А', 'Ӑ', 'О', 'Ա', 'Օ', 'Ⅰ', 'K', 'Ａ', 'Ｐ'] {
+        for symbol in [
+            format!("convertProvider{ch}ResponseToDictionary"),
+            format!("{ch}convertProviderResponseToDictionary"),
+            format!("qzxvbnmlkjhgfdspoiuytrewazxcvbnm{ch}Handler"),
+        ] {
+            assert!(!super::is_code_identifier(&symbol), "{symbol}");
+        }
+    }
+    for symbol in [
+        "convertProviderResponseToDictionary",
+        "convert_provider_response_to_dictionary",
+        "convertProviderResponseToDictionaryé",
+        "convertProviderResponseToDictionary‿handler",
+        "convertProviderResponseToDictionaryq\u{301}",
+        "Δοκιμή_Χειριστής",
+        "Тест_Обработчик",
+        "Փորձ_Մշակիչ",
+        "Δοκιμή.convertProviderResponseToDictionary",
+    ] {
+        assert!(super::is_code_identifier(symbol), "{symbol}");
+    }
+}
+
+#[test]
+fn each_source_letter_run_must_pass_the_opaque_check() {
+    for run in [
+        "qzxvbnmlkjhg",
+        "qzxvbnmlkjhgf",
+        "qzxvbnmlkjhgfd",
+        "qzxvbnmlkjhgfds",
+        "qzxvbnmlkjhgfdsp",
+        "qzxvbnmlkjhgfdspoiuy",
+        "qzxvbnmlkjhgfdspoiuytrewazxcvbnm",
+        "zyxwvutsrqponmlkjihgfedcbazyxwvu",
+    ] {
+        assert!(super::looks_high_entropy(run));
+        for word in [
+            format!("{run}ResponseHandler"),
+            format!("Provider{run}ResponseHandler"),
+            format!("ProviderResponse.{run}ResponseHandler"),
+            format!("ProviderResponse+{run}ResponseHandler"),
+        ] {
+            assert!(!super::is_code_identifier(&word), "{word}");
+            assert!(!super::redact_output_text(&word).contains(run), "{word}");
+        }
     }
 }
