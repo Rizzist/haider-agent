@@ -328,6 +328,7 @@ async fn generated_skill_pages_count_only_unmasked_original_characters() {
         let mut original = String::new();
         let mut lines = vec![];
         for line in 0..line_count {
+            let row_start = original.len();
             let mut cells = vec![];
             for _ in 0..1 + pick(4) {
                 let hidden = pick(4) == 0;
@@ -341,6 +342,14 @@ async fn generated_skill_pages_count_only_unmasked_original_characters() {
                 cells.extend(rendered.chars().map(|c| (c, !hidden && !c.is_whitespace())));
                 original.push(' ');
                 cells.push((' ', false));
+            }
+            // A standalone base64-shaped value also masks the padding
+            // around it. Each uncovered run is a separate replacement.
+            let raw = &original[row_start..];
+            if raw.trim_matches([' ', '\t']) == secret {
+                let count =
+                    1 + usize::from(!raw.starts_with(secret)) + usize::from(!raw.ends_with(secret));
+                cells = marker.repeat(count).chars().map(|ch| (ch, false)).collect();
             }
             if line + 1 != line_count || pick(2) == 0 {
                 original.push('\n');
