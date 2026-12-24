@@ -89,6 +89,7 @@ fn unavailable(reason: &str) -> AccountMeterStateV1 {
 /// openai, anthropic, haider-code, anthropic, anthropic, openai.
 fn owner_report() -> UsageReportV1 {
     UsageReportV1 {
+        attribution: Vec::new(),
         generated_at_ms: SNAPSHOT_MS,
         accounts: vec![
             account(
@@ -651,6 +652,7 @@ fn painted_global_account_rows_meet_aa_in_every_theme() {
                 });
                 let mut model = usage_model(
                     UsageReportV1 {
+                        attribution: Vec::new(),
                         generated_at_ms: SNAPSHOT_MS,
                         accounts: accounts.into(),
                         orchestration: Default::default(),

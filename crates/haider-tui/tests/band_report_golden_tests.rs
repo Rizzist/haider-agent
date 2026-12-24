@@ -77,6 +77,7 @@ fn usage_report_frames() {
     let mut model = seeded_live();
     model.screen = Screen::Usage;
     model.usage.apply_report(UsageReportV1 {
+        attribution: Vec::new(),
         generated_at_ms: 1_726_000_000_000,
         accounts: vec![
             AccountUsageReportV1 {

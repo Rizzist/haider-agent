@@ -1765,3 +1765,18 @@ fn autobackground_timeout_ms_is_validated_before_spawn_and_remains_foreground_on
         assert!(process_timeout_ms(&args).is_err(), "{args}");
     }
 }
+
+#[test]
+fn lockdown_page_fact_follows_the_selected_lines_after_masking() {
+    let sample = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk";
+    let source = format!("\t\n{sample}\n{sample} use four spaces\n[REDACTED:high_entropy]");
+    for (offset, visible) in [(1, false), (2, false), (3, true), (4, true), (5, false)] {
+        let result = lockdown_read_result(&source, Some(offset), Some(1));
+        assert!(!result.preview.contains(sample));
+        assert_eq!(
+            serde_json::to_value(result).expect("wire")["visible_file_content"],
+            visible,
+            "line {offset}"
+        );
+    }
+}

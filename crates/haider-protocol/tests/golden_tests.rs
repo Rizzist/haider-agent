@@ -1787,6 +1787,7 @@ fn golden_usage_report_v1() {
     golden(
         "usage_report_v1",
         &UsageReportV1 {
+            attribution: Vec::new(),
             generated_at_ms: 1_753_500_000_000,
             accounts: vec![
                 AccountUsageReportV1 {

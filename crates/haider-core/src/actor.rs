@@ -515,7 +515,10 @@ fn model_tool_payload_projection(
     // Numbered file reads and cursor-based task output own their pages. A
     // second head/tail reducer loses content while advancing past that page.
     let producer_owns_page = (tool_name == "fs_read"
-        && result.data.is_none()
+        && matches!(
+            result.data,
+            None | Some(haider_protocol::tool::ToolResultData::FilePage { .. })
+        )
         && result.reason.as_deref() != Some("lockdown secret redaction forced on"))
         || (tool_name == "task_output" && result.cursor.is_some())
         || !refusal_parts(tool_name, result).1.is_empty();

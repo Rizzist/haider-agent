@@ -125,6 +125,22 @@ impl CompletionProjection {
         self.settled.contains(id)
     }
 
+    /// One entry per live admission, including work accepted just before
+    /// delivery. An attempt that has parked or settled no longer owns a run.
+    pub fn active_monitors<'a>(&'a self, run: &'a RunId) -> impl Iterator<Item = &'a str> {
+        self.pending
+            .values()
+            .filter(move |o| {
+                o.source == CompletionSource::Monitor
+                    && o.run_id.as_ref() == Some(run)
+                    && matches!(
+                        o.status,
+                        CompletionStatus::Admitting | CompletionStatus::Active
+                    )
+            })
+            .filter_map(move |o| self.monitors.get(&o.obligation_id).map(String::as_str))
+    }
+
     pub fn apply(&mut self, envelope: &RawEnvelope) {
         // Unsupported monitor replacements carry an old-readable removal
         // fence. Only new readers project the additive replacement fact.

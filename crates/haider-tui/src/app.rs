@@ -1646,6 +1646,8 @@ pub enum UsageScope {
     Models,
     /// Month grid of exact provider-published five-hour and weekly resets.
     Calendar,
+    /// Detail view over the held report. Open directly or with `o`.
+    Origins,
 }
 
 impl UsageScope {
@@ -1657,6 +1659,7 @@ impl UsageScope {
             Self::History => "history",
             Self::Models => "models",
             Self::Calendar => "calendar",
+            Self::Origins => "origins",
         }
     }
 
@@ -1668,6 +1671,7 @@ impl UsageScope {
             "history" => Some(Self::History),
             "models" => Some(Self::Models),
             "calendar" => Some(Self::Calendar),
+            "origins" => Some(Self::Origins),
             _ => None,
         }
     }
@@ -1680,7 +1684,7 @@ impl UsageScope {
             Self::Calendar => Self::Global,
             Self::Global => Self::History,
             Self::History => Self::Models,
-            Self::Models => Self::Accounts,
+            Self::Models | Self::Origins => Self::Accounts,
         }
     }
 }
@@ -15037,7 +15041,8 @@ impl AppModel {
             | UsageScope::Global
             | UsageScope::History
             | UsageScope::Models
-            | UsageScope::Calendar => {}
+            | UsageScope::Calendar
+            | UsageScope::Origins => {}
         }
     }
 
@@ -15064,8 +15069,17 @@ impl AppModel {
     /// range; `f` re-reads (live). Everything else is swallowed.
     fn handle_usage_key(&mut self, code: KeyCode) {
         match code {
+            // Origins exposes no account selection or reveal indicator.
+            KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Char('<' | '>' | 'r')
+                if self.usage.scope == UsageScope::Origins => {}
             KeyCode::Esc => self.exit_usage(),
-            KeyCode::Up | KeyCode::Char('k') if self.usage.scope == UsageScope::Models => {
+            KeyCode::Up | KeyCode::Char('k')
+                if matches!(self.usage.scope, UsageScope::Models | UsageScope::Origins) =>
+            {
                 self.usage
                     .scroll
                     .set(self.usage.scroll.get().saturating_sub(1));
@@ -15144,7 +15158,9 @@ impl AppModel {
                 self.usage.follow_cursor.set(true);
                 self.dirty = true;
             }
-            KeyCode::Down | KeyCode::Char('j') if self.usage.scope == UsageScope::Models => {
+            KeyCode::Down | KeyCode::Char('j')
+                if matches!(self.usage.scope, UsageScope::Models | UsageScope::Origins) =>
+            {
                 self.usage.scroll.set(
                     self.usage
                         .scroll
@@ -15199,9 +15215,28 @@ impl AppModel {
                 self.usage.revealed = !self.usage.revealed;
                 self.dirty = true;
             }
+            KeyCode::Char('o') => {
+                self.usage.scope = if self.usage.scope == UsageScope::Origins {
+                    UsageScope::Accounts
+                } else {
+                    UsageScope::Origins
+                };
+                self.usage.scroll.set(0);
+                self.dirty = true;
+            }
             KeyCode::Char('s') => {
                 // 954: `s` cycles the viewing scope ring.
-                self.usage.scope = self.usage.scope.next();
+                self.usage.scope = if self.usage.scope == UsageScope::Models
+                    && self
+                        .usage
+                        .report
+                        .as_ref()
+                        .is_some_and(|r| !r.attribution.is_empty())
+                {
+                    UsageScope::Origins
+                } else {
+                    self.usage.scope.next()
+                };
                 self.usage.scroll.set(0);
                 // Entering History live with no held window: read it. The
                 // demo never fetches (usage is daemon truth) and a daemon
@@ -19200,7 +19235,7 @@ impl AppModel {
             // Owner 2026-08-16: manual retry of the failed turn — the
             // keyboard path to the ambient retry row's click.
             "retry" => self.issue_run_retry(),
-            // `/usage [history|models|calendar|global|accounts] [provider]`: a
+            // `/usage [history|models|calendar|global|accounts|origins] [provider]`: a
             // leading scope lands directly; otherwise the first token keeps
             // the existing provider-prefix meaning.
             "usage" => {

@@ -131,6 +131,7 @@ fn usage_model_from(accounts: Vec<AccountUsageReportV1>, scope: UsageScope) -> A
     run_slash(&mut model, "/usage");
     assert_eq!(model.screen, Screen::Usage);
     model.usage.apply_report(UsageReportV1 {
+        attribution: Vec::new(),
         generated_at_ms: GENERATED_AT_MS,
         accounts,
         orchestration: Default::default(),

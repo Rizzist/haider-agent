@@ -296,3 +296,124 @@ async fn multiline_password_redaction_precedes_tail_only_line_and_column_pages()
         }
     }
 }
+
+#[tokio::test]
+async fn generated_skill_pages_count_only_unmasked_original_characters() {
+    // Build the expected stream from the input pieces, without using the
+    // redactor, its ranges, the producer's slicing or its continuation text.
+    let mut seed = 0x19730u64;
+    let mut pick = |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        ((seed >> 32) as usize) % n
+    };
+    let secret = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk";
+    let marker = "[REDACTED:high_entropy]";
+    let long = "界 ".repeat(1024);
+    let literals = [
+        "",
+        "   ",
+        "\t\u{2003}",
+        "🌿é",
+        "右",
+        "[REDACTED:example]",
+        marker,
+        "[File preview truncated; sample]",
+        "[haider:truncated tutorial]",
+        "Read this",
+        &long,
+    ];
+    let mut outcomes = [0; 2];
+    for case in 0..512 {
+        let line_count = 1 + pick(7);
+        let mut original = String::new();
+        let mut lines = vec![];
+        for line in 0..line_count {
+            let row_start = original.len();
+            let mut cells = vec![];
+            for _ in 0..1 + pick(4) {
+                let hidden = pick(4) == 0;
+                let piece = if hidden {
+                    secret
+                } else {
+                    literals[pick(literals.len())]
+                };
+                original.push_str(piece);
+                let rendered = if hidden { marker } else { piece };
+                cells.extend(rendered.chars().map(|c| (c, !hidden && !c.is_whitespace())));
+                original.push(' ');
+                cells.push((' ', false));
+            }
+            // A standalone base64-shaped value also masks the padding
+            // around it. Each uncovered run is a separate replacement.
+            let raw = &original[row_start..];
+            if raw.trim_matches([' ', '\t']) == secret {
+                let count =
+                    1 + usize::from(!raw.starts_with(secret)) + usize::from(!raw.ends_with(secret));
+                cells = marker.repeat(count).chars().map(|ch| (ch, false)).collect();
+            }
+            if line + 1 != line_count || pick(2) == 0 {
+                original.push('\n');
+                cells.push(('\n', false));
+            }
+            lines.push(cells);
+        }
+        let offset = 1 + pick(line_count + 1);
+        let limit = 1 + pick(5);
+        let column = match pick(4) {
+            0 => 1,
+            1 => 1 + pick(lines.get(offset - 1).map_or(1, |row| row.len() + 3)),
+            _ => 1 + pick(32),
+        };
+        let budget = if pick(5) == 0 { pick(8192) } else { pick(73) };
+        let mut left = budget;
+        let mut visible = false;
+        let mut expected = String::new();
+        'page: for (i, row) in lines.iter().enumerate().skip(offset - 1).take(limit) {
+            let label = format!("{}: ", i + 1);
+            let skip = if i + 1 == offset { column - 1 } else { 0 };
+            let first = row.get(skip).map_or(0, |(ch, _)| ch.len_utf8());
+            if left < label.len() + first {
+                break;
+            }
+            left -= label.len();
+            expected.push_str(&label);
+            for &(ch, source) in row.iter().skip(skip) {
+                if left < ch.len_utf8() {
+                    break 'page;
+                }
+                left -= ch.len_utf8();
+                visible |= source;
+                expected.push(ch);
+            }
+        }
+        let result = bounded_file_read(
+            original,
+            &FsRead::new("skills/random/SKILL.md")
+                .with_line_range(Some(offset), Some(limit))
+                .with_column(Some(column)),
+            ResultBounds {
+                max_preview_bytes: budget,
+            },
+            &mut Capture::default(),
+        )
+        .await
+        .expect("page");
+        let body = result
+            .payload_text()
+            .split_once("\n[File preview truncated; continue with fs_read(")
+            .map_or(result.payload_text(), |(text, _)| text);
+        assert_eq!(
+            body, expected,
+            "case {case}, {offset}/{limit}/{column}/{budget}"
+        );
+        assert!(!result.preview.contains(secret));
+        let wire = serde_json::to_value(result).expect("wire");
+        assert_eq!(
+            wire["visible_file_content"], visible,
+            "case {case}, {offset}/{limit}/{column}/{budget}"
+        );
+        outcomes[usize::from(visible)] += 1;
+    }
+    let [masked_or_blank, visible] = outcomes;
+    assert!(masked_or_blank > 100 && visible > 100, "{outcomes:?}");
+}

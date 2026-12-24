@@ -65,6 +65,13 @@ use zeroize::Zeroizing;
 use crate::accounts::AccountsSnapshot;
 use crate::oauth::CredentialBroker;
 
+#[path = "usage_attribution.rs"]
+mod attribution;
+
+#[cfg(test)]
+#[path = "usage_attribution_tests.rs"]
+mod usage_attribution_tests;
+
 /// Injected token seam: how the service obtains a bearer token for one
 /// OAuth descriptor. Production is the SAME [`CredentialBroker`] that
 /// provider construction uses (its refresh single-flight paces token work);
@@ -1016,7 +1023,8 @@ impl UsageReportService {
         &self,
         store: &haider_core::SqliteStoreHandle,
     ) -> Result<UsageReportV1, haider_protocol::error::HaiderError> {
-        let local = collect_local_stats(store).await?;
+        let mut origins = attribution::DeviceOrigins::default();
+        let local = collect_local_stats(store, &mut origins).await?;
         let generated_at_ms = (self.clock)();
         let mut journal_resets = collect_device_reset_history(store, generated_at_ms).await?;
         let haider_code_plans = self.haider_code_plans.lock().await.clone();
@@ -1111,6 +1119,7 @@ impl UsageReportService {
             merge_orchestration_usage(&mut orchestration, &account.local.orchestration);
         }
         Ok(UsageReportV1 {
+            attribution: origins.finish(),
             generated_at_ms,
             accounts,
             orchestration,
@@ -1621,6 +1630,8 @@ impl TokenTotals {
 
 #[derive(serde::Serialize, Deserialize)]
 struct UsagePayload {
+    #[serde(default, deserialize_with = "attribution::usage_source")]
+    source: Option<haider_protocol::provider::UsageSource>,
     #[serde(default)]
     input: u64,
     #[serde(default)]
@@ -1645,6 +1656,8 @@ struct UsagePayload {
 
 #[derive(serde::Serialize, Deserialize)]
 struct UsageAccountPayload {
+    #[serde(default, deserialize_with = "attribution::usage_source")]
+    source: Option<haider_protocol::provider::UsageSource>,
     account: CredentialAlias,
     #[serde(default)]
     input: u64,
@@ -1900,28 +1913,29 @@ fn fs_receipt_lines(name: &str, args: &serde_json::Value) -> (u64, u64) {
     }
 }
 
-/// Incremental fold of one session's committed envelopes (in seq order)
-/// into local stats. Exact across page boundaries: the folder holds the
-/// last usage snapshot per `(run, agent, provider, model, cache epoch,
-/// request kind, request ordinal)` and only reduces on
-/// [`SessionFolder::finish`]. Modern records use response-local counters and
-/// one key per physical request; legacy cumulative records retain a missing
-/// ordinal and therefore preserve their last-snapshot-wins behavior.
-///
-/// - `model_selected` facts switch the pricing model for LATER usage;
-/// - legacy usage snapshots are cumulative per cache/request lane — the
-///   last snapshot wins (summing them would double-count);
-/// - unattributed usage (no account, no subtotals) is skipped, never
-///   invented onto an account.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// A cache epoch, provider or model describes the snapshot, not its identity.
+/// In particular, a rotation can stamp a new epoch on an already counted
+/// account. Physical ordinals and legacy cumulative subtotals never collide.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct UsageChunkKey {
     run: String,
     agent: String,
-    provider: String,
-    model: String,
-    cache_epoch: String,
     request_kind: UsageRequestKind,
-    request_ordinal: Option<u64>,
+    snapshot: Snapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Snapshot {
+    Request(u64),
+    Cumulative(Option<String>),
+}
+
+struct UsageChunk {
+    usage: UsagePayload,
+    model: String,
+    seq: u64,
+    branch: Option<haider_protocol::ids::BranchId>,
+    committed_at_ms: u64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -2176,9 +2190,7 @@ pub(crate) struct SessionFolder {
     /// and float addition is non-associative — a HashMap's randomized
     /// iteration order could shift the final microusd rounding run-to-run.
     /// Ordered iteration makes every fold deterministic.
-    /// The tuple's sequence stamp preserves journal chronology for the
-    /// order-dependent cache re-read fold without changing key deduplication.
-    chunks: BTreeMap<UsageChunkKey, (UsagePayload, String, u64)>,
+    chunks: BTreeMap<UsageChunkKey, UsageChunk>,
     tool_attempts: HashMap<String, HashSet<String>>,
     timings: HashMap<String, AgentTiming>,
     run_agents: HashMap<String, Option<String>>,
@@ -2228,14 +2240,11 @@ impl SessionFolder {
                 .saturating_add(alias.0.capacity())
                 .saturating_add(crate::retained_size::serialized_json_bytes(&totals.cache));
         }
-        for (key, (payload, model, _)) in &self.chunks {
+        for (key, chunk) in &self.chunks {
             let conservative_btree_node = 11_usize
                 .saturating_mul(
-                    std::mem::size_of::<UsageChunkKey>().saturating_add(std::mem::size_of::<(
-                        UsagePayload,
-                        String,
-                        u64,
-                    )>()),
+                    std::mem::size_of::<UsageChunkKey>()
+                        .saturating_add(std::mem::size_of::<UsageChunk>()),
                 )
                 .saturating_add(16_usize.saturating_mul(std::mem::size_of::<usize>()));
             total = total
@@ -2245,11 +2254,13 @@ impl SessionFolder {
                 .saturating_add(conservative_btree_node)
                 .saturating_add(key.run.capacity())
                 .saturating_add(key.agent.capacity())
-                .saturating_add(key.provider.capacity())
-                .saturating_add(key.model.capacity())
-                .saturating_add(key.cache_epoch.capacity())
-                .saturating_add(model.capacity())
-                .saturating_add(crate::retained_size::serialized_json_bytes(payload));
+                .saturating_add(match &key.snapshot {
+                    Snapshot::Cumulative(Some(alias)) => alias.capacity(),
+                    _ => 0,
+                })
+                .saturating_add(chunk.branch.as_ref().map_or(0, |id| id.0.capacity()))
+                .saturating_add(chunk.model.capacity())
+                .saturating_add(crate::retained_size::serialized_json_bytes(&chunk.usage));
         }
         total =
             total.saturating_add(self.tool_attempts.capacity().saturating_mul(
@@ -2296,6 +2307,40 @@ impl SessionFolder {
             total = total.saturating_add(agent.0.capacity());
         }
         total
+    }
+
+    fn record_usage(&mut self, envelope: &RawEnvelope, usage: UsagePayload) {
+        let scope = usage.scope.as_ref();
+        let model = scope
+            .map(|s| s.model.as_str())
+            .filter(|m| !m.is_empty())
+            .unwrap_or(&self.current_model)
+            .to_owned();
+        let key = UsageChunkKey {
+            run: scope
+                .and_then(|s| s.run.as_ref())
+                .or(envelope.run_id.as_ref())
+                .map_or_else(String::new, ToString::to_string),
+            agent: scope
+                .and_then(|s| s.agent.as_ref())
+                .or(envelope.agent_id.as_ref())
+                .map_or_else(String::new, ToString::to_string),
+            request_kind: scope.map_or(UsageRequestKind::MainTurn, |s| s.request_kind),
+            snapshot: match &usage.request {
+                Some(r) => Snapshot::Request(r.ordinal),
+                None => Snapshot::Cumulative(usage.account.as_ref().map(ToString::to_string)),
+            },
+        };
+        self.chunks.insert(
+            key,
+            UsageChunk {
+                usage,
+                model,
+                seq: envelope.seq,
+                branch: envelope.branch_id.clone(),
+                committed_at_ms: envelope.committed_at_ms,
+            },
+        );
     }
 
     pub(crate) fn push(&mut self, envelope: &RawEnvelope) {
@@ -2384,7 +2429,6 @@ impl SessionFolder {
                 let Ok(mut usage) = envelope.payload.decode::<UsagePayload>() else {
                     return;
                 };
-                let request_ordinal = usage.request.as_ref().map(|request| request.ordinal);
                 if let Some(request) = usage.request.as_ref() {
                     usage.input = request.input;
                     usage.output = request.output;
@@ -2394,30 +2438,32 @@ impl SessionFolder {
                     usage.accounts.clear();
                     usage.normalized.clone_from(&request.normalized);
                     usage.cache_cost = request.cache_cost;
+                    usage.source = Some(request.source);
                 }
-                let scope = usage.scope.as_ref();
-                let model = scope
-                    .map(|scope| scope.model.as_str())
-                    .filter(|model| !model.is_empty())
-                    .unwrap_or(&self.current_model)
-                    .to_owned();
-                let key = UsageChunkKey {
-                    run: scope
-                        .and_then(|scope| scope.run.as_ref())
-                        .or(envelope.run_id.as_ref())
-                        .map_or_else(String::new, |run| run.as_str().to_owned()),
-                    agent: scope
-                        .and_then(|scope| scope.agent.as_ref())
-                        .or(envelope.agent_id.as_ref())
-                        .map_or_else(String::new, |agent| agent.as_str().to_owned()),
-                    provider: scope.map_or_else(String::new, |scope| scope.provider.clone()),
-                    model: model.clone(),
-                    cache_epoch: scope.map_or_else(String::new, |scope| scope.cache_epoch.clone()),
-                    request_kind: scope
-                        .map_or(UsageRequestKind::MainTurn, |scope| scope.request_kind),
-                    request_ordinal,
-                };
-                self.chunks.insert(key, (usage, model, envelope.seq));
+                if usage.accounts.is_empty() {
+                    self.record_usage(envelope, usage);
+                } else {
+                    // Expand before replacement. The parent is a running
+                    // total, never an additional billable component.
+                    for part in usage.accounts {
+                        self.record_usage(
+                            envelope,
+                            UsagePayload {
+                                source: part.source,
+                                account: Some(part.account),
+                                input: part.input,
+                                output: part.output,
+                                reasoning: part.reasoning,
+                                cached: part.cached,
+                                normalized: part.normalized,
+                                scope: part.scope.or_else(|| usage.scope.clone()),
+                                cache_cost: part.cache_cost,
+                                request: None,
+                                accounts: Vec::new(),
+                            },
+                        );
+                    }
+                }
             }
             "item" => {
                 if crate::payload_select::completed_extension_kind(&envelope.payload)
@@ -2589,62 +2635,34 @@ impl SessionFolder {
         let agent_key = agent.map_or("", AgentId::as_str);
         let timing = self.timings.get(agent_key)?;
         let mut accumulator = AgentUsageAccumulator::default();
-        for (key, (usage, fallback_model, _)) in &self.chunks {
+        let mut chronological_chunks = Vec::new();
+        for (key, chunk) in &self.chunks {
             if key.agent != agent_key {
                 continue;
             }
-            if usage.accounts.is_empty() {
-                add_agent_usage_component(
-                    &mut accumulator,
-                    usage.input,
-                    usage.output,
-                    usage.reasoning,
-                    usage.cached,
-                    usage.normalized.as_ref(),
-                    usage.scope.as_ref(),
-                    fallback_model,
-                );
-            } else {
-                for subtotal in &usage.accounts {
-                    add_agent_usage_component(
-                        &mut accumulator,
-                        subtotal.input,
-                        subtotal.output,
-                        subtotal.reasoning,
-                        subtotal.cached,
-                        subtotal.normalized.as_ref(),
-                        subtotal.scope.as_ref().or(usage.scope.as_ref()),
-                        fallback_model,
-                    );
-                }
-            }
+            let usage = &chunk.usage;
+            add_agent_usage_component(
+                &mut accumulator,
+                usage.input,
+                usage.output,
+                usage.reasoning,
+                usage.cached,
+                usage.normalized.as_ref(),
+                usage.scope.as_ref(),
+                &chunk.model,
+            );
+            chronological_chunks.push(chunk);
         }
-        let mut chronological_chunks = self
-            .chunks
-            .iter()
-            .filter(|(key, _)| key.agent == agent_key)
-            .collect::<Vec<_>>();
-        chronological_chunks.sort_by_key(|(_, (_, _, seq))| *seq);
-        for (_, (usage, _, _)) in chronological_chunks {
-            if usage.accounts.is_empty() {
-                add_agent_cache_reread_component(
-                    &mut accumulator,
-                    usage.input,
-                    usage.output,
-                    usage.cached,
-                    usage.normalized.as_ref(),
-                );
-            } else {
-                for subtotal in &usage.accounts {
-                    add_agent_cache_reread_component(
-                        &mut accumulator,
-                        subtotal.input,
-                        subtotal.output,
-                        subtotal.cached,
-                        subtotal.normalized.as_ref(),
-                    );
-                }
-            }
+        chronological_chunks.sort_by_key(|chunk| chunk.seq);
+        for chunk in chronological_chunks {
+            let usage = &chunk.usage;
+            add_agent_cache_reread_component(
+                &mut accumulator,
+                usage.input,
+                usage.output,
+                usage.cached,
+                usage.normalized.as_ref(),
+            );
         }
         let usage = accumulator.saw_component.then(|| {
             let cache_hit_basis_points = (accumulator.logical_input_tokens > 0
@@ -2760,57 +2778,11 @@ impl SessionFolder {
 
     pub(crate) fn finish(self) -> SessionLocalStats {
         let mut stats = self.stats;
-        for (usage, model, _) in self.chunks.into_values() {
-            let model = model.as_str();
-            if !usage.accounts.is_empty() {
-                let parent_scope = usage.scope.as_ref();
-                for subtotal in usage.accounts {
-                    let subtotal_scope = subtotal.scope.as_ref().or(parent_scope);
-                    let subtotal_model = subtotal_scope
-                        .map(|scope| scope.model.as_str())
-                        .filter(|model| !model.is_empty())
-                        .unwrap_or(model);
-                    let cost = subtotal.normalized.as_ref().map_or_else(
-                        || {
-                            scoped_chunk_cost_usd(
-                                subtotal_scope,
-                                subtotal_model,
-                                subtotal.input,
-                                subtotal.output,
-                                subtotal.reasoning,
-                                subtotal.cached,
-                            )
-                        },
-                        |normalized| {
-                            scoped_normalized_cost_usd(subtotal_scope, subtotal_model, normalized)
-                        },
-                    );
-                    let cache_cost = subtotal.normalized.as_ref().and_then(|normalized| {
-                        scoped_cache_cost(
-                            subtotal_scope,
-                            subtotal_model,
-                            normalized,
-                            subtotal.cache_cost,
-                        )
-                    });
-                    stats.tokens.entry(subtotal.account).or_default().add(
-                        subtotal.input,
-                        subtotal.output,
-                        subtotal.reasoning,
-                        subtotal.cached,
-                        cost,
-                        subtotal.normalized.as_ref(),
-                        subtotal_scope,
-                        cache_cost,
-                        None,
-                    );
-                }
-            } else if let Some(account) = usage.account {
+        for chunk in self.chunks.into_values() {
+            let usage = chunk.usage;
+            if let Some(account) = usage.account {
                 let scope = usage.scope.as_ref();
-                let scoped_model = scope
-                    .map(|scope| scope.model.as_str())
-                    .filter(|model| !model.is_empty())
-                    .unwrap_or(model);
+                let scoped_model = chunk.model.as_str();
                 let cache_cost = usage.normalized.as_ref().and_then(|normalized| {
                     scoped_cache_cost(scope, scoped_model, normalized, usage.cache_cost)
                 });
@@ -3090,6 +3062,7 @@ const SCAN_PAGE_BYTES: usize = 512 * 1024;
 /// Scans every durable session and folds per-account local stats.
 async fn collect_local_stats(
     store: &haider_core::SqliteStoreHandle,
+    origins: &mut attribution::DeviceOrigins,
 ) -> Result<HashMap<CredentialAlias, LocalUsageStatsV1>, haider_protocol::error::HaiderError> {
     let mut totals = HashMap::new();
     for session_id in store.session_ids().await? {
@@ -3103,6 +3076,7 @@ async fn collect_local_stats(
             .map(|metadata| metadata.created_at_ms)
             .unwrap_or(0);
         let mut folder = SessionFolder::new(&initial_model);
+        let mut context = attribution::SessionContext::default();
         let mut since_seq = 0;
         loop {
             let page = store
@@ -3125,9 +3099,14 @@ async fn collect_local_stats(
                     .unwrap_or(0);
             }
             for envelope in &page {
+                context.observe(envelope);
                 folder.push(envelope);
             }
         }
+        let autonomous = metadata
+            .as_ref()
+            .is_some_and(|meta| !meta.interaction_mode.is_interactive());
+        origins.include(&folder, &context, &session_id, autonomous);
         let stats = folder.finish();
         if !stats.tokens.is_empty() || stats.lines_added > 0 || stats.lines_removed > 0 {
             attribute_session(&mut totals, created_at_ms, stats);

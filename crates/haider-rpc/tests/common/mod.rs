@@ -1656,6 +1656,7 @@ pub fn transcript() -> Vec<WireFrame> {
             request_id: RequestId::new("request-usage-report"),
             body: ResponseBody::UsageReport {
                 report: UsageReportV1 {
+                    attribution: Vec::new(),
                     generated_at_ms: 1_753_500_000_500,
                     accounts: vec![
                         AccountUsageReportV1 {

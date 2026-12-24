@@ -3541,6 +3541,330 @@ fn orchestration_usage_reconciles_source_attempts_wall_and_unique_cas() {
     assert_eq!(orchestration.screenshot_bytes, 30);
 }
 
+async fn origin_session(store: &haider_core::SqliteStoreHandle, id: &str, autonomous: bool) {
+    use haider_protocol::session::SessionInteractionModeV1;
+    store
+        .create_session_with_interaction_mode(
+            haider_core::SessionCreateCommand {
+                resolved_model: None,
+                command_id: format!("create-{id}"),
+                request_digest: format!("digest-{id}"),
+                request_json: serde_json::json!({"session":id}).to_string(),
+                session_id: SessionId::new(id),
+                cwd: std::env::current_dir()
+                    .expect("cwd")
+                    .to_string_lossy()
+                    .into_owned(),
+                provider: "fake".into(),
+                model: "alpha".into(),
+                model_catalog_key: None,
+                max_tokens: 4096,
+                max_tokens_source: None,
+                permission_overrides: None,
+                effort: None,
+                fast: false,
+                cache_policy: Default::default(),
+                system_prompt_version: "test-v1".into(),
+                event_id: EventId::new(format!("created-{id}")),
+                device_id: DeviceId::new("test"),
+            },
+            if autonomous {
+                SessionInteractionModeV1::Autonomous
+            } else {
+                SessionInteractionModeV1::Interactive
+            },
+        )
+        .await
+        .expect("create");
+}
+
+async fn origin_delegation(store: &haider_core::SqliteStoreHandle, depth: u32) {
+    use haider_protocol::agent::{AgentManifest, AgentRole, Grant, Placement};
+    use haider_protocol::ids::{ItemId, LeaseId};
+    let parent = depth - 1;
+    let agent = AgentId::new(format!("agent-{depth}"));
+    let parent_agent = (parent > 0).then(|| AgentId::new(format!("agent-{parent}")));
+    store
+        .create_delegation(haider_core::DelegationRecord {
+            agent_id: agent.clone(),
+            child_session_id: SessionId::new(format!("s{depth}")),
+            child_run_id: RunId::new(format!("r{depth}")),
+            parent_session_id: SessionId::new(format!("s{parent}")),
+            parent_run_id: RunId::new(format!("r{parent}")),
+            parent_branch_id: None,
+            call_id: format!("spawn-{depth}"),
+            tool_item_id: ItemId::new(format!("spawn-item-{depth}")),
+            parent_agent_id: parent_agent.clone(),
+            root_session_id: SessionId::new("s0"),
+            depth,
+            task: "verify".into(),
+            prompt: "fixture".into(),
+            manifest: AgentManifest {
+                agent: agent.clone(),
+                role: AgentRole::Subagent,
+                task: "verify".into(),
+                callsign: None,
+                model_profile: "alpha".into(),
+                grant: Grant {
+                    tools: vec![],
+                    effect_ceiling: vec![],
+                },
+                budget_tokens: None,
+                placement: Placement::Local,
+                lease: LeaseId::new(format!("lease-{depth}")),
+                fencing_epoch: store.worker_generation(),
+                attempt: 0,
+                parent: parent_agent,
+                coordinates: None,
+                cli_scope: None,
+            },
+            state: haider_core::DelegationState::Spawned,
+            report: None,
+        })
+        .await
+        .expect("delegate");
+    store.mark_delegation_running(agent).await.expect("running");
+}
+
+async fn commit_origins(
+    store: &haider_core::SqliteStoreHandle,
+    id: &str,
+    mut batch: super::usage_attribution_tests::Journal,
+) -> Vec<RawEnvelope> {
+    use haider_core::StoreHandle;
+    for event in &mut batch.0 {
+        event.session_id = SessionId::new(id);
+        event.event_id = EventId::new(format!("{id}-{}-{}", store.worker_generation(), event.seq));
+        event.seq = 0;
+        event.worker_generation = store.worker_generation();
+        event.authority_epoch = 0;
+        event.committed_at_ms = 0;
+    }
+    store.append(&mut batch.0).await.expect("append");
+    batch.0
+}
+
+async fn origin_journals(store: &haider_core::SqliteStoreHandle) -> Vec<RawEnvelope> {
+    use haider_core::StoreHandle;
+    let mut events = vec![];
+    let mut sessions = store.session_ids().await.expect("sessions");
+    sessions.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    for session in sessions {
+        events.extend(store.read(&session, 0, 512).await.expect("journal"));
+    }
+    events
+}
+
+#[tokio::test]
+async fn usage_attribution_tests_sqlite_report_reopens_across_pages_and_preserves_history() {
+    use super::usage_attribution_tests::{Journal, usage};
+    use haider_protocol::ids::NodeId;
+    use haider_protocol::usage::{UsageOriginV1 as Origin, UsageReportV1};
+    use serde_json::{Value, json};
+
+    let (root, store) = empty_store().await;
+    origin_session(&store, "s0", false).await;
+    for depth in 1..=3 {
+        origin_session(&store, &format!("s{depth}"), false).await;
+        origin_delegation(&store, depth).await;
+    }
+    let mut prefix = Journal::default();
+    prefix.push("r0", json!({"type":"run_state","state":"queued"}));
+    while prefix.0.len() < super::SCAN_PAGE_ENVELOPES - 2 {
+        prefix.push("r0", json!({"type":"fixture_note"}));
+    }
+    prefix.result(
+        "r0",
+        "read",
+        json!({"preview":"2: actual guide","truncated":true}),
+    );
+    let first = commit_origins(&store, "s0", prefix).await;
+    assert_eq!(first.last().expect("file result").seq, 256);
+    store.close().await.expect("mid-turn close");
+    let store = haider_core::SqliteStoreHandle::open(root.path())
+        .await
+        .expect("reopen");
+    let mut suffix = Journal::default();
+    suffix.completed_read("r0", "skills/guide/SKILL.md", "completed");
+    suffix.result(
+        "r0",
+        "read",
+        json!({"preview":"file.txt","truncated":false,
+        "data":{"kind":"fs_read","entries_seen":1,"collapsed_entries":0}}),
+    );
+    suffix.completed_read("r0", "skills/folder/SKILL.md", "completed");
+    suffix.attempt("r0", 1);
+    let mut update = usage(1, 10);
+    update["request"]["output"] = json!(2);
+    update["request"]["normalized"]["billed_output"] = json!(2);
+    suffix.push("r0", update);
+    suffix.push("r0", usage(1, 10));
+    suffix.push("r0", json!({"type":"run_state","state":"done"}));
+    let second = commit_origins(&store, "s0", suffix).await;
+    assert_eq!(second[0].seq, 257);
+    for depth in 1..=3 {
+        let session = format!("s{depth}");
+        let record = store
+            .delegation_for_child_session(SessionId::new(&session))
+            .await
+            .expect("lookup")
+            .expect("child");
+        assert_eq!(record.depth, depth);
+        let mut j = Journal::default();
+        for ordinal in 1..=if depth == 3 { 2 } else { 1 } {
+            let mut fact = usage(ordinal, 10);
+            fact["scope"]["request_kind"] = json!("delegated_agent");
+            fact["scope"]["agent"] = json!(record.agent_id);
+            j.attempt(record.child_run_id.as_str(), ordinal);
+            j.push(record.child_run_id.as_str(), fact);
+        }
+        for e in &mut j.0 {
+            e.agent_id = Some(record.agent_id.clone());
+        }
+        commit_origins(&store, &session, j).await;
+    }
+    origin_session(&store, "auto", true).await;
+    let mut auto = Journal::default();
+    auto.push("automatic", usage(1, 10));
+    commit_origins(&store, "auto", auto).await;
+
+    // The copied prefix has no account. The child makes one new accounted request.
+    origin_session(&store, "source", false).await;
+    let mut source = Journal::default();
+    let mut unowned = usage(1, 10);
+    unowned["account"] = Value::Null;
+    unowned["request"]["account"] = Value::Null;
+    source.push("src", unowned);
+    source.push(
+        "src",
+        json!({"type":"node_committed","node":"cut","kind":{"kind":"user_turn","text":"fixture"}}),
+    );
+    source.push("src", json!({"type":"run_state","state":"done"}));
+    let committed = commit_origins(&store, "source", source).await;
+    store
+        .fork_session(haider_store::SessionForkCommand {
+            command_id: "fork".into(),
+            request_json: "{}".into(),
+            request_digest: blake3::hash(b"{}").to_hex().to_string(),
+            source_session_id: SessionId::new("source"),
+            session_id: SessionId::new("copy"),
+            worker_generation: store.worker_generation(),
+            source_branch_id: None,
+            fork_node_id: NodeId::new("cut"),
+            fork_seq: committed[1].seq,
+            name: None,
+            metafork: None,
+            audit_event_id: EventId::new("audit"),
+            device_id: DeviceId::new("test"),
+        })
+        .await
+        .expect("fork");
+    let mut fork = Journal::default();
+    fork.push("fork-run", usage(1, 10));
+    commit_origins(&store, "copy", fork).await;
+
+    let before = origin_journals(&store).await;
+    assert!(before.iter().any(|e| e.session_id.as_str() == "copy"
+        && e.run_id.as_ref().is_some_and(|run| run.as_str() == "src")
+        && e.payload.type_tag() == Some("usage")));
+    // Use the real ledger writer with a closed UTC slot, independent of the test clock.
+    let mut closed = before.clone();
+    for event in &mut closed {
+        event.committed_at_ms = 1_700_000_000_000;
+    }
+    let slots = haider_store::reduce_journal_usage(&closed);
+    assert_eq!(slots.len(), 1);
+    let (address, slot) = slots.first_key_value().expect("slot");
+    haider_store::UsageLedgerWriter::new(
+        root.path(),
+        store.cached_profile_installation_id(),
+        "fixture",
+    )
+    .append_slot(address, slot, false)
+    .expect("persist history");
+    let history = store
+        .usage_history_range(address.date.clone(), 1)
+        .await
+        .expect("range");
+    let counters = history[0].total.as_ref().expect("measured");
+    assert_eq!(
+        (
+            counters.requests,
+            counters.input_tokens,
+            counters.output_tokens,
+            counters.cache_read_tokens
+        ),
+        (8, 800, 56, 80)
+    );
+
+    let http = Arc::new(StubHttp::new([]));
+    let service = service_with_clock(
+        vec![descriptor("fake", "fixture", AuthMethod::ApiKey)],
+        None,
+        http.clone(),
+        Arc::new(AtomicU64::new(1_700_000_000_000)),
+    );
+    let report = service.report(&store).await.expect("report");
+    let wire: UsageReportV1 =
+        serde_json::from_slice(&serde_json::to_vec(&report).expect("encode")).expect("decode");
+    assert_eq!(wire.accounts.len(), 1);
+    let local = &wire.accounts[0].local;
+    assert_eq!(
+        (local.input_tokens, local.output_tokens, local.cached_tokens),
+        (700, 49, 70)
+    );
+    assert_eq!(wire.attribution.len(), 1);
+    let group = &wire.attribution[0];
+    assert_eq!(group.cache.hits, 8);
+    assert_eq!(group.origins.len(), 6);
+    for (owner, requests) in [
+        (Origin::Main, 2),
+        (
+            Origin::SkillRead {
+                name: "guide".into(),
+            },
+            1,
+        ),
+        (
+            Origin::Subagent {
+                id: "agent-1".into(),
+            },
+            1,
+        ),
+        (
+            Origin::Subagent {
+                id: "agent-2".into(),
+            },
+            1,
+        ),
+        (
+            Origin::Subagent {
+                id: "agent-3".into(),
+            },
+            2,
+        ),
+        (Origin::Automation { id: "auto".into() }, 1),
+    ] {
+        let row = group
+            .origins
+            .iter()
+            .find(|r| r.origin == owner)
+            .expect("expected owner");
+        assert_eq!(row.tokens.total(), Some(107 * requests));
+    }
+    assert_eq!(service.report(&store).await.expect("repeat"), report);
+    assert_eq!(
+        store
+            .usage_history_range(address.date.clone(), 1)
+            .await
+            .expect("history after"),
+        history
+    );
+    assert_eq!(origin_journals(&store).await, before);
+    assert_eq!(http.calls(), 0);
+    store.close().await.expect("close");
+}
+
 #[tokio::test]
 async fn cached_quota_meter_rejects_stale_and_overage_funded_snapshots() {
     let now = 1_777_075_200_000;

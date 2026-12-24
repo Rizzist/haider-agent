@@ -4944,6 +4944,12 @@ fn render_usage(
     // 973: the calendar's selected block end (follow) and pinned summary.
     let mut calendar_layout = usage_calendar::CalendarLayout::default();
 
+    let origins = model.usage.scope == crate::app::UsageScope::Origins;
+    let has_origins = model
+        .usage
+        .report
+        .as_ref()
+        .is_some_and(|report| !report.attribution.is_empty());
     let global = model.usage.scope == crate::app::UsageScope::Global;
     let history = model.usage.scope == crate::app::UsageScope::History;
     let models = model.usage.scope == crate::app::UsageScope::Models;
@@ -4972,6 +4978,7 @@ fn render_usage(
                 crate::app::UsageScope::History => " · history",
                 crate::app::UsageScope::Models => " · models",
                 crate::app::UsageScope::Calendar => " · calendar",
+                crate::app::UsageScope::Origins => " · origins",
             },
             accent,
         ),
@@ -4991,6 +4998,7 @@ fn render_usage(
         crate::app::UsageScope::Models,
     ]
     .into_iter()
+    .chain((has_origins || origins).then_some(crate::app::UsageScope::Origins))
     .enumerate()
     {
         if index > 0 {
@@ -5010,12 +5018,17 @@ fn render_usage(
         ));
         scope_column = scope_column.saturating_add(width);
     }
-    scope_spans.extend([
-        Span::styled("    s", accent),
-        Span::styled(" next scope · ", theme.dim_style()),
-        Span::styled("← →", accent),
-        Span::styled(" account", theme.dim_style()),
-    ]);
+    if has_origins || origins {
+        scope_spans.push(Span::styled("    o", accent));
+        scope_spans.push(Span::styled(" origins", theme.dim_style()));
+    } else {
+        scope_spans.extend([
+            Span::styled("    s", accent),
+            Span::styled(" next scope · ", theme.dim_style()),
+            Span::styled("← →", accent),
+            Span::styled(" account", theme.dim_style()),
+        ]);
+    }
     lines.push(Line::from(scope_spans));
     if let Some(filter) = &model.usage.filter {
         lines.push(Line::styled(
@@ -5065,7 +5078,25 @@ fn render_usage(
         );
     }
 
-    if !history && !models && !calendar && model.cache_usage.has_classified_usage() {
+    if origins && let Some(report) = &model.usage.report {
+        for row in crate::usage_origins::rows(
+            report,
+            model.usage.filter.as_deref(),
+            &model.chips,
+            usize::from(area.width),
+        ) {
+            let style = match row.tone {
+                crate::usage_origins::Tone::Heading => {
+                    accent.add_modifier(ratatui::style::Modifier::BOLD)
+                }
+                crate::usage_origins::Tone::Value => theme.bright_style(),
+                crate::usage_origins::Tone::Note => theme.dim_style(),
+            };
+            lines.push(Line::styled(row.text, style));
+        }
+    }
+
+    if !origins && !history && !models && !calendar && model.cache_usage.has_classified_usage() {
         let cache = model.cache_usage.totals();
         let all_input_share = cache
             .complete_hit_rate()
@@ -5246,7 +5277,7 @@ fn render_usage(
             ));
         }
         lines.push(Line::raw(""));
-    } else if model.cache_usage.has_unclassified_usage() {
+    } else if !origins && model.cache_usage.has_unclassified_usage() {
         lines.push(Line::styled(
             "CURRENT SESSION — unclassified request usage present; excluded from totals and rates",
             theme.warn_style(),
@@ -5263,7 +5294,9 @@ fn render_usage(
         .iter()
         .map(|chip| (chip, model.chip_metrics(chip)))
         .collect::<Vec<_>>();
-    if main_metrics.is_some() || child_metrics.iter().any(|(_, metrics)| metrics.is_some()) {
+    if !origins
+        && (main_metrics.is_some() || child_metrics.iter().any(|(_, metrics)| metrics.is_some()))
+    {
         lines.push(Line::from(vec![
             Span::styled(
                 "AGENTS",
@@ -5338,7 +5371,8 @@ fn render_usage(
     }
 
     let groups = model.usage.groups();
-    if !history
+    if !origins
+        && !history
         && !models
         && !calendar
         && let Some(report) = &model.usage.report
@@ -5807,7 +5841,8 @@ fn render_usage(
                 theme.dim_style(),
             ));
         }
-    } else if !model.mode.fabricates_locally()
+    } else if !origins
+        && !model.mode.fabricates_locally()
         && !model.usage.fetching
         && model.usage.error.is_none()
     {
@@ -5824,6 +5859,9 @@ fn render_usage(
     // degrades by WIDTH so `esc back` survives at 80 columns.
     let wide = area.width >= 118;
     let hint = match model.usage.scope {
+        crate::app::UsageScope::Origins => {
+            "↑↓/PgUp/PgDn scroll · o accounts · f refresh · esc back"
+        }
         crate::app::UsageScope::Models if wide => {
             "↑↓/PgUp/PgDn scroll · r range · f refresh · s next scope · esc back"
         }

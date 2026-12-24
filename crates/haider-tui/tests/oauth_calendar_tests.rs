@@ -48,6 +48,7 @@ fn account(
 
 fn calendar_report() -> UsageReportV1 {
     UsageReportV1 {
+        attribution: Vec::new(),
         generated_at_ms: GENERATED_AT_MS,
         accounts: vec![
             account(
@@ -199,6 +200,7 @@ fn calendar_projects_the_existing_provider_fixtures_exactly() {
     assert_eq!(openai.windows[1].resets_at_ms, Some(1_738_900_000_000));
     let openai_text = draw(
         &calendar_model_from_report(UsageReportV1 {
+            attribution: Vec::new(),
             generated_at_ms: 1_738_238_400_000,
             accounts: vec![account(
                 "openai-oauth",
@@ -233,6 +235,7 @@ fn calendar_projects_the_existing_provider_fixtures_exactly() {
     assert_eq!(anthropic.windows[1].resets_at_ms, Some(1_785_963_600_833));
     let anthropic_text = draw(
         &calendar_model_from_report(UsageReportV1 {
+            attribution: Vec::new(),
             generated_at_ms: 1_785_888_000_000,
             accounts: vec![account(
                 "anthropic-oauth",
